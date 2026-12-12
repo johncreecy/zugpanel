@@ -15,6 +15,8 @@ local_binary_path="target/pi/$binary_name"
 pi_folder="zugpanel"
 pi_temporary_path="$pi_folder/$binary_name.new"
 pi_final_path="$pi_folder/$binary_name"
+local_env_path=".env.local"
+pi_env_path="$pi_folder/.env.pi"
 
 
 print_usage() {
@@ -89,6 +91,25 @@ copy_binary_to_pi() {
   fi
 }
 
+copy_env_file_to_pi() {
+  local pi_name=$1
+
+  if [ ! -f "$local_env_path" ]; then
+    echo "    no $local_env_path, keeping the ~/$pi_env_path already on $pi_name"
+    return 0
+  fi
+
+  if ! rsync -t "$local_env_path" "$pi_name:$pi_env_path"; then
+    echo "    could not copy $local_env_path to $pi_name" >&2
+    return 1
+  fi
+
+  if ! ssh "$pi_name" "chmod 600 $pi_env_path"; then
+    echo "    could not restrict the permissions of ~/$pi_env_path on $pi_name" >&2
+    return 1
+  fi
+}
+
 stop_service_on_pi() {
   local pi_name=$1
 
@@ -111,7 +132,7 @@ run_binary_on_pi() {
   local pi_name=$1
 
   echo "    running $binary_name on $pi_name, press Ctrl-C to stop"
-  ssh -t "$pi_name" "set -a; . ~/$pi_folder/.env.pi; set +a; $pi_final_path" || true
+  ssh -t "$pi_name" "set -a; . ~/$pi_env_path; set +a; $pi_final_path" || true
 }
 
 run_on_pi() {
@@ -128,6 +149,7 @@ deploy_to_pi() {
   check_pi_can_run_the_binary "$pi_name" || return 1
   create_folder_on_pi "$pi_name" || return 1
   copy_binary_to_pi "$pi_name" || return 1
+  copy_env_file_to_pi "$pi_name" || return 1
 
   if [ "$run_after_copy" = true ]; then
     run_on_pi "$pi_name" || return 1

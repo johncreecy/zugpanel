@@ -7,10 +7,20 @@ use tiny_skia::{
 };
 use zugpanel_data::Reading;
 
-const CARD_PADDING: f32 = 32.0;
+// layout of the tiles on the screen
+const SCREEN_MARGIN: f32 = 32.0;
+const TILE_GAP: f32 = 32.0;
+const TILE_WIDTH: f32 = 440.0;
+const TILE_HEIGHT: f32 = 300.0;
+const TILE_CORNER_RADIUS: f32 = 12.0;
+
+// layout of the text inside a tile
+const TILE_PADDING: f32 = 32.0;
+const VALUE_TOP_OFFSET: f32 = 120.0;
+
 const LABEL_FONT_SIZE: f32 = 32.0;
 const VALUE_FONT_SIZE: f32 = 96.0;
-const MESSAGE_FONT_SIZE: f32 = 24.0;
+const ERROR_FONT_SIZE: f32 = 24.0;
 
 pub struct Theme {
     pub background: Color,
@@ -23,9 +33,12 @@ pub struct View {
 }
 
 impl View {
-    pub fn big() -> Option<Self> {
+    /// Tiles sit side by side, left to right, in the order of their index
+    pub fn tile(tile_index: usize) -> Option<Self> {
+        let tile_left = SCREEN_MARGIN + tile_index as f32 * (TILE_WIDTH + TILE_GAP);
+
         Some(Self {
-            background: Rect::from_xywh(64.0, 64.0, 512.0, 512.0)?,
+            background: Rect::from_xywh(tile_left, SCREEN_MARGIN, TILE_WIDTH, TILE_HEIGHT)?,
         })
     }
 }
@@ -68,24 +81,44 @@ fn rounded_rect(rect: Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
-/// Draws the card with the latest reading, or the error if the source failed
+/// Draws one tile for each entry in `latest_by_tile`
 ///
-/// `None` means nothing has arrived yet
+/// Each entry is the latest reading or error for that tile, `None` means nothing has arrived yet
 pub fn render(
     width: u32,
     height: u32,
     theme: &Theme,
     text_renderer: &mut TextRenderer,
-    latest: Option<&Result<Reading, String>>,
+    latest_by_tile: &[Option<Result<Reading, String>>],
 ) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(width, height)?;
     pixmap.fill(theme.background);
 
+    for (tile_index, latest) in latest_by_tile.iter().enumerate() {
+        draw_tile(
+            &mut pixmap,
+            theme,
+            text_renderer,
+            tile_index,
+            latest.as_ref(),
+        )?;
+    }
+
+    Some(pixmap)
+}
+
+fn draw_tile(
+    pixmap: &mut Pixmap,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    tile_index: usize,
+    latest: Option<&Result<Reading, String>>,
+) -> Option<()> {
     let mut paint = Paint::default();
     paint.set_color(theme.card);
 
-    let view = View::big()?;
-    let path = rounded_rect(view.background, 12.0)?;
+    let view = View::tile(tile_index)?;
+    let path = rounded_rect(view.background, TILE_CORNER_RADIUS)?;
     pixmap.fill_path(
         &path,
         &paint,
@@ -100,16 +133,16 @@ pub fn render(
         Some(Err(message)) => (
             String::from("Unavailable"),
             message.clone(),
-            MESSAGE_FONT_SIZE,
+            ERROR_FONT_SIZE,
         ),
     };
 
-    let text_left = view.background.left() + CARD_PADDING;
-    let label_top = view.background.top() + CARD_PADDING;
-    let value_top = label_top + 120.0;
+    let text_left = view.background.left() + TILE_PADDING;
+    let label_top = view.background.top() + TILE_PADDING;
+    let value_top = label_top + VALUE_TOP_OFFSET;
 
     text_renderer.draw(
-        &mut pixmap,
+        pixmap,
         &label_text,
         text_left,
         label_top,
@@ -117,7 +150,7 @@ pub fn render(
         theme.text,
     );
     text_renderer.draw(
-        &mut pixmap,
+        pixmap,
         &value_text,
         text_left,
         value_top,
@@ -125,7 +158,7 @@ pub fn render(
         theme.text,
     );
 
-    Some(pixmap)
+    Some(())
 }
 
 /// Packs a pixel into 32 bits
