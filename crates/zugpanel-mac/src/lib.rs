@@ -3,12 +3,13 @@
 use std::error::Error;
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use softbuffer::{Context, Surface};
 use tiny_skia::Pixmap;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 use zugpanel_engine::pixel_to_0rgb;
@@ -25,6 +26,7 @@ struct Display {
 struct App {
     title: String,
     size: LogicalSize<u32>,
+    redraw_interval: Duration,
     draw: DrawFn,
     on_tap: TapFn,
     cursor: (f64, f64),
@@ -35,17 +37,16 @@ pub fn run(
     title: &str,
     width: u32,
     height: u32,
+    redraw_interval: Duration,
     draw: impl FnMut(u32, u32) -> Option<Pixmap> + 'static,
     on_tap: impl FnMut(f64, f64) + 'static,
 ) -> Result<(), Box<dyn Error>> {
     let event_loop = EventLoop::new()?;
 
-    //
-    event_loop.set_control_flow(ControlFlow::Wait);
-
     let mut app = App {
         title: title.to_string(),
         size: LogicalSize::new(width, height),
+        redraw_interval,
         draw: Box::new(draw),
         on_tap: Box::new(on_tap),
         cursor: (0.0, 0.0),
@@ -121,6 +122,20 @@ impl ApplicationHandler for App {
                 event_loop.exit();
             }
         }
+    }
+
+    fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
+        // redrawer timer
+        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
+            self.request_redraw();
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        //  wait until the next redraw
+        event_loop.set_control_flow(ControlFlow::WaitUntil(
+            Instant::now() + self.redraw_interval,
+        ));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {

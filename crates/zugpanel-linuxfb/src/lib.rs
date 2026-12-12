@@ -34,10 +34,10 @@ impl PixelFormat {
 /// Draw one frame and write it to the linux framebuffer
 pub fn render(draw: impl FnOnce(u32, u32) -> Option<Pixmap>) -> Result<(), Box<dyn Error>> {
     let info = read_info()?;
-    println!(
-        "display: {FB_DEVICE} {}x{} {}bpp",
-        info.width, info.height, info.bits_per_pixel
-    );
+    // println!(
+    //     "display info: {FB_DEVICE} {}x{} {}bpp",
+    //     info.width, info.height, info.bits_per_pixel
+    // );
 
     let pixmap = draw(info.width, info.height).ok_or("draw callback returned no frame")?;
     let bytes = frame_bytes(&pixmap, &info)?;

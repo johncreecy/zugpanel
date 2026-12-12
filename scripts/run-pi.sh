@@ -111,7 +111,7 @@ run_binary_on_pi() {
   local pi_name=$1
 
   echo "    running $binary_name on $pi_name, press Ctrl-C to stop"
-  ssh -t "$pi_name" "$pi_final_path" || true
+  ssh -t "$pi_name" "set -a; . ~/$pi_folder/.env.pi; set +a; $pi_final_path" || true
 }
 
 run_on_pi() {

@@ -4,3 +4,4 @@ target/
 *.local.yaml
 .vscode/
 .DS_Store
+!.env.example

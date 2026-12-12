@@ -1,6 +1,16 @@
+mod text;
+
+pub use text::TextRenderer;
+
 use tiny_skia::{
     Color, FillRule, Paint, Path, PathBuilder, Pixmap, PremultipliedColorU8, Rect, Transform,
 };
+use zugpanel_data::Reading;
+
+const CARD_PADDING: f32 = 32.0;
+const LABEL_FONT_SIZE: f32 = 32.0;
+const VALUE_FONT_SIZE: f32 = 96.0;
+const MESSAGE_FONT_SIZE: f32 = 24.0;
 
 pub struct Theme {
     pub background: Color,
@@ -58,7 +68,16 @@ fn rounded_rect(rect: Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
-pub fn render(width: u32, height: u32, theme: &Theme) -> Option<Pixmap> {
+/// Draws the card with the latest reading, or the error if the source failed
+///
+/// `None` means nothing has arrived yet
+pub fn render(
+    width: u32,
+    height: u32,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    latest: Option<&Result<Reading, String>>,
+) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(width, height)?;
     pixmap.fill(theme.background);
 
@@ -74,6 +93,38 @@ pub fn render(width: u32, height: u32, theme: &Theme) -> Option<Pixmap> {
         Transform::identity(),
         None,
     );
+
+    let (label_text, value_text, value_font_size) = match latest {
+        None => (String::new(), String::from("..."), VALUE_FONT_SIZE),
+        Some(Ok(reading)) => (reading.label.clone(), reading.value_text(), VALUE_FONT_SIZE),
+        Some(Err(message)) => (
+            String::from("Unavailable"),
+            message.clone(),
+            MESSAGE_FONT_SIZE,
+        ),
+    };
+
+    let text_left = view.background.left() + CARD_PADDING;
+    let label_top = view.background.top() + CARD_PADDING;
+    let value_top = label_top + 120.0;
+
+    text_renderer.draw(
+        &mut pixmap,
+        &label_text,
+        text_left,
+        label_top,
+        LABEL_FONT_SIZE,
+        theme.text,
+    );
+    text_renderer.draw(
+        &mut pixmap,
+        &value_text,
+        text_left,
+        value_top,
+        value_font_size,
+        theme.text,
+    );
+
     Some(pixmap)
 }
 
