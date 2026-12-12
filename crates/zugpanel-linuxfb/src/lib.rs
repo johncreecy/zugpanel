@@ -1,0 +1,131 @@
+// Show one frame on Linux framebuffer
+
+mod screen;
+
+use std::error::Error;
+use std::fs::OpenOptions;
+use std::io::Write;
+
+use screen::{Info, read_info};
+use tiny_skia::{Pixmap, PremultipliedColorU8};
+use zugpanel_engine::{pixel_to_0rgb, pixel_to_rgb565};
+
+const FB_DEVICE: &str = "/dev/fb0"; // linux framebuffer
+
+/// Format each pixel is stored
+/// These names come from the Linux kernels Direct Rendering Manager formats
+#[derive(Clone, Copy)]
+enum PixelFormat {
+    /// 16 bits per pixel: 5 bits of red, 6 of green, 5 of blue.
+    Rgb565,
+    /// 32 bits per pixel: 8 unused bits, then 8 bits each of red, green and blue.
+    Xrgb8888,
+}
+
+impl PixelFormat {
+    fn bytes_per_pixel(self) -> usize {
+        match self {
+            PixelFormat::Rgb565 => 2,   // 16-bit format
+            PixelFormat::Xrgb8888 => 4, // 32-bit format
+        }
+    }
+}
+
+/// Draw one frame and write it to the linux framebuffer
+pub fn render(draw: impl FnOnce(u32, u32) -> Option<Pixmap>) -> Result<(), Box<dyn Error>> {
+    let info = read_info()?;
+    println!(
+        "display: {FB_DEVICE} {}x{} {}bpp",
+        info.width, info.height, info.bits_per_pixel
+    );
+
+    let pixmap = draw(info.width, info.height).ok_or("draw callback returned no frame")?;
+    let bytes = frame_bytes(&pixmap, &info)?;
+
+    let mut device = OpenOptions::new().write(true).open(FB_DEVICE)?;
+    device.write_all(&bytes)?;
+    Ok(())
+}
+
+/// Picks the pixel format from the bits per pixel the kernel reports.
+fn pixel_format_for(bits_per_pixel: u32) -> Result<PixelFormat, String> {
+    match bits_per_pixel {
+        16 => Ok(PixelFormat::Rgb565),
+        32 => Ok(PixelFormat::Xrgb8888),
+        other => Err(format!("unsupported format: {other} bits")),
+    }
+}
+
+/// Checks that the frame can be copied onto the screen as it is.
+fn check_frame_fits_screen(
+    pixmap: &Pixmap,
+    info: &Info,
+    pixel_format: PixelFormat,
+) -> Result<(), String> {
+    if pixmap.width() != info.width || pixmap.height() != info.height {
+        return Err(format!(
+            "the frame is {}x{} but the screen is {}x{}",
+            pixmap.width(),
+            pixmap.height(),
+            info.width,
+            info.height
+        ));
+    }
+
+    let bytes_needed_per_row = info.width as usize * pixel_format.bytes_per_pixel();
+    if info.stride < bytes_needed_per_row {
+        return Err(format!(
+            "the screen reports {} bytes per row but needs at least {bytes_needed_per_row}",
+            info.stride
+        ));
+    }
+
+    Ok(())
+}
+
+/// Writes one pixel into its bytes on the screen
+type WritePixelFn = fn(&mut [u8], PremultipliedColorU8);
+
+/// Writes one pixel as 2 bytes of RGB565
+fn write_rgb565_pixel(screen_bytes: &mut [u8], pixel: PremultipliedColorU8) {
+    let pixel_value = pixel_to_rgb565(pixel);
+    screen_bytes.copy_from_slice(&pixel_value.to_le_bytes());
+}
+
+/// Writes one pixel as 4 bytes of 0RGB
+fn write_0rgb_pixel(screen_bytes: &mut [u8], pixel: PremultipliedColorU8) {
+    let pixel_value = pixel_to_0rgb(pixel);
+    screen_bytes.copy_from_slice(&pixel_value.to_le_bytes());
+}
+
+/// Converts the frame into the format the linux framebuffer expects
+fn frame_bytes(pixmap: &Pixmap, info: &Info) -> Result<Vec<u8>, Box<dyn Error>> {
+    let pixel_format = pixel_format_for(info.bits_per_pixel)?;
+    check_frame_fits_screen(pixmap, info, pixel_format)?;
+
+    let bytes_per_pixel = pixel_format.bytes_per_pixel();
+    let write_pixel: WritePixelFn = match pixel_format {
+        PixelFormat::Rgb565 => write_rgb565_pixel,
+        PixelFormat::Xrgb8888 => write_0rgb_pixel,
+    };
+
+    let total_bytes = info.stride * info.height as usize;
+    let mut screen_bytes = vec![0u8; total_bytes];
+
+    let pixels_per_row = info.width as usize;
+    // row
+    for (row_number, row_pixels) in pixmap.pixels().chunks(pixels_per_row).enumerate() {
+        let row_start = row_number * info.stride;
+
+        // col
+        for (column_number, pixel) in row_pixels.iter().enumerate() {
+            let pixel_start = row_start + column_number * bytes_per_pixel;
+            let pixel_end = pixel_start + bytes_per_pixel;
+
+            // pixel
+            write_pixel(&mut screen_bytes[pixel_start..pixel_end], *pixel);
+        }
+    }
+
+    Ok(screen_bytes)
+}

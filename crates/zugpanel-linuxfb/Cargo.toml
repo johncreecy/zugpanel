@@ -1,0 +1,12 @@
+[package]
+name = "zugpanel-linuxfb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tiny-skia = "0.12"
+zugpanel-engine = { version = "0.1.0", path = "../zugpanel-engine" }
+
+[lints]
+workspace = true

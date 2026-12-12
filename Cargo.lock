@@ -2052,6 +2052,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "zugpanel-linuxfb"
+version = "0.1.0"
+dependencies = [
+ "tiny-skia 0.12.0",
+ "zugpanel-engine",
+]
+
+[[package]]
 name = "zugpanel-mac"
 version = "0.1.0"
 dependencies = [

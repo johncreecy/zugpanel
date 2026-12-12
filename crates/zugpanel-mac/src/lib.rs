@@ -5,12 +5,13 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use softbuffer::{Context, Surface};
-use tiny_skia::{Pixmap, PremultipliedColorU8};
+use tiny_skia::Pixmap;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
+use zugpanel_engine::pixel_to_0rgb;
 
 type DrawFn = Box<dyn FnMut(u32, u32) -> Option<Pixmap>>;
 type TapFn = Box<dyn FnMut(f64, f64)>;
@@ -83,7 +84,7 @@ impl App {
 
         // its 2x the actual pixels for retina display
         let size = display.window.inner_size();
-        let Some((width, height)) = nonzero(size) else {
+        let Some((width, height)) = convert_nonzero(size) else {
             return; // minimized
         };
 
@@ -100,7 +101,7 @@ impl App {
             return;
         };
         for (dst, px) in buffer.iter_mut().zip(pixmap.pixels()) {
-            *dst = convert_rgba_to_softbuffer(*px);
+            *dst = pixel_to_0rgb(*px);
         }
         if let Err(e) = buffer.present() {
             eprintln!("failed to show frame: {e}");
@@ -143,22 +144,8 @@ impl ApplicationHandler for App {
     }
 }
 
-fn nonzero(size: PhysicalSize<u32>) -> Option<(NonZeroU32, NonZeroU32)> {
+fn convert_nonzero(size: PhysicalSize<u32>) -> Option<(NonZeroU32, NonZeroU32)> {
     let width = NonZeroU32::new(size.width)?;
     let height = NonZeroU32::new(size.height)?;
     Some((width, height))
-}
-
-// convert rgba to softbuffer u32
-// format: 8 unused bits, then red, green and blue.
-fn convert_rgba_to_softbuffer(px: PremultipliedColorU8) -> u32 {
-    let red = u32::from(px.red());
-    let green = u32::from(px.green());
-    let blue = u32::from(px.blue());
-
-    let red_slot = red << 16;
-    let green_slot = green << 8;
-    let blue_slot = blue;
-
-    red_slot | green_slot | blue_slot
 }
