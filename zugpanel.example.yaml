@@ -14,11 +14,19 @@ sources:
     url: http://your-prom-host:9090
 
 # one tile per entry
+# graph options only go with widget: graph
 tiles:
   - label: Your label
     source: homeassistant
     entity: sensor.your_entity
   - label: Your label
     source: prometheus
+    widget: graph
+    graph:
+      history: local # the panel records values as they arrive, it starts empty after a restart
+      range: 15m # the time range to show xaxis
+      min: 0 # min value to show yaxis
+      max: 100 # max value to show yaxis
+      scale: linear # linear scale only option for now
     query: 'your_metric{label="value"}'
-    unit: "celius"
+    unit: "c"

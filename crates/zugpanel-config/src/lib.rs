@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
+use std::time::Duration;
 
 use serde::Deserialize;
 use zugpanel_data::CurrentValueSource;
+use zugpanel_engine::{GraphOptions, History, Scale, Widget};
 use zugpanel_homeassistant::HomeAssistantSource;
 use zugpanel_prometheus::PrometheusSource;
 
@@ -13,8 +15,11 @@ const HOME_ASSISTANT_TOKEN_VARIABLE: &str = "HA_TOKEN";
 const DEFAULT_COLUMNS: usize = 2;
 
 /// The layout and datasources
+///
+/// `widgets` and `sources` have one entry per tile, in the same order as the tiles in the file
 pub struct Config {
     pub columns: usize,
+    pub widgets: Vec<Widget>,
     pub sources: Vec<Box<dyn CurrentValueSource>>,
 }
 
@@ -44,6 +49,7 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
         return Err(String::from("there are no tiles"));
     }
 
+    let mut widgets = Vec::new();
     let mut sources = Vec::new();
 
     for (tile_index, tile) in file_config.tiles.iter().enumerate() {
@@ -56,12 +62,130 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
             home_assistant_token,
         )?;
         sources.push(source);
+
+        let widget = build_widget(&describe_tile(tile_number, tile), tile)?;
+        widgets.push(widget);
     }
 
     Ok(Config {
         columns: file_config.layout.columns,
+        widgets,
         sources,
     })
+}
+
+// How a tile is named in error messages
+fn describe_tile(tile_number: usize, tile: &FileTile) -> String {
+    format!("tile {tile_number} ({})", tile.label)
+}
+
+// Setup widget
+fn build_widget(tile_name: &str, tile: &FileTile) -> Result<Widget, String> {
+    match tile.widget {
+        FileWidget::Value => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Value)
+        }
+        FileWidget::Graph => {
+            let options = build_graph_options(tile_name, tile.graph.as_ref())?;
+            Ok(Widget::LineGraph(options))
+        }
+    }
+}
+
+fn build_graph_options(
+    tile_name: &str,
+    file_graph: Option<&FileGraph>,
+) -> Result<GraphOptions, String> {
+    let Some(file_graph) = file_graph else {
+        let message = format!("{tile_name}: a graph tile needs graph options with history: local");
+        return Err(message);
+    };
+
+    let Some(file_history) = &file_graph.history else {
+        let message = format!("{tile_name}: graph needs a history, use history: local");
+        return Err(message);
+    };
+    let history = match file_history {
+        FileHistory::Local => History::Local,
+        FileHistory::Query => {
+            let message =
+                format!("{tile_name}: graph history: query is not supported yet, use local");
+            return Err(message);
+        }
+    };
+
+    let mut options = GraphOptions {
+        history,
+        ..GraphOptions::default()
+    };
+
+    if let Some(range_text) = &file_graph.range {
+        options.range = parse_range(range_text)
+            .map_err(|reason| format!("{tile_name}: graph range: {reason}"))?;
+    }
+
+    for (name, value) in [("min", file_graph.min), ("max", file_graph.max)] {
+        if let Some(value) = value
+            && !value.is_finite()
+        {
+            let message = format!("{tile_name}: graph {name} must be a number");
+            return Err(message);
+        }
+    }
+
+    if let (Some(min), Some(max)) = (file_graph.min, file_graph.max)
+        && min >= max
+    {
+        let message = format!("{tile_name}: graph min must be less than max");
+        return Err(message);
+    }
+    options.min = file_graph.min;
+    options.max = file_graph.max;
+
+    if let Some(file_scale) = &file_graph.scale {
+        options.scale = match file_scale {
+            FileScale::Linear => Scale::Linear,
+        };
+    }
+
+    Ok(options)
+}
+
+// Reads a span of time like 30s, 15m or 2h
+fn parse_range(text: &str) -> Result<Duration, String> {
+    let text = text.trim();
+
+    let (number_text, seconds_per_unit) = if let Some(number) = text.strip_suffix('s') {
+        (number, 1)
+    } else if let Some(number) = text.strip_suffix('m') {
+        (number, 60)
+    } else if let Some(number) = text.strip_suffix('h') {
+        (number, 60 * 60)
+    } else {
+        let message = format!("\"{text}\" needs a unit, use s, m or h like 15m");
+        return Err(message);
+    };
+
+    let Ok(number) = number_text.trim().parse::<u64>() else {
+        let message = format!("\"{text}\" is not a whole number of seconds, minutes or hours");
+        return Err(message);
+    };
+
+    if number == 0 {
+        return Err(String::from("must be longer than zero"));
+    }
+
+    let Some(total_seconds) = number.checked_mul(seconds_per_unit) else {
+        let message = format!("\"{text}\" is too large");
+        return Err(message);
+    };
+
+    Ok(Duration::from_secs(total_seconds))
 }
 
 // Setup datasource
@@ -71,7 +195,7 @@ fn build_source(
     file_sources: &BTreeMap<String, FileSource>,
     home_assistant_token: Option<&str>,
 ) -> Result<Box<dyn CurrentValueSource>, String> {
-    let tile_name = format!("tile {tile_number} ({})", tile.label);
+    let tile_name = describe_tile(tile_number, tile);
 
     let Some(file_source) = file_sources.get(&tile.source) else {
         let defined_names: Vec<&str> = file_sources.keys().map(String::as_str).collect();
@@ -166,11 +290,45 @@ enum FileSource {
     Prometheus { url: String },
 }
 
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum FileWidget {
+    #[default]
+    Value,
+    Graph,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileGraph {
+    history: Option<FileHistory>,
+    range: Option<String>,
+    min: Option<f64>,
+    max: Option<f64>,
+    scale: Option<FileScale>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum FileHistory {
+    Local,
+    Query,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum FileScale {
+    Linear,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileTile {
     label: String,
     source: String,
+    #[serde(default)]
+    widget: FileWidget,
+    graph: Option<FileGraph>,
     entity: Option<String>,
     query: Option<String>,
     unit: Option<String>,

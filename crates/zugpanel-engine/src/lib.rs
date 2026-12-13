@@ -1,11 +1,14 @@
 mod text;
+mod tile;
+mod widgets;
 
 pub use text::TextRenderer;
+pub use tile::Tile;
+pub use widgets::{GraphOptions, History, Scale, Widget};
 
 use tiny_skia::{
     Color, FillRule, Paint, Path, PathBuilder, Pixmap, PremultipliedColorU8, Rect, Transform,
 };
-use zugpanel_data::Reading;
 
 // layout of the tiles on the screen
 const SCREEN_MARGIN: f32 = 32.0;
@@ -14,18 +17,11 @@ const TILE_WIDTH: f32 = 440.0;
 const TILE_HEIGHT: f32 = 300.0;
 const TILE_CORNER_RADIUS: f32 = 12.0;
 
-// layout of the text inside a tile
-const TILE_PADDING: f32 = 32.0;
-const VALUE_TOP_OFFSET: f32 = 120.0;
-
-const LABEL_FONT_SIZE: f32 = 32.0;
-const VALUE_FONT_SIZE: f32 = 96.0;
-const ERROR_FONT_SIZE: f32 = 24.0;
-
 pub struct Theme {
     pub background: Color,
     pub card: Color,
     pub text: Color,
+    pub graph_line: Color,
 }
 
 pub struct View {
@@ -46,9 +42,10 @@ impl View {
 impl Theme {
     pub fn dark() -> Self {
         Self {
-            background: Color::from_rgba8(0, 0, 0, 255), // black
-            card: Color::from_rgba8(40, 40, 40, 255),    // gray
-            text: Color::from_rgba8(255, 255, 255, 255), // white
+            background: Color::from_rgba8(0, 0, 0, 255),      // black
+            card: Color::from_rgba8(40, 40, 40, 255),         // gray
+            text: Color::from_rgba8(255, 255, 255, 255),      // white
+            graph_line: Color::from_rgba8(80, 170, 255, 255), // blue
         }
     }
 }
@@ -81,27 +78,19 @@ fn rounded_rect(rect: Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
-/// Draws one tile for each entry in `latest_by_tile`
-///
-/// Each entry is the latest reading or error for that tile, `None` means nothing has arrived yet
+/// Draws every tile with its widget
 pub fn render(
     width: u32,
     height: u32,
     theme: &Theme,
     text_renderer: &mut TextRenderer,
-    latest_by_tile: &[Option<Result<Reading, String>>],
+    tiles: &[Tile],
 ) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(width, height)?;
     pixmap.fill(theme.background);
 
-    for (tile_index, latest) in latest_by_tile.iter().enumerate() {
-        draw_tile(
-            &mut pixmap,
-            theme,
-            text_renderer,
-            tile_index,
-            latest.as_ref(),
-        )?;
+    for (tile_index, tile) in tiles.iter().enumerate() {
+        draw_tile(&mut pixmap, theme, text_renderer, tile_index, tile)?;
     }
 
     Some(pixmap)
@@ -112,7 +101,7 @@ fn draw_tile(
     theme: &Theme,
     text_renderer: &mut TextRenderer,
     tile_index: usize,
-    latest: Option<&Result<Reading, String>>,
+    tile: &Tile,
 ) -> Option<()> {
     let mut paint = Paint::default();
     paint.set_color(theme.card);
@@ -127,38 +116,7 @@ fn draw_tile(
         None,
     );
 
-    let (label_text, value_text, value_font_size) = match latest {
-        None => (String::new(), String::from("..."), VALUE_FONT_SIZE),
-        Some(Ok(reading)) => (reading.label.clone(), reading.value_text(), VALUE_FONT_SIZE),
-        Some(Err(message)) => (
-            String::from("Unavailable"),
-            message.clone(),
-            ERROR_FONT_SIZE,
-        ),
-    };
-
-    let text_left = view.background.left() + TILE_PADDING;
-    let label_top = view.background.top() + TILE_PADDING;
-    let value_top = label_top + VALUE_TOP_OFFSET;
-
-    text_renderer.draw(
-        pixmap,
-        &label_text,
-        text_left,
-        label_top,
-        LABEL_FONT_SIZE,
-        theme.text,
-    );
-    text_renderer.draw(
-        pixmap,
-        &value_text,
-        text_left,
-        value_top,
-        value_font_size,
-        theme.text,
-    );
-
-    Some(())
+    widgets::draw(pixmap, theme, text_renderer, view.background, tile)
 }
 
 /// Packs a pixel into 32 bits

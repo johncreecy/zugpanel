@@ -8,7 +8,6 @@ read -ra known_pis <<< "$known_pis_as_text"
 export PACKAGE="${PACKAGE:-zugpanel-linuxfb}"
 binary_name="$PACKAGE"
 expected_architecture="aarch64"
-service_name="zugpanel"
 run_after_copy=true
 
 local_binary_path="target/pi/$binary_name"
@@ -126,37 +125,11 @@ copy_config_file_to_pi() {
   fi
 }
 
-stop_service_on_pi() {
-  local pi_name=$1
-
-  if ! ssh -t "$pi_name" "sudo systemctl stop $service_name"; then
-    echo "    could not stop the $service_name service on $pi_name" >&2
-    return 1
-  fi
-}
-
-start_service_on_pi() {
-  local pi_name=$1
-
-  if ! ssh -t "$pi_name" "sudo systemctl start $service_name"; then
-    echo "    could not start the $service_name service on $pi_name" >&2
-    return 1
-  fi
-}
-
 run_binary_on_pi() {
   local pi_name=$1
 
   echo "    running $binary_name on $pi_name, press Ctrl-C to stop"
   ssh -t "$pi_name" "cd ~/$pi_folder && set -a; . ./.env.pi; set +a; ./$binary_name" || true
-}
-
-run_on_pi() {
-  local pi_name=$1
-
-  stop_service_on_pi "$pi_name" || return 1
-  run_binary_on_pi "$pi_name"
-  start_service_on_pi "$pi_name" || return 1
 }
 
 deploy_to_pi() {
@@ -169,7 +142,7 @@ deploy_to_pi() {
   copy_config_file_to_pi "$pi_name" || return 1
 
   if [ "$run_after_copy" = true ]; then
-    run_on_pi "$pi_name" || return 1
+    run_binary_on_pi "$pi_name"
   fi
 }
 

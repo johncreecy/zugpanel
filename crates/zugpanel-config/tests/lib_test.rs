@@ -1,4 +1,7 @@
+use std::time::Duration;
 use zugpanel_config::{Config, parse_config};
+
+use zugpanel_engine::{GraphOptions, Widget};
 
 const TOKEN: Option<&str> = Some("test-token");
 
@@ -234,4 +237,209 @@ fn text_that_is_not_yaml_is_rejected() {
     let message = error_from("this is: [not, valid", TOKEN);
 
     assert!(message.contains("invalid yaml"), "got: {message}");
+}
+
+#[test]
+fn widget_defaults_to_value() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    query: q",
+    );
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(config.widgets, vec![Widget::Value]);
+}
+
+#[test]
+fn graph_widget_is_accepted() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: local",
+    );
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(
+        config.widgets,
+        vec![Widget::LineGraph(GraphOptions::default())]
+    );
+}
+
+#[test]
+fn unknown_widget_is_rejected() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: gauge\n    query: q",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("gauge"), "got: {message}");
+}
+
+#[test]
+fn graph_options_are_read_from_the_tile() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: local\n      range: 30m\n      min: 20\n      max: 90\n      scale: linear",
+    );
+
+    let config = config_from(&yaml_text, None);
+
+    let expected = GraphOptions {
+        range: Duration::from_secs(30 * 60),
+        min: Some(20.0),
+        max: Some(90.0),
+        ..GraphOptions::default()
+    };
+    assert_eq!(config.widgets, vec![Widget::LineGraph(expected)]);
+}
+
+#[test]
+fn graph_range_understands_seconds_minutes_and_hours() {
+    for (text, seconds) in [("45s", 45), ("15m", 900), ("2h", 7200)] {
+        let yaml_text = config_with(
+            METRICS_SOURCE,
+            &format!(
+                "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: local\n      range: {text}"
+            ),
+        );
+
+        let config = config_from(&yaml_text, None);
+
+        let expected = GraphOptions {
+            range: Duration::from_secs(seconds),
+            ..GraphOptions::default()
+        };
+        assert_eq!(config.widgets, vec![Widget::LineGraph(expected)], "{text}");
+    }
+}
+
+#[test]
+fn bad_graph_range_is_rejected() {
+    for text in ["15", "0m", "abc", "1.5h", "m"] {
+        let yaml_text = config_with(
+            METRICS_SOURCE,
+            &format!(
+                "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: local\n      range: \"{text}\""
+            ),
+        );
+
+        let message = error_from(&yaml_text, None);
+
+        assert!(message.contains("graph range"), "{text}, got: {message}");
+    }
+}
+
+#[test]
+fn graph_min_must_be_less_than_max() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: local\n      min: 50\n      max: 50",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("less than max"), "got: {message}");
+}
+
+#[test]
+fn unknown_graph_scale_is_rejected() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: local\n      scale: log",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("log"), "got: {message}");
+}
+
+#[test]
+fn misspelled_graph_option_is_rejected() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: local\n      rnage: 5m",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("rnage"), "got: {message}");
+}
+
+#[test]
+fn graph_options_on_a_value_tile_are_rejected() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    query: q\n    graph:\n      history: local\n      range: 5m",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("widget: graph"), "got: {message}");
+}
+
+#[test]
+fn graph_range_too_large_is_rejected_not_a_panic() {
+    for text in ["18446744073709551615h", "999999999999999999m"] {
+        let yaml_text = config_with(
+            METRICS_SOURCE,
+            &format!(
+                "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: local\n      range: {text}"
+            ),
+        );
+
+        let message = error_from(&yaml_text, None);
+
+        assert!(message.contains("too large"), "{text}, got: {message}");
+    }
+}
+
+#[test]
+fn graph_tile_without_graph_options_is_rejected() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("history: local"), "got: {message}");
+}
+
+#[test]
+fn graph_without_a_history_is_rejected() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      range: 5m",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("needs a history"), "got: {message}");
+}
+
+#[test]
+fn queried_history_is_not_supported_yet() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: query",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("not supported yet"), "got: {message}");
+}
+
+#[test]
+fn unknown_history_is_rejected() {
+    let yaml_text = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: remote",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("remote"), "got: {message}");
 }

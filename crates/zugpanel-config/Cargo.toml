@@ -8,6 +8,7 @@ license.workspace = true
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.0.0"
 zugpanel-data = { version = "0.1.0", path = "../zugpanel-data" }
+zugpanel-engine = { version = "0.1.0", path = "../zugpanel-engine" }
 zugpanel-homeassistant = { version = "0.1.0", path = "../zugpanel-homeassistant" }
 zugpanel-prometheus = { version = "0.1.0", path = "../zugpanel-prometheus" }
 
