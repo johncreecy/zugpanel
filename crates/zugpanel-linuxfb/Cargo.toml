@@ -9,6 +9,7 @@ tiny-skia = "0.12"
 zugpanel-config = { version = "0.1.0", path = "../zugpanel-config" }
 zugpanel-data = { version = "0.1.0", path = "../zugpanel-data" }
 zugpanel-engine = { version = "0.1.0", path = "../zugpanel-engine" }
+zugpanel-metrics = { version = "0.1.0", path = "../zugpanel-metrics" }
 
 [lints]
 workspace = true

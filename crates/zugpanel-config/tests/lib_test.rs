@@ -478,3 +478,75 @@ fn unknown_history_is_rejected() {
 
     assert!(message.contains("remote"), "got: {message}");
 }
+
+const METRICS_TILES: &str = "  - label: x\n    source: home\n    entity: sensor.a";
+
+fn config_with_metrics(metrics_block: &str) -> String {
+    format!("{metrics_block}\nsources:\n{HOME_SOURCE}\ntiles:\n{METRICS_TILES}\n")
+}
+
+#[test]
+fn a_config_with_no_metrics_block_has_no_metrics() {
+    let config = config_from(VALID_CONFIG, TOKEN);
+
+    assert!(config.metrics.is_none());
+}
+
+#[test]
+fn metrics_reads_the_address_and_device_name() {
+    let yaml_text = config_with_metrics("metrics:\n  listen: 0.0.0.0:8082\n  device: kitchen");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let Some(metrics) = config.metrics else {
+        panic!("expected metrics settings");
+    };
+    assert_eq!(metrics.listen, "0.0.0.0:8082");
+    assert_eq!(metrics.device, "kitchen");
+}
+
+#[test]
+fn metrics_device_defaults_to_zugpanel() {
+    let yaml_text = config_with_metrics("metrics:\n  listen: 0.0.0.0:8082");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let Some(metrics) = config.metrics else {
+        panic!("expected metrics settings");
+    };
+    assert_eq!(metrics.device, "zugpanel");
+}
+
+#[test]
+fn metrics_needs_an_address() {
+    let yaml_text = config_with_metrics("metrics:\n  listen: \"\"");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("address to listen on"), "got: {message}");
+}
+
+#[test]
+fn metrics_rejects_an_empty_device_name() {
+    let yaml_text = config_with_metrics("metrics:\n  listen: 0.0.0.0:8082\n  device: \"\"");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("device name"), "got: {message}");
+}
+
+#[test]
+fn metrics_rejects_unknown_options() {
+    let yaml_text = config_with_metrics("metrics:\n  listen: 0.0.0.0:8082\n  colour: red");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("colour"), "got: {message}");
+}
+
+#[test]
+fn tile_labels_follow_the_tile_order() {
+    let config = config_from(VALID_CONFIG, TOKEN);
+
+    assert_eq!(config.tile_labels, vec!["water pressure", "cpu temp"]);
+}

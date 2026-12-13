@@ -13,12 +13,24 @@ const CONFIG_PATH_VARIABLE: &str = "ZUGPANEL_CONFIG";
 const DEFAULT_CONFIG_PATH: &str = "zugpanel.local.yaml";
 const HOME_ASSISTANT_TOKEN_VARIABLE: &str = "HA_TOKEN";
 const DEFAULT_COLUMNS: usize = 2;
+const DEFAULT_DEVICE_NAME: &str = "zugpanel";
+
+/// Where and how this panel shares its own metrics
+pub struct MetricsConfig {
+    /// The address to listen on, like 0.0.0.0:8082
+    pub listen: String,
+    /// Names this panel in its metrics so several panels can be told apart
+    pub device: String,
+}
 
 /// The layout and datasources
 ///
-/// `widgets` and `sources` have one entry per tile, in the same order as the tiles in the file
+/// `tile_labels`, `widgets` and `sources` have one entry per tile, in the same order as the tiles in the file
 pub struct Config {
     pub columns: usize,
+    /// `None` when the file has no metrics block
+    pub metrics: Option<MetricsConfig>,
+    pub tile_labels: Vec<String>,
     pub widgets: Vec<Widget>,
     pub sources: Vec<Box<dyn CurrentValueSource>>,
 }
@@ -49,6 +61,9 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
         return Err(String::from("there are no tiles"));
     }
 
+    let metrics = build_metrics(file_config.metrics.as_ref())?;
+
+    let mut tile_labels = Vec::new();
     let mut widgets = Vec::new();
     let mut sources = Vec::new();
 
@@ -62,6 +77,7 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
             home_assistant_token,
         )?;
         sources.push(source);
+        tile_labels.push(tile.label.clone());
 
         // only a prometheus source can load its own history
         let source_can_load_history = matches!(
@@ -79,9 +95,34 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
 
     Ok(Config {
         columns: file_config.layout.columns,
+        metrics,
+        tile_labels,
         widgets,
         sources,
     })
+}
+
+fn build_metrics(file_metrics: Option<&FileMetrics>) -> Result<Option<MetricsConfig>, String> {
+    let Some(file_metrics) = file_metrics else {
+        return Ok(None);
+    };
+
+    if file_metrics.listen.trim().is_empty() {
+        return Err(String::from("metrics needs an address to listen on"));
+    }
+
+    let device = match &file_metrics.device {
+        Some(device) if device.trim().is_empty() => {
+            return Err(String::from("metrics device name must not be empty"));
+        }
+        Some(device) => device.clone(),
+        None => String::from(DEFAULT_DEVICE_NAME),
+    };
+
+    Ok(Some(MetricsConfig {
+        listen: file_metrics.listen.clone(),
+        device,
+    }))
 }
 
 // How a tile is named in error messages
@@ -286,8 +327,16 @@ fn build_source(
 struct FileConfig {
     #[serde(default)]
     layout: FileLayout,
+    metrics: Option<FileMetrics>,
     sources: BTreeMap<String, FileSource>,
     tiles: Vec<FileTile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileMetrics {
+    listen: String,
+    device: Option<String>,
 }
 
 #[derive(Deserialize)]

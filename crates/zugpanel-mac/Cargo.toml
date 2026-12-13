@@ -11,6 +11,7 @@ winit = "0.30.13"
 zugpanel-config = { version = "0.1.0", path = "../zugpanel-config" }
 zugpanel-data = { version = "0.1.0", path = "../zugpanel-data" }
 zugpanel-engine = { version = "0.1.0", path = "../zugpanel-engine" }
+zugpanel-metrics = { version = "0.1.0", path = "../zugpanel-metrics" }
 
 [lints]
 workspace = true

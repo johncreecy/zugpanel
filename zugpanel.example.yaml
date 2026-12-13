@@ -4,6 +4,12 @@ layout:
   # how many tiles go side by side before wrapping to a new row
   columns: 2
 
+# optional, expose this panel's own metrics for prometheus to scrape at http://<panel>:8082/metrics
+# leave it out to turn it off
+# metrics:
+#   listen: 0.0.0.0:8082
+#   device: kitchen # names this panel in its metrics, defaults to zugpanel
+
 # the datasource backends, tiles pick one by name
 sources:
   homeassistant:

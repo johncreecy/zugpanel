@@ -1,6 +1,6 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// One current value
 #[derive(Clone, Debug, PartialEq)]
@@ -52,10 +52,14 @@ pub enum SourceUpdate {
     Value {
         source_index: usize,
         result: Result<Reading, String>,
+        /// How long the request took
+        fetch_duration: Duration,
     },
     History {
         source_index: usize,
         result: Result<Vec<HistoryPoint>, String>,
+        /// How long the request took
+        fetch_duration: Duration,
     },
 }
 
@@ -96,13 +100,16 @@ fn poll_until_receiver_is_dropped(
     sender: Sender<SourceUpdate>,
 ) {
     loop {
+        let fetch_started = Instant::now();
         let result = source.current_value();
+        let fetch_duration = fetch_started.elapsed();
 
         // send fails only when the receiver was dropped
         let nobody_is_listening = sender
             .send(SourceUpdate::Value {
                 source_index,
                 result,
+                fetch_duration,
             })
             .is_err();
         if nobody_is_listening {
@@ -110,12 +117,15 @@ fn poll_until_receiver_is_dropped(
         }
 
         if let Some(request) = history_request {
+            let fetch_started = Instant::now();
             let result = source.history(request);
+            let fetch_duration = fetch_started.elapsed();
 
             let nobody_is_listening = sender
                 .send(SourceUpdate::History {
                     source_index,
                     result,
+                    fetch_duration,
                 })
                 .is_err();
             if nobody_is_listening {
