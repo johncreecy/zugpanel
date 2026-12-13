@@ -1,0 +1,15 @@
+[package]
+name = "zugpanel-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde-saphyr = "3.0.0"
+zugpanel-data = { version = "0.1.0", path = "../zugpanel-data" }
+zugpanel-homeassistant = { version = "0.1.0", path = "../zugpanel-homeassistant" }
+zugpanel-prometheus = { version = "0.1.0", path = "../zugpanel-prometheus" }
+
+[lints]
+workspace = true

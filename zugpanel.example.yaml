@@ -1,0 +1,24 @@
+# Copy to zugpanel.local.yaml and fill in your values
+
+layout:
+  # how many tiles go side by side before wrapping to a new row
+  columns: 2
+
+# the datasource backends, tiles pick one by name
+sources:
+  homeassistant:
+    kind: homeassistant
+    url: http://your-homeassistant:8123
+  prometheus:
+    kind: prometheus
+    url: http://your-prom-host:9090
+
+# one tile per entry
+tiles:
+  - label: Your label
+    source: homeassistant
+    entity: sensor.your_entity
+  - label: Your label
+    source: prometheus
+    query: 'your_metric{label="value"}'
+    unit: "celius"

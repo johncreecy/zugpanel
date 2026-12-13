@@ -17,6 +17,8 @@ pi_temporary_path="$pi_folder/$binary_name.new"
 pi_final_path="$pi_folder/$binary_name"
 local_env_path=".env.local"
 pi_env_path="$pi_folder/.env.pi"
+local_config_path="zugpanel.local.yaml"
+pi_config_path="$pi_folder/zugpanel.local.yaml"
 
 
 print_usage() {
@@ -110,6 +112,20 @@ copy_env_file_to_pi() {
   fi
 }
 
+copy_config_file_to_pi() {
+  local pi_name=$1
+
+  if [ ! -f "$local_config_path" ]; then
+    echo "    no $local_config_path, copy zugpanel.example.yaml to it and fill in your values" >&2
+    return 1
+  fi
+
+  if ! rsync -t "$local_config_path" "$pi_name:$pi_config_path"; then
+    echo "    could not copy $local_config_path to $pi_name" >&2
+    return 1
+  fi
+}
+
 stop_service_on_pi() {
   local pi_name=$1
 
@@ -132,7 +148,7 @@ run_binary_on_pi() {
   local pi_name=$1
 
   echo "    running $binary_name on $pi_name, press Ctrl-C to stop"
-  ssh -t "$pi_name" "set -a; . ~/$pi_env_path; set +a; $pi_final_path" || true
+  ssh -t "$pi_name" "cd ~/$pi_folder && set -a; . ./.env.pi; set +a; ./$binary_name" || true
 }
 
 run_on_pi() {
@@ -150,6 +166,7 @@ deploy_to_pi() {
   create_folder_on_pi "$pi_name" || return 1
   copy_binary_to_pi "$pi_name" || return 1
   copy_env_file_to_pi "$pi_name" || return 1
+  copy_config_file_to_pi "$pi_name" || return 1
 
   if [ "$run_after_copy" = true ]; then
     run_on_pi "$pi_name" || return 1

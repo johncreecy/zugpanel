@@ -1,4 +1,3 @@
-use std::env;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -32,22 +31,6 @@ impl PrometheusSource {
             agent: agent_config.into(),
         }
     }
-
-    /// Reads PROM_URL, PROM_QUERY and the optional PROM_LABEL and PROM_UNIT
-    ///
-    /// Without PROM_UNIT, the unit comes from the series' "unit" label if it has one
-    pub fn from_environment() -> Result<Self, String> {
-        let base_url = read_required_variable("PROM_URL")?;
-        let query = read_required_variable("PROM_QUERY")?;
-
-        // without a label, show the query
-        let label = env::var("PROM_LABEL").unwrap_or_else(|_| query.clone());
-
-        // an empty PROM_UNIT means not set
-        let unit = env::var("PROM_UNIT").ok().filter(|text| !text.is_empty());
-
-        Ok(Self::new(&base_url, &query, &label, unit.as_deref()))
-    }
 }
 
 impl CurrentValueSource for PrometheusSource {
@@ -74,10 +57,6 @@ impl CurrentValueSource for PrometheusSource {
             }
         })
     }
-}
-
-fn read_required_variable(name: &str) -> Result<String, String> {
-    env::var(name).map_err(|_| format!("environment variable {name} is not set"))
 }
 
 /// Turns the JSON from `GET /api/v1/query` into a reading

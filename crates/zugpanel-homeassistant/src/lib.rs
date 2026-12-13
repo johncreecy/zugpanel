@@ -1,4 +1,3 @@
-use std::env;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -28,18 +27,6 @@ impl HomeAssistantSource {
             agent: agent_config.into(),
         }
     }
-
-    /// Reads HA_URL, HA_TOKEN, HA_ENTITY_ID and the optional HA_LABEL
-    pub fn from_environment() -> Result<Self, String> {
-        let base_url = read_required_variable("HA_URL")?;
-        let token = read_required_variable("HA_TOKEN")?;
-        let entity_id = read_required_variable("HA_ENTITY_ID")?;
-
-        // without a label, show the entity id
-        let label = env::var("HA_LABEL").unwrap_or_else(|_| entity_id.clone());
-
-        Ok(Self::new(&base_url, &token, &entity_id, &label))
-    }
 }
 
 impl CurrentValueSource for HomeAssistantSource {
@@ -58,10 +45,6 @@ impl CurrentValueSource for HomeAssistantSource {
 
         reading_from_state_json(&self.label, &body)
     }
-}
-
-fn read_required_variable(name: &str) -> Result<String, String> {
-    env::var(name).map_err(|_| format!("environment variable {name} is not set"))
 }
 
 /// Get reading value from JSON
