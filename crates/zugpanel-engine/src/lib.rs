@@ -10,6 +10,9 @@ use tiny_skia::{
     Color, FillRule, Paint, Path, PathBuilder, Pixmap, PremultipliedColorU8, Rect, Transform,
 };
 
+// a toggle reads as on when its value is at least this, off is 0 and on is 1
+pub(crate) const TOGGLE_ON_THRESHOLD: f64 = 0.5;
+
 // layout of the tiles on the screen
 const SCREEN_MARGIN: f32 = 32.0;
 const TILE_GAP: f32 = 32.0;
@@ -22,6 +25,9 @@ pub struct Theme {
     pub card: Color,
     pub text: Color,
     pub graph_line: Color,
+    // the track of a toggle switch when it is on, and when it is off
+    pub toggle_on: Color,
+    pub toggle_off: Color,
 }
 
 pub struct View {
@@ -46,8 +52,27 @@ impl Theme {
             card: Color::from_rgba8(40, 40, 40, 255),         // gray
             text: Color::from_rgba8(255, 255, 255, 255),      // white
             graph_line: Color::from_rgba8(80, 170, 255, 255), // blue
+            toggle_on: Color::from_rgba8(255, 190, 60, 255),  // amber
+            toggle_off: Color::from_rgba8(90, 90, 90, 255),   // dark gray
         }
     }
+}
+
+/// The tile a tap landed on, if that tile is a toggle
+pub fn toggle_tile_at(tiles: &[Tile], x: f32, y: f32) -> Option<usize> {
+    for (tile_index, tile) in tiles.iter().enumerate() {
+        let Some(view) = View::tile(tile_index) else {
+            continue;
+        };
+        let area = view.background;
+
+        let inside = x >= area.left() && x < area.right() && y >= area.top() && y < area.bottom();
+        if inside {
+            return tile.is_toggle().then_some(tile_index);
+        }
+    }
+
+    None
 }
 
 fn rounded_rect(rect: Rect, radius: f32) -> Option<Path> {

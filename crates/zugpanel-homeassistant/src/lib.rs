@@ -2,11 +2,11 @@ use std::time::Duration;
 
 use serde_json::Value;
 use ureq::Agent;
-use zugpanel_data::{CurrentValueSource, Reading};
+use zugpanel_data::{CurrentValueSource, Reading, ToggleAction};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Reads a single numeric entity from Home Assistants REST API
+/// Reads a single numeric or on and off entity from Home Assistant's REST API
 pub struct HomeAssistantSource {
     state_url: String,
     token: String,
@@ -47,8 +47,51 @@ impl CurrentValueSource for HomeAssistantSource {
     }
 }
 
+/// Flips an entity like a light or a switch, by calling Home Assistant's toggle service
+pub struct HomeAssistantToggle {
+    toggle_url: String,
+    token: String,
+    entity_id: String,
+    agent: Agent,
+}
+
+impl HomeAssistantToggle {
+    pub fn new(base_url: &str, token: &str, entity_id: &str) -> Self {
+        let agent_config = Agent::config_builder()
+            .timeout_global(Some(REQUEST_TIMEOUT))
+            .build();
+
+        Self {
+            toggle_url: format!(
+                "{}/api/services/homeassistant/toggle",
+                base_url.trim_end_matches('/')
+            ),
+            token: token.to_string(),
+            entity_id: entity_id.to_string(),
+            agent: agent_config.into(),
+        }
+    }
+}
+
+impl ToggleAction for HomeAssistantToggle {
+    fn toggle(&self) -> Result<(), String> {
+        let body = serde_json::json!({ "entity_id": self.entity_id }).to_string();
+
+        self.agent
+            .post(&self.toggle_url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .content_type("application/json")
+            .send(body)
+            .map_err(|error| format!("home assistant toggle failed: {error}"))?;
+
+        Ok(())
+    }
+}
+
 /// Get reading value from JSON
-fn reading_from_state_json(label: &str, json_text: &str) -> Result<Reading, String> {
+///
+/// A number is used as it is, and the on and off of a light or switch become 1 and 0
+pub fn reading_from_state_json(label: &str, json_text: &str) -> Result<Reading, String> {
     let json: Value = serde_json::from_str(json_text)
         .map_err(|error| format!("home assistant sent invalid json: {error}"))?;
 
@@ -57,10 +100,14 @@ fn reading_from_state_json(label: &str, json_text: &str) -> Result<Reading, Stri
         .and_then(Value::as_str)
         .ok_or_else(|| String::from("home assistant response has no state"))?;
 
-    // states like "unavailable" and "unknown" are not numbers
-    let value: f64 = state_text
-        .parse()
-        .map_err(|_| format!("{label} is {state_text}"))?;
+    let value: f64 = match state_text {
+        "on" => 1.0,
+        "off" => 0.0,
+        // states like "unavailable" and "unknown" are not numbers
+        other => other
+            .parse()
+            .map_err(|_| format!("{label} is {state_text}"))?,
+    };
 
     if !value.is_finite() {
         return Err(format!("{label} is {state_text}"));

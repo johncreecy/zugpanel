@@ -37,3 +37,8 @@ tiles:
       scale: linear # linear scale only option for now
     query: 'your_metric{label="value"}'
     unit: "c"
+  # a switch, tap it to turn a light or switch on and off, needs a homeassistant source
+  - label: Your light
+    source: homeassistant
+    widget: toggle
+    entity: light.your_light

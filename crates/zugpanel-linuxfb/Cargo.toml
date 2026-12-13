@@ -13,3 +13,6 @@ zugpanel-metrics = { version = "0.1.0", path = "../zugpanel-metrics" }
 
 [lints]
 workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.13.2"

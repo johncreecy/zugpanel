@@ -1,4 +1,5 @@
 mod graph;
+mod toggle;
 
 use std::time::Duration;
 
@@ -27,6 +28,8 @@ pub enum Widget {
     Value,
     /// The current value as text with a line of recent values below it
     LineGraph(GraphOptions),
+    /// An on and off switch, tapping it flips the light or switch it controls
+    Toggle,
 }
 
 impl Widget {
@@ -65,6 +68,7 @@ pub(crate) fn draw(
         Widget::LineGraph(options) => {
             graph::draw(pixmap, theme, text_renderer, rect, tile, &options)
         }
+        Widget::Toggle => toggle::draw(pixmap, theme, text_renderer, rect, tile),
     }
 }
 

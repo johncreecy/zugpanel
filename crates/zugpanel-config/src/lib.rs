@@ -4,9 +4,9 @@ use std::fs;
 use std::time::Duration;
 
 use serde::Deserialize;
-use zugpanel_data::CurrentValueSource;
+use zugpanel_data::{CurrentValueSource, ToggleAction};
 use zugpanel_engine::{GraphOptions, History, Scale, Widget};
-use zugpanel_homeassistant::HomeAssistantSource;
+use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantToggle};
 use zugpanel_prometheus::PrometheusSource;
 
 const CONFIG_PATH_VARIABLE: &str = "ZUGPANEL_CONFIG";
@@ -25,7 +25,7 @@ pub struct MetricsConfig {
 
 /// The layout and datasources
 ///
-/// `tile_labels`, `widgets` and `sources` have one entry per tile, in the same order as the tiles in the file
+/// `tile_labels`, `widgets`, `sources` and `actions` have one entry per tile, in the same order as the tiles in the file
 pub struct Config {
     pub columns: usize,
     /// `None` when the file has no metrics block
@@ -33,6 +33,8 @@ pub struct Config {
     pub tile_labels: Vec<String>,
     pub widgets: Vec<Widget>,
     pub sources: Vec<Box<dyn CurrentValueSource>>,
+    /// What tapping the tile does, `None` for a tile that is not a toggle
+    pub actions: Vec<Option<Box<dyn ToggleAction>>>,
 }
 
 /// Load from configuration yaml
@@ -66,6 +68,7 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
     let mut tile_labels = Vec::new();
     let mut widgets = Vec::new();
     let mut sources = Vec::new();
+    let mut actions = Vec::new();
 
     for (tile_index, tile) in file_config.tiles.iter().enumerate() {
         let tile_number = tile_index + 1;
@@ -91,6 +94,14 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
             source_can_load_history,
         )?;
         widgets.push(widget);
+
+        let action = build_action(
+            tile_number,
+            tile,
+            &file_config.sources,
+            home_assistant_token,
+        )?;
+        actions.push(action);
     }
 
     Ok(Config {
@@ -99,6 +110,7 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
         tile_labels,
         widgets,
         sources,
+        actions,
     })
 }
 
@@ -150,7 +162,46 @@ fn build_widget(
                 build_graph_options(tile_name, tile.graph.as_ref(), source_can_load_history)?;
             Ok(Widget::LineGraph(options))
         }
+        FileWidget::Toggle => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Toggle)
+        }
     }
+}
+
+// What tapping a tile does, only a toggle tile does anything
+fn build_action(
+    tile_number: usize,
+    tile: &FileTile,
+    file_sources: &BTreeMap<String, FileSource>,
+    home_assistant_token: Option<&str>,
+) -> Result<Option<Box<dyn ToggleAction>>, String> {
+    if !matches!(tile.widget, FileWidget::Toggle) {
+        return Ok(None);
+    }
+
+    let tile_name = describe_tile(tile_number, tile);
+
+    // the source was already checked to exist when it was built
+    let Some(FileSource::HomeAssistant { url }) = file_sources.get(&tile.source) else {
+        let message = format!("{tile_name}: a toggle needs a home assistant source");
+        return Err(message);
+    };
+    let Some(entity) = &tile.entity else {
+        let message = format!("{tile_name}: a toggle with no entity");
+        return Err(message);
+    };
+    let Some(token) = home_assistant_token else {
+        let message =
+            format!("{tile_name}: environment variable {HOME_ASSISTANT_TOKEN_VARIABLE} is not set");
+        return Err(message);
+    };
+
+    Ok(Some(Box::new(HomeAssistantToggle::new(url, token, entity))))
 }
 
 fn build_graph_options(
@@ -366,6 +417,7 @@ enum FileWidget {
     #[default]
     Value,
     Graph,
+    Toggle,
 }
 
 #[derive(Deserialize)]

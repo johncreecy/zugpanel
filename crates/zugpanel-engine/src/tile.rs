@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use zugpanel_data::{HistoryPoint, Reading};
 
-use crate::{History, Widget};
+use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
 
 /// A tile contains a single widget
 pub struct Tile {
@@ -52,6 +52,33 @@ impl Tile {
         }
 
         self.latest = Some(result);
+    }
+
+    /// Whether tapping this tile should flip something
+    pub fn is_toggle(&self) -> bool {
+        self.widget == Widget::Toggle
+    }
+
+    /// Shows the opposite state right away, so a tap feels instant
+    pub fn flip_toggle(&mut self) {
+        if !self.is_toggle() {
+            return;
+        }
+
+        if let Some(Ok(reading)) = &mut self.latest {
+            reading.value = if reading.value >= TOGGLE_ON_THRESHOLD {
+                0.0
+            } else {
+                1.0
+            };
+        }
+    }
+
+    /// Shows why a toggle did not work, until the next answer from the source
+    pub fn show_toggle_error(&mut self, message: &str) {
+        if self.is_toggle() {
+            self.latest = Some(Err(format!("toggle failed: {message}")));
+        }
     }
 
     /// Replaces the history with values loaded from the source
@@ -254,5 +281,104 @@ mod tests {
 
         assert!(local_graph.history.is_empty());
         assert!(value_tile.history.is_empty());
+    }
+
+    fn toggle_tile_with(value: f64) -> Tile {
+        let mut tile = Tile::new(Widget::Toggle);
+        tile.record(Ok(reading(value)));
+        tile
+    }
+
+    fn latest_value_of(tile: &Tile) -> f64 {
+        match &tile.latest {
+            Some(Ok(reading)) => reading.value,
+            _ => panic!("expected a reading"),
+        }
+    }
+
+    #[test]
+    fn flipping_an_on_toggle_turns_it_off() {
+        let mut tile = toggle_tile_with(1.0);
+
+        tile.flip_toggle();
+
+        assert_eq!(latest_value_of(&tile), 0.0);
+    }
+
+    #[test]
+    fn flipping_an_off_toggle_turns_it_on() {
+        let mut tile = toggle_tile_with(0.0);
+
+        tile.flip_toggle();
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn flipping_twice_gets_back_to_where_it_started() {
+        let mut tile = toggle_tile_with(1.0);
+
+        tile.flip_toggle();
+        tile.flip_toggle();
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn a_new_answer_from_the_source_replaces_the_guess() {
+        let mut tile = toggle_tile_with(1.0);
+
+        tile.flip_toggle();
+        tile.record(Ok(reading(1.0)));
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn flipping_a_tile_that_is_not_a_toggle_changes_nothing() {
+        let mut tile = Tile::new(Widget::Value);
+        tile.record(Ok(reading(1.0)));
+
+        tile.flip_toggle();
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn flipping_before_the_first_answer_changes_nothing() {
+        let mut tile = Tile::new(Widget::Toggle);
+
+        tile.flip_toggle();
+
+        assert!(tile.latest.is_none());
+    }
+
+    #[test]
+    fn a_failed_toggle_shows_its_error() {
+        let mut tile = toggle_tile_with(1.0);
+
+        tile.show_toggle_error("home assistant is down");
+
+        match &tile.latest {
+            Some(Err(message)) => assert_eq!(message, "toggle failed: home assistant is down"),
+            _ => panic!("expected the toggle error to be shown"),
+        }
+    }
+
+    #[test]
+    fn a_tile_that_is_not_a_toggle_ignores_toggle_errors() {
+        let mut tile = Tile::new(Widget::Value);
+        tile.record(Ok(reading(1.0)));
+
+        tile.show_toggle_error("home assistant is down");
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn only_a_toggle_widget_is_a_toggle() {
+        assert!(Tile::new(Widget::Toggle).is_toggle());
+        assert!(!Tile::new(Widget::Value).is_toggle());
+        assert!(!graph_tile(100).is_toggle());
     }
 }

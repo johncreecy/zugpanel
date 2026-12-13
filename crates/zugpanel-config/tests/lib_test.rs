@@ -550,3 +550,77 @@ fn tile_labels_follow_the_tile_order() {
 
     assert_eq!(config.tile_labels, vec!["water pressure", "cpu temp"]);
 }
+
+const TOGGLE_TILE: &str =
+    "  - label: lamp\n    source: home\n    widget: toggle\n    entity: light.example";
+
+#[test]
+fn a_toggle_tile_gets_a_toggle_widget_and_an_action() {
+    let yaml_text = config_with(HOME_SOURCE, TOGGLE_TILE);
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Toggle]);
+    assert_eq!(config.actions.len(), 1);
+    assert!(config.actions[0].is_some());
+}
+
+#[test]
+fn tiles_that_are_not_toggles_have_no_action() {
+    let config = config_from(VALID_CONFIG, TOKEN);
+
+    assert_eq!(config.actions.len(), 2);
+    assert!(config.actions.iter().all(Option::is_none));
+}
+
+#[test]
+fn actions_follow_the_tile_order() {
+    let tiles = format!(
+        "  - label: pressure\n    source: home\n    entity: sensor.a\n{TOGGLE_TILE}\n  - label: more\n    source: home\n    entity: sensor.b"
+    );
+    let yaml_text = config_with(HOME_SOURCE, &tiles);
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let has_action: Vec<bool> = config.actions.iter().map(Option::is_some).collect();
+    assert_eq!(has_action, vec![false, true, false]);
+}
+
+#[test]
+fn a_toggle_needs_a_home_assistant_source() {
+    let tile = "  - label: lamp\n    source: metrics\n    widget: toggle\n    query: some_metric";
+    let yaml_text = config_with(METRICS_SOURCE, tile);
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("home assistant source"), "got: {message}");
+}
+
+#[test]
+fn a_toggle_needs_an_entity() {
+    let tile = "  - label: lamp\n    source: home\n    widget: toggle";
+    let yaml_text = config_with(HOME_SOURCE, tile);
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("no entity"), "got: {message}");
+}
+
+#[test]
+fn a_toggle_needs_the_home_assistant_token() {
+    let yaml_text = config_with(HOME_SOURCE, TOGGLE_TILE);
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("HA_TOKEN"), "got: {message}");
+}
+
+#[test]
+fn a_toggle_rejects_graph_options() {
+    let tile = format!("{TOGGLE_TILE}\n    graph:\n      history: local");
+    let yaml_text = config_with(HOME_SOURCE, &tile);
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("widget: graph"), "got: {message}");
+}

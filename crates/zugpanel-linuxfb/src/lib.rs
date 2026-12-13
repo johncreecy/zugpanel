@@ -1,6 +1,9 @@
 // Show one frame on Linux framebuffer
 
 mod screen;
+mod touch;
+
+pub use touch::watch_touch;
 
 use std::error::Error;
 use std::fs::OpenOptions;
