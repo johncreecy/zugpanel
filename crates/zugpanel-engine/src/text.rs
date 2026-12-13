@@ -19,6 +19,21 @@ impl TextRenderer {
         }
     }
 
+    /// How wide one line of text is when drawn at this size, in pixels
+    pub fn measure(&mut self, text: &str, font_size: f32) -> f32 {
+        let line_height = font_size * 1.2;
+        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(font_size, line_height));
+
+        buffer.set_size(None, None);
+        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.fonts, false);
+
+        buffer
+            .layout_runs()
+            .map(|run| run.line_w)
+            .fold(0.0, f32::max)
+    }
+
     /// Draws one line of text
     pub fn draw(
         &mut self,

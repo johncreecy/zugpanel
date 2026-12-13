@@ -23,7 +23,8 @@ tiles:
     source: prometheus
     widget: graph
     graph:
-      history: local # the panel records values as they arrive, it starts empty after a restart
+      history: local # local: the panel records values as they arrive, it starts empty after a restart
+      # history: query # query: ask prometheus for the past values
       range: 15m # the time range to show xaxis
       min: 0 # min value to show yaxis
       max: 100 # max value to show yaxis

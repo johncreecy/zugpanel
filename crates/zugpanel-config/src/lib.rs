@@ -63,7 +63,17 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
         )?;
         sources.push(source);
 
-        let widget = build_widget(&describe_tile(tile_number, tile), tile)?;
+        // only a prometheus source can load its own history
+        let source_can_load_history = matches!(
+            file_config.sources.get(&tile.source),
+            Some(FileSource::Prometheus { .. })
+        );
+
+        let widget = build_widget(
+            &describe_tile(tile_number, tile),
+            tile,
+            source_can_load_history,
+        )?;
         widgets.push(widget);
     }
 
@@ -80,7 +90,11 @@ fn describe_tile(tile_number: usize, tile: &FileTile) -> String {
 }
 
 // Setup widget
-fn build_widget(tile_name: &str, tile: &FileTile) -> Result<Widget, String> {
+fn build_widget(
+    tile_name: &str,
+    tile: &FileTile,
+    source_can_load_history: bool,
+) -> Result<Widget, String> {
     match tile.widget {
         FileWidget::Value => {
             if tile.graph.is_some() {
@@ -91,7 +105,8 @@ fn build_widget(tile_name: &str, tile: &FileTile) -> Result<Widget, String> {
             Ok(Widget::Value)
         }
         FileWidget::Graph => {
-            let options = build_graph_options(tile_name, tile.graph.as_ref())?;
+            let options =
+                build_graph_options(tile_name, tile.graph.as_ref(), source_can_load_history)?;
             Ok(Widget::LineGraph(options))
         }
     }
@@ -100,22 +115,28 @@ fn build_widget(tile_name: &str, tile: &FileTile) -> Result<Widget, String> {
 fn build_graph_options(
     tile_name: &str,
     file_graph: Option<&FileGraph>,
+    source_can_load_history: bool,
 ) -> Result<GraphOptions, String> {
     let Some(file_graph) = file_graph else {
-        let message = format!("{tile_name}: a graph tile needs graph options with history: local");
+        let message =
+            format!("{tile_name}: a graph tile needs graph options with a history, local or query");
         return Err(message);
     };
 
     let Some(file_history) = &file_graph.history else {
-        let message = format!("{tile_name}: graph needs a history, use history: local");
+        let message = format!("{tile_name}: graph needs a history, use local or query");
         return Err(message);
     };
     let history = match file_history {
         FileHistory::Local => History::Local,
         FileHistory::Query => {
-            let message =
-                format!("{tile_name}: graph history: query is not supported yet, use local");
-            return Err(message);
+            if !source_can_load_history {
+                let message = format!(
+                    "{tile_name}: graph history: query needs a prometheus source, use history: local"
+                );
+                return Err(message);
+            }
+            History::Query
         }
     };
 

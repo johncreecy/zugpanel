@@ -20,29 +20,68 @@ impl Reading {
     }
 }
 
+/// One value from the past
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HistoryPoint {
+    /// How long before the request this value was recorded
+    pub age: Duration,
+    pub value: f64,
+}
+
+/// How far back to look and how far apart the values should be
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HistoryRequest {
+    pub range: Duration,
+    pub step: Duration,
+}
+
 /// Anything that can report one current value
 pub trait CurrentValueSource: Send {
     fn current_value(&self) -> Result<Reading, String>;
+
+    /// Past values, oldest first
+    ///
+    /// Sources that cannot look back keep this default
+    fn history(&self, _request: HistoryRequest) -> Result<Vec<HistoryPoint>, String> {
+        Err(String::from("this source cannot load history"))
+    }
 }
 
 /// A new result from one source, tagged with which source sent it
-pub struct SourceUpdate {
-    pub source_index: usize,
-    pub result: Result<Reading, String>,
+pub enum SourceUpdate {
+    Value {
+        source_index: usize,
+        result: Result<Reading, String>,
+    },
+    History {
+        source_index: usize,
+        result: Result<Vec<HistoryPoint>, String>,
+    },
 }
 
 /// Asks every source for its value each interval, one background thread per source
+///
+/// `history_requests` has one entry per source, in the same order
+/// A source with a request also has its history loaded each time it polls
 pub fn poll_data_sources(
     sources: Vec<Box<dyn CurrentValueSource>>,
+    history_requests: Vec<Option<HistoryRequest>>,
     interval: Duration,
 ) -> Receiver<SourceUpdate> {
     let (sender, receiver) = mpsc::channel();
 
     for (source_index, source) in sources.into_iter().enumerate() {
         let sender_for_source = sender.clone();
+        let history_request = history_requests.get(source_index).copied().flatten();
 
         thread::spawn(move || {
-            poll_until_receiver_is_dropped(source_index, source, interval, sender_for_source)
+            poll_until_receiver_is_dropped(
+                source_index,
+                source,
+                history_request,
+                interval,
+                sender_for_source,
+            )
         });
     }
 
@@ -52,6 +91,7 @@ pub fn poll_data_sources(
 fn poll_until_receiver_is_dropped(
     source_index: usize,
     source: Box<dyn CurrentValueSource>,
+    history_request: Option<HistoryRequest>,
     interval: Duration,
     sender: Sender<SourceUpdate>,
 ) {
@@ -60,13 +100,27 @@ fn poll_until_receiver_is_dropped(
 
         // send fails only when the receiver was dropped
         let nobody_is_listening = sender
-            .send(SourceUpdate {
+            .send(SourceUpdate::Value {
                 source_index,
                 result,
             })
             .is_err();
         if nobody_is_listening {
             return;
+        }
+
+        if let Some(request) = history_request {
+            let result = source.history(request);
+
+            let nobody_is_listening = sender
+                .send(SourceUpdate::History {
+                    source_index,
+                    result,
+                })
+                .is_err();
+            if nobody_is_listening {
+                return;
+            }
         }
 
         thread::sleep(interval);

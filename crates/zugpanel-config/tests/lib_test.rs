@@ -1,7 +1,7 @@
 use std::time::Duration;
 use zugpanel_config::{Config, parse_config};
 
-use zugpanel_engine::{GraphOptions, Widget};
+use zugpanel_engine::{GraphOptions, History, Widget};
 
 const TOKEN: Option<&str> = Some("test-token");
 
@@ -405,7 +405,7 @@ fn graph_tile_without_graph_options_is_rejected() {
 
     let message = error_from(&yaml_text, None);
 
-    assert!(message.contains("history: local"), "got: {message}");
+    assert!(message.contains("a history"), "got: {message}");
 }
 
 #[test]
@@ -421,15 +421,50 @@ fn graph_without_a_history_is_rejected() {
 }
 
 #[test]
-fn queried_history_is_not_supported_yet() {
+fn queried_history_is_accepted_for_a_prometheus_tile() {
     let yaml_text = config_with(
         METRICS_SOURCE,
         "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: query",
     );
 
-    let message = error_from(&yaml_text, None);
+    let config = config_from(&yaml_text, None);
 
-    assert!(message.contains("not supported yet"), "got: {message}");
+    let expected = GraphOptions {
+        history: History::Query,
+        ..GraphOptions::default()
+    };
+    assert_eq!(config.widgets, vec![Widget::LineGraph(expected)]);
+}
+
+#[test]
+fn a_queried_tile_asks_for_history_and_a_local_one_does_not() {
+    let queried = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: query\n      range: 15m",
+    );
+    let local = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    widget: graph\n    query: q\n    graph:\n      history: local",
+    );
+
+    let queried_request = config_from(&queried, None).widgets[0].history_request();
+    let local_request = config_from(&local, None).widgets[0].history_request();
+
+    let request = queried_request.map(|request| request.range);
+    assert_eq!(request, Some(Duration::from_secs(15 * 60)));
+    assert!(local_request.is_none());
+}
+
+#[test]
+fn queried_history_is_rejected_for_a_home_assistant_tile() {
+    let yaml_text = config_with(
+        HOME_SOURCE,
+        "  - label: x\n    source: home\n    widget: graph\n    entity: sensor.a\n    graph:\n      history: query",
+    );
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("prometheus source"), "got: {message}");
 }
 
 #[test]
