@@ -77,8 +77,16 @@ fn a_response_with_no_state_is_an_error() {
     assert!(message.contains("no state"), "got: {message}");
 }
 
-// Answers one http request with `status_line`, and returns what was asked as text
+// Answers one http request with `status_line` and an empty list, and returns what was asked as text
 fn answer_one_request(status_line: &'static str) -> (String, thread::JoinHandle<String>) {
+    answer_one_request_with_body(status_line, "[]")
+}
+
+// Like answer_one_request, but the answer carries `response_body`
+fn answer_one_request_with_body(
+    status_line: &'static str,
+    response_body: &'static str,
+) -> (String, thread::JoinHandle<String>) {
     let listener = match TcpListener::bind("127.0.0.1:0") {
         Ok(listener) => listener,
         Err(error) => panic!("could not start the fake home assistant: {error}"),
@@ -118,7 +126,10 @@ fn answer_one_request(status_line: &'static str) -> (String, thread::JoinHandle<
             }
         }
 
-        let response = format!("{status_line}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
+        let response = format!(
+            "{status_line}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
+            response_body.len()
+        );
         let _ = stream.write_all(response.as_bytes());
         String::from_utf8_lossy(&request).to_string()
     });
@@ -141,7 +152,7 @@ fn toggling_calls_the_toggle_service_for_the_entity() {
     let result = toggle.toggle();
     let request = request_text_from(handle);
 
-    assert_eq!(result, Ok(()));
+    assert_eq!(result, Ok(None));
     assert!(
         request.starts_with("POST /api/services/homeassistant/toggle HTTP/1.1"),
         "got: {request}"
@@ -200,4 +211,71 @@ fn a_toggle_with_nobody_listening_is_an_error() {
     let toggle = HomeAssistantToggle::new("http://127.0.0.1:1", "test-token", "light.example");
 
     assert!(toggle.toggle().is_err());
+}
+
+#[test]
+fn toggling_gives_back_the_new_state_when_the_reply_lists_it() {
+    let (base_url, handle) = answer_one_request_with_body(
+        "HTTP/1.1 200 OK",
+        r#"[{"entity_id": "light.example", "state": "on"}]"#,
+    );
+    let toggle = HomeAssistantToggle::new(&base_url, "test-token", "light.example");
+
+    let result = toggle.toggle();
+    request_text_from(handle);
+
+    assert_eq!(result, Ok(Some(1.0)));
+}
+
+#[test]
+fn toggling_gives_zero_when_the_light_went_off() {
+    let (base_url, handle) = answer_one_request_with_body(
+        "HTTP/1.1 200 OK",
+        r#"[{"entity_id": "light.example", "state": "off"}]"#,
+    );
+    let toggle = HomeAssistantToggle::new(&base_url, "test-token", "light.example");
+
+    let result = toggle.toggle();
+    request_text_from(handle);
+
+    assert_eq!(result, Ok(Some(0.0)));
+}
+
+#[test]
+fn toggling_ignores_other_entities_in_the_reply() {
+    let (base_url, handle) = answer_one_request_with_body(
+        "HTTP/1.1 200 OK",
+        r#"[{"entity_id": "light.other", "state": "on"}]"#,
+    );
+    let toggle = HomeAssistantToggle::new(&base_url, "test-token", "light.example");
+
+    let result = toggle.toggle();
+    request_text_from(handle);
+
+    assert_eq!(result, Ok(None));
+}
+
+#[test]
+fn toggling_works_when_the_reply_cannot_be_understood() {
+    let (base_url, handle) = answer_one_request_with_body("HTTP/1.1 200 OK", "not json");
+    let toggle = HomeAssistantToggle::new(&base_url, "test-token", "light.example");
+
+    let result = toggle.toggle();
+    request_text_from(handle);
+
+    assert_eq!(result, Ok(None));
+}
+
+#[test]
+fn toggling_does_not_use_a_state_that_is_not_on_or_off() {
+    let (base_url, handle) = answer_one_request_with_body(
+        "HTTP/1.1 200 OK",
+        r#"[{"entity_id": "light.example", "state": "unavailable"}]"#,
+    );
+    let toggle = HomeAssistantToggle::new(&base_url, "test-token", "light.example");
+
+    let result = toggle.toggle();
+    request_text_from(handle);
+
+    assert_eq!(result, Ok(None));
 }

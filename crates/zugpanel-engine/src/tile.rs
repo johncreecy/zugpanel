@@ -14,6 +14,10 @@ pub struct Tile {
     pub(crate) history: VecDeque<(Instant, f64)>,
     // why loading the history failed, None when it has not failed
     pub(crate) history_error: Option<String>,
+    // a finger is down on this tile, toggles only
+    pub(crate) pressed: bool,
+    // when the toggle was sent, None unless the tile is waiting for the source to confirm it
+    pub(crate) toggle_started: Option<Instant>,
 }
 
 impl Tile {
@@ -23,6 +27,8 @@ impl Tile {
             latest: None,
             history: VecDeque::new(),
             history_error: None,
+            pressed: false,
+            toggle_started: None,
         }
     }
 
@@ -33,6 +39,11 @@ impl Tile {
 
     /// Like record, but the time is passed in so tests can control it
     pub(crate) fn record_at(&mut self, now: Instant, result: Result<Reading, String>) {
+        // an answer that comes while a toggle is on its way may be from before it, the toggle's own answer is used
+        if self.toggle_started.is_some() {
+            return;
+        }
+
         if let (Widget::LineGraph(options), Ok(reading)) = (self.widget, &result) {
             match options.history {
                 History::Local => {
@@ -59,24 +70,56 @@ impl Tile {
         self.widget == Widget::Toggle
     }
 
-    /// Shows the opposite state right away, so a tap feels instant
-    pub fn flip_toggle(&mut self) {
-        if !self.is_toggle() {
+    /// Whether a finger is down on the tile, a pressed toggle is drawn lighter
+    pub fn set_pressed(&mut self, pressed: bool) {
+        if self.is_toggle() {
+            self.pressed = pressed;
+        }
+    }
+
+    /// Marks the toggle as sent, it waits for the source to confirm
+    ///
+    /// Gives false when nothing started, because the tile is not a toggle or is already waiting
+    pub fn start_toggle(&mut self) -> bool {
+        self.start_toggle_at(Instant::now())
+    }
+
+    /// Like start_toggle, but the time is passed in so tests can control it
+    pub(crate) fn start_toggle_at(&mut self, now: Instant) -> bool {
+        if !self.is_toggle() || self.toggle_started.is_some() {
+            return false;
+        }
+
+        self.toggle_started = Some(now);
+        true
+    }
+
+    /// Ends the wait and shows the new state
+    ///
+    /// `new_value` is what the source reported, when it did not report one the opposite is shown
+    pub fn finish_toggle(&mut self, new_value: Option<f64>) {
+        if self.toggle_started.take().is_none() {
             return;
         }
 
         if let Some(Ok(reading)) = &mut self.latest {
-            reading.value = if reading.value >= TOGGLE_ON_THRESHOLD {
-                0.0
-            } else {
-                1.0
+            reading.value = match new_value {
+                Some(value) => value,
+                None if reading.value >= TOGGLE_ON_THRESHOLD => 0.0,
+                None => 1.0,
             };
         }
+    }
+
+    /// Whether the tile changes by itself over time, so the screen has to be redrawn often
+    pub fn is_animating(&self) -> bool {
+        self.toggle_started.is_some()
     }
 
     /// Shows why a toggle did not work, until the next answer from the source
     pub fn show_toggle_error(&mut self, message: &str) {
         if self.is_toggle() {
+            self.toggle_started = None;
             self.latest = Some(Err(format!("toggle failed: {message}")));
         }
     }
@@ -297,60 +340,133 @@ mod tests {
     }
 
     #[test]
-    fn flipping_an_on_toggle_turns_it_off() {
+    fn starting_a_toggle_makes_it_wait() {
         let mut tile = toggle_tile_with(1.0);
 
-        tile.flip_toggle();
+        assert!(tile.start_toggle());
 
-        assert_eq!(latest_value_of(&tile), 0.0);
+        assert!(tile.is_animating());
     }
 
     #[test]
-    fn flipping_an_off_toggle_turns_it_on() {
-        let mut tile = toggle_tile_with(0.0);
-
-        tile.flip_toggle();
-
-        assert_eq!(latest_value_of(&tile), 1.0);
-    }
-
-    #[test]
-    fn flipping_twice_gets_back_to_where_it_started() {
+    fn a_toggle_that_is_already_waiting_does_not_start_again() {
         let mut tile = toggle_tile_with(1.0);
 
-        tile.flip_toggle();
-        tile.flip_toggle();
-
-        assert_eq!(latest_value_of(&tile), 1.0);
+        assert!(tile.start_toggle());
+        assert!(!tile.start_toggle());
     }
 
     #[test]
-    fn a_new_answer_from_the_source_replaces_the_guess() {
-        let mut tile = toggle_tile_with(1.0);
-
-        tile.flip_toggle();
-        tile.record(Ok(reading(1.0)));
-
-        assert_eq!(latest_value_of(&tile), 1.0);
-    }
-
-    #[test]
-    fn flipping_a_tile_that_is_not_a_toggle_changes_nothing() {
+    fn a_tile_that_is_not_a_toggle_does_not_start() {
         let mut tile = Tile::new(Widget::Value);
         tile.record(Ok(reading(1.0)));
 
-        tile.flip_toggle();
+        assert!(!tile.start_toggle());
+        assert!(!tile.is_animating());
+    }
+
+    #[test]
+    fn the_switch_does_not_move_while_waiting() {
+        let mut tile = toggle_tile_with(1.0);
+
+        tile.start_toggle();
 
         assert_eq!(latest_value_of(&tile), 1.0);
     }
 
     #[test]
-    fn flipping_before_the_first_answer_changes_nothing() {
-        let mut tile = Tile::new(Widget::Toggle);
+    fn finishing_with_the_reported_state_shows_it() {
+        let mut tile = toggle_tile_with(1.0);
+        tile.start_toggle();
 
-        tile.flip_toggle();
+        tile.finish_toggle(Some(0.0));
+
+        assert_eq!(latest_value_of(&tile), 0.0);
+        assert!(!tile.is_animating());
+    }
+
+    #[test]
+    fn finishing_without_a_reported_state_shows_the_opposite() {
+        let mut turned_off = toggle_tile_with(1.0);
+        turned_off.start_toggle();
+        turned_off.finish_toggle(None);
+
+        let mut turned_on = toggle_tile_with(0.0);
+        turned_on.start_toggle();
+        turned_on.finish_toggle(None);
+
+        assert_eq!(latest_value_of(&turned_off), 0.0);
+        assert_eq!(latest_value_of(&turned_on), 1.0);
+    }
+
+    #[test]
+    fn finishing_a_toggle_that_was_not_waiting_changes_nothing() {
+        let mut tile = toggle_tile_with(1.0);
+
+        tile.finish_toggle(Some(0.0));
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn finishing_before_the_first_answer_only_ends_the_wait() {
+        let mut tile = Tile::new(Widget::Toggle);
+        tile.start_toggle();
+
+        tile.finish_toggle(None);
 
         assert!(tile.latest.is_none());
+        assert!(!tile.is_animating());
+    }
+
+    #[test]
+    fn an_answer_from_the_source_while_waiting_is_ignored() {
+        let mut tile = toggle_tile_with(1.0);
+        tile.start_toggle();
+
+        tile.record(Ok(reading(0.0)));
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn an_answer_from_the_source_after_the_toggle_finished_is_used() {
+        let mut tile = toggle_tile_with(1.0);
+        tile.start_toggle();
+        tile.finish_toggle(Some(0.0));
+
+        tile.record(Ok(reading(1.0)));
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn a_toggle_can_start_again_after_it_finished() {
+        let mut tile = toggle_tile_with(1.0);
+        tile.start_toggle();
+        tile.finish_toggle(Some(0.0));
+
+        assert!(tile.start_toggle());
+    }
+
+    #[test]
+    fn a_toggle_is_pressed_while_a_finger_is_on_it() {
+        let mut tile = toggle_tile_with(1.0);
+
+        tile.set_pressed(true);
+        assert!(tile.pressed);
+
+        tile.set_pressed(false);
+        assert!(!tile.pressed);
+    }
+
+    #[test]
+    fn a_tile_that_is_not_a_toggle_is_never_pressed() {
+        let mut tile = Tile::new(Widget::Value);
+
+        tile.set_pressed(true);
+
+        assert!(!tile.pressed);
     }
 
     #[test]
@@ -363,6 +479,16 @@ mod tests {
             Some(Err(message)) => assert_eq!(message, "toggle failed: home assistant is down"),
             _ => panic!("expected the toggle error to be shown"),
         }
+    }
+
+    #[test]
+    fn a_failed_toggle_stops_waiting() {
+        let mut tile = toggle_tile_with(1.0);
+        tile.start_toggle();
+
+        tile.show_toggle_error("home assistant is down");
+
+        assert!(!tile.is_animating());
     }
 
     #[test]

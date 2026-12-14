@@ -3,7 +3,7 @@
 mod screen;
 mod touch;
 
-pub use touch::watch_touch;
+pub use touch::{Touch, watch_touch};
 
 use std::error::Error;
 use std::fs::OpenOptions;

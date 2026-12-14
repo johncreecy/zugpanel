@@ -1,7 +1,9 @@
 // devtest harness for mac
 
+use std::cell::Cell;
 use std::error::Error;
 use std::num::NonZeroU32;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,7 +17,19 @@ use winit::window::{Window, WindowId};
 use zugpanel_engine::pixel_to_0rgb;
 
 type DrawFn = Box<dyn FnMut(u32, u32) -> Option<Pixmap>>;
-type TapFn = Box<dyn FnMut(f64, f64)>;
+type MouseFn = Box<dyn FnMut(Mouse)>;
+
+/// The left mouse button, with the mouse position in pixels
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mouse {
+    /// The button went down
+    Down { x: f64, y: f64 },
+    /// The button came up
+    Up { x: f64, y: f64 },
+}
+
+// how often the window is redrawn while something on screen is animating
+const ANIMATION_INTERVAL: Duration = Duration::from_millis(200);
 
 struct Display {
     window: Arc<Window>,
@@ -28,18 +42,25 @@ struct App {
     size: LogicalSize<u32>,
     redraw_interval: Duration,
     draw: DrawFn,
-    on_tap: TapFn,
+    on_mouse: MouseFn,
+    // set by the draw callback, true while something on screen is animating
+    animating: Rc<Cell<bool>>,
     cursor: (f64, f64),
     display: Option<Display>,
 }
 
+/// Opens the window and draws it until it is closed
+///
+/// `on_mouse` is called when the left button goes down and comes up
+/// The window is redrawn every `redraw_interval`, and much faster while `animating` is true
 pub fn run(
     title: &str,
     width: u32,
     height: u32,
     redraw_interval: Duration,
+    animating: Rc<Cell<bool>>,
     draw: impl FnMut(u32, u32) -> Option<Pixmap> + 'static,
-    on_tap: impl FnMut(f64, f64) + 'static,
+    on_mouse: impl FnMut(Mouse) + 'static,
 ) -> Result<(), Box<dyn Error>> {
     let event_loop = EventLoop::new()?;
 
@@ -48,7 +69,8 @@ pub fn run(
         size: LogicalSize::new(width, height),
         redraw_interval,
         draw: Box::new(draw),
-        on_tap: Box::new(on_tap),
+        on_mouse: Box::new(on_mouse),
+        animating,
         cursor: (0.0, 0.0),
         display: None,
     };
@@ -133,9 +155,12 @@ impl ApplicationHandler for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         //  wait until the next redraw
-        event_loop.set_control_flow(ControlFlow::WaitUntil(
-            Instant::now() + self.redraw_interval,
-        ));
+        let wait = if self.animating.get() {
+            ANIMATION_INTERVAL
+        } else {
+            self.redraw_interval
+        };
+        event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + wait));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -147,11 +172,15 @@ impl ApplicationHandler for App {
                 self.cursor = (position.x, position.y);
             }
             WindowEvent::MouseInput {
-                state: ElementState::Pressed,
+                state,
                 button: MouseButton::Left,
                 ..
             } => {
-                (self.on_tap)(self.cursor.0, self.cursor.1);
+                let (x, y) = self.cursor;
+                match state {
+                    ElementState::Pressed => (self.on_mouse)(Mouse::Down { x, y }),
+                    ElementState::Released => (self.on_mouse)(Mouse::Up { x, y }),
+                }
                 self.request_redraw();
             }
             _ => {}

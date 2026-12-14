@@ -1,4 +1,85 @@
-// Touch input from a Linux touchscreen, each tap is reported as a position in screen pixels
+// Touch input from a Linux touchscreen, a finger going down and coming up is reported as a position in screen pixels
+
+/// A finger on the touchscreen, in screen pixels
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Touch {
+    /// The finger just went down
+    Down { x: f32, y: f32 },
+    /// The finger just came up, where it was last
+    Up { x: f32, y: f32 },
+}
+
+// One thing the touchscreen said, in the order it said them
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Signal {
+    // the finger is at this raw horizontal position
+    X(i32),
+    // the finger is at this raw vertical position
+    Y(i32),
+    // the touch button went down
+    ButtonDown,
+    // the touch button came up
+    ButtonUp,
+    // everything said so far belongs together, the screen sends this at the end of each report
+    EndOfReport,
+}
+
+// A finger going down or up at a raw position
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum RawTouch {
+    Down { x: i32, y: i32 },
+    Up { x: i32, y: i32 },
+}
+
+// Turns what the touchscreen says into fingers going down and up
+//
+// Screens differ in whether the position or the button comes first in a report
+// so a finger counts as down at the end of the report, when the position is known
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Default)]
+struct TouchTracker {
+    last_x: Option<i32>,
+    last_y: Option<i32>,
+    button_is_down: bool,
+    down_was_sent: bool,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+impl TouchTracker {
+    fn handle(&mut self, signal: Signal) -> Option<RawTouch> {
+        match signal {
+            Signal::X(x) => self.last_x = Some(x),
+            Signal::Y(y) => self.last_y = Some(y),
+            Signal::ButtonDown => self.button_is_down = true,
+            Signal::EndOfReport => {
+                if self.button_is_down && !self.down_was_sent {
+                    let (Some(x), Some(y)) = (self.last_x, self.last_y) else {
+                        return None;
+                    };
+                    self.down_was_sent = true;
+                    return Some(RawTouch::Down { x, y });
+                }
+            }
+            Signal::ButtonUp => {
+                let was_down = self.down_was_sent;
+                self.button_is_down = false;
+                self.down_was_sent = false;
+
+                // an up with no down before it has nothing to end
+                if was_down {
+                    let (Some(x), Some(y)) = (self.last_x, self.last_y) else {
+                        return None;
+                    };
+                    return Some(RawTouch::Up { x, y });
+                }
+            }
+        }
+
+        None
+    }
+}
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn scale_to_screen(raw: i32, raw_minimum: i32, raw_maximum: i32, screen_size: u32) -> f32 {
@@ -15,7 +96,7 @@ fn scale_to_screen(raw: i32, raw_minimum: i32, raw_maximum: i32, screen_size: u3
 pub use linux::watch_touch;
 
 #[cfg(not(target_os = "linux"))]
-pub fn watch_touch(_on_tap: impl FnMut(f32, f32) + Send + 'static) -> Result<(), String> {
+pub fn watch_touch(_on_touch: impl FnMut(Touch) + Send + 'static) -> Result<(), String> {
     Err(String::from("touch input needs linux"))
 }
 
@@ -23,9 +104,9 @@ pub fn watch_touch(_on_tap: impl FnMut(f32, f32) + Send + 'static) -> Result<(),
 mod linux {
     use std::thread;
 
-    use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode};
+    use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode, SynchronizationCode};
 
-    use super::scale_to_screen;
+    use super::{RawTouch, Signal, Touch, TouchTracker, scale_to_screen};
     use crate::screen::read_info;
 
     // where one touch axis starts and ends, as the touchscreen reports it
@@ -35,17 +116,15 @@ mod linux {
         maximum: i32,
     }
 
-    /// Calls `on_tap` with a screen pixel each time the touchscreen is tapped
+    /// Calls `on_touch` each time a finger goes down on the touchscreen or comes up again
     ///
-    /// A tap is counted when the finger lifts, at the place where it last was
+    /// The positions are in screen pixels
     /// The device is read on a background thread
-    pub fn watch_touch(mut on_tap: impl FnMut(f32, f32) + Send + 'static) -> Result<(), String> {
+    pub fn watch_touch(mut on_touch: impl FnMut(Touch) + Send + 'static) -> Result<(), String> {
         let (mut device, x_axis, y_axis) = find_touchscreen()?;
 
         thread::spawn(move || {
-            let mut last_x = None;
-            let mut last_y = None;
-            let mut touching = false;
+            let mut tracker = TouchTracker::default();
 
             loop {
                 let events = match device.fetch_events() {
@@ -57,23 +136,12 @@ mod linux {
                 };
 
                 for event in events {
-                    match event.destructure() {
-                        EventSummary::AbsoluteAxis(_, code, value) => {
-                            if code == x_axis.code {
-                                last_x = Some(value);
-                            } else if code == y_axis.code {
-                                last_y = Some(value);
-                            }
-                        }
-                        EventSummary::Key(_, KeyCode::BTN_TOUCH, 1) => touching = true,
-                        EventSummary::Key(_, KeyCode::BTN_TOUCH, 0) if touching => {
-                            touching = false;
+                    let Some(signal) = signal_from(event.destructure(), &x_axis, &y_axis) else {
+                        continue;
+                    };
 
-                            if let (Some(raw_x), Some(raw_y)) = (last_x, last_y) {
-                                report_tap(&mut on_tap, raw_x, raw_y, &x_axis, &y_axis);
-                            }
-                        }
-                        _ => {}
+                    if let Some(raw_touch) = tracker.handle(signal) {
+                        report_touch(&mut on_touch, raw_touch, &x_axis, &y_axis);
                     }
                 }
             }
@@ -82,10 +150,31 @@ mod linux {
         Ok(())
     }
 
-    fn report_tap(
-        on_tap: &mut impl FnMut(f32, f32),
-        raw_x: i32,
-        raw_y: i32,
+    // The signals the tracker cares about, everything else the device says is skipped
+    fn signal_from(
+        summary: EventSummary,
+        x_axis: &AxisRange,
+        y_axis: &AxisRange,
+    ) -> Option<Signal> {
+        match summary {
+            EventSummary::AbsoluteAxis(_, code, value) if code == x_axis.code => {
+                Some(Signal::X(value))
+            }
+            EventSummary::AbsoluteAxis(_, code, value) if code == y_axis.code => {
+                Some(Signal::Y(value))
+            }
+            EventSummary::Key(_, KeyCode::BTN_TOUCH, 1) => Some(Signal::ButtonDown),
+            EventSummary::Key(_, KeyCode::BTN_TOUCH, 0) => Some(Signal::ButtonUp),
+            EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
+                Some(Signal::EndOfReport)
+            }
+            _ => None,
+        }
+    }
+
+    fn report_touch(
+        on_touch: &mut impl FnMut(Touch),
+        raw_touch: RawTouch,
         x_axis: &AxisRange,
         y_axis: &AxisRange,
     ) {
@@ -93,14 +182,28 @@ mod linux {
         let screen = match read_info() {
             Ok(screen) => screen,
             Err(error) => {
-                eprintln!("a tap was ignored, could not read the screen size: {error}");
+                eprintln!("a touch was ignored, could not read the screen size: {error}");
                 return;
             }
         };
 
-        let x = scale_to_screen(raw_x, x_axis.minimum, x_axis.maximum, screen.width);
-        let y = scale_to_screen(raw_y, y_axis.minimum, y_axis.maximum, screen.height);
-        on_tap(x, y);
+        let to_screen = |raw_x: i32, raw_y: i32| {
+            (
+                scale_to_screen(raw_x, x_axis.minimum, x_axis.maximum, screen.width),
+                scale_to_screen(raw_y, y_axis.minimum, y_axis.maximum, screen.height),
+            )
+        };
+
+        match raw_touch {
+            RawTouch::Down { x, y } => {
+                let (x, y) = to_screen(x, y);
+                on_touch(Touch::Down { x, y });
+            }
+            RawTouch::Up { x, y } => {
+                let (x, y) = to_screen(x, y);
+                on_touch(Touch::Up { x, y });
+            }
+        }
     }
 
     /// The first device that reports a position and a touch, with the ranges of its two axes
@@ -212,5 +315,148 @@ mod tests {
     #[test]
     fn the_widest_possible_range_does_not_overflow() {
         assert_close(scale_to_screen(0, i32::MIN, i32::MAX, 1000), 500.0);
+    }
+
+    // feeds the signals to a new tracker and gives back every touch it reported
+    fn run(signals: &[Signal]) -> Vec<RawTouch> {
+        let mut tracker = TouchTracker::default();
+        signals
+            .iter()
+            .filter_map(|signal| tracker.handle(*signal))
+            .collect()
+    }
+
+    #[test]
+    fn a_finger_is_down_at_the_end_of_the_report_that_has_the_button() {
+        let touches = run(&[
+            Signal::X(10),
+            Signal::Y(20),
+            Signal::ButtonDown,
+            Signal::EndOfReport,
+        ]);
+
+        assert_eq!(touches, vec![RawTouch::Down { x: 10, y: 20 }]);
+    }
+
+    #[test]
+    fn it_does_not_matter_if_the_button_comes_before_the_position() {
+        let touches = run(&[
+            Signal::ButtonDown,
+            Signal::X(10),
+            Signal::Y(20),
+            Signal::EndOfReport,
+        ]);
+
+        assert_eq!(touches, vec![RawTouch::Down { x: 10, y: 20 }]);
+    }
+
+    #[test]
+    fn nothing_happens_before_the_end_of_the_report() {
+        let touches = run(&[Signal::X(10), Signal::Y(20), Signal::ButtonDown]);
+
+        assert!(touches.is_empty());
+    }
+
+    #[test]
+    fn a_finger_that_stays_down_is_only_reported_once() {
+        let touches = run(&[
+            Signal::X(10),
+            Signal::Y(20),
+            Signal::ButtonDown,
+            Signal::EndOfReport,
+            Signal::X(12),
+            Signal::EndOfReport,
+            Signal::X(14),
+            Signal::EndOfReport,
+        ]);
+
+        assert_eq!(touches, vec![RawTouch::Down { x: 10, y: 20 }]);
+    }
+
+    #[test]
+    fn lifting_the_finger_reports_where_it_last_was() {
+        let touches = run(&[
+            Signal::X(10),
+            Signal::Y(20),
+            Signal::ButtonDown,
+            Signal::EndOfReport,
+            Signal::X(50),
+            Signal::Y(60),
+            Signal::EndOfReport,
+            Signal::ButtonUp,
+        ]);
+
+        assert_eq!(
+            touches,
+            vec![
+                RawTouch::Down { x: 10, y: 20 },
+                RawTouch::Up { x: 50, y: 60 },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_second_touch_is_reported_again() {
+        let touches = run(&[
+            Signal::X(10),
+            Signal::Y(20),
+            Signal::ButtonDown,
+            Signal::EndOfReport,
+            Signal::ButtonUp,
+            Signal::X(30),
+            Signal::Y(40),
+            Signal::ButtonDown,
+            Signal::EndOfReport,
+            Signal::ButtonUp,
+        ]);
+
+        assert_eq!(
+            touches,
+            vec![
+                RawTouch::Down { x: 10, y: 20 },
+                RawTouch::Up { x: 10, y: 20 },
+                RawTouch::Down { x: 30, y: 40 },
+                RawTouch::Up { x: 30, y: 40 },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_touch_with_no_position_is_not_reported() {
+        let touches = run(&[Signal::ButtonDown, Signal::EndOfReport, Signal::ButtonUp]);
+
+        assert!(touches.is_empty());
+    }
+
+    #[test]
+    fn a_touch_with_only_one_axis_is_not_reported() {
+        let touches = run(&[
+            Signal::X(10),
+            Signal::ButtonDown,
+            Signal::EndOfReport,
+            Signal::ButtonUp,
+        ]);
+
+        assert!(touches.is_empty());
+    }
+
+    #[test]
+    fn lifting_a_finger_that_never_went_down_reports_nothing() {
+        let touches = run(&[Signal::X(10), Signal::Y(20), Signal::ButtonUp]);
+
+        assert!(touches.is_empty());
+    }
+
+    #[test]
+    fn moving_with_no_button_reports_nothing() {
+        let touches = run(&[
+            Signal::X(10),
+            Signal::Y(20),
+            Signal::EndOfReport,
+            Signal::X(30),
+            Signal::EndOfReport,
+        ]);
+
+        assert!(touches.is_empty());
     }
 }

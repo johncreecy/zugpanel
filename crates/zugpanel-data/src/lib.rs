@@ -50,19 +50,23 @@ pub trait CurrentValueSource: Send {
 /// Something a tile can do when it is tapped
 pub trait ToggleAction: Send {
     /// Flips the thing the tile controls, like a light
-    fn toggle(&self) -> Result<(), String>;
+    ///
+    /// Gives back the new value, 1 for on and 0 for off, when the source reports it
+    fn toggle(&self) -> Result<Option<f64>, String>;
 }
 
 /// Something the main loop has to react to
 pub enum PanelEvent {
     /// A data source answered
     Source(SourceUpdate),
-    /// The screen was tapped, in screen pixels
-    Tap { x: f32, y: f32 },
+    /// A finger went down on the screen, in screen pixels
+    Press { x: f32, y: f32 },
+    /// The finger came up again, in screen pixels
+    Release { x: f32, y: f32 },
     /// A toggle that was sent to a data source has finished
     ToggleFinished {
         tile_index: usize,
-        result: Result<(), String>,
+        result: Result<Option<f64>, String>,
     },
 }
 
@@ -119,11 +123,11 @@ pub fn run_toggle_actions(
     thread::spawn(move || {
         // the loop ends when every sender for requests has been dropped
         for tile_index in tile_indexes {
-            let Some(Some(action)) = actions.get(tile_index) else {
-                continue;
+            // a tile that waits for an answer must always get one, even when there is nothing to toggle
+            let result = match actions.get(tile_index) {
+                Some(Some(action)) => action.toggle(),
+                _ => Err(String::from("this tile has nothing to toggle")),
             };
-
-            let result = action.toggle();
 
             let nobody_is_listening = events
                 .send(PanelEvent::ToggleFinished { tile_index, result })

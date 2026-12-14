@@ -74,22 +74,46 @@ impl HomeAssistantToggle {
 }
 
 impl ToggleAction for HomeAssistantToggle {
-    fn toggle(&self) -> Result<(), String> {
+    fn toggle(&self) -> Result<Option<f64>, String> {
         let body = serde_json::json!({ "entity_id": self.entity_id }).to_string();
 
-        self.agent
+        let mut response = self
+            .agent
             .post(&self.toggle_url)
             .header("Authorization", format!("Bearer {}", self.token))
             .content_type("application/json")
             .send(body)
             .map_err(|error| format!("home assistant toggle failed: {error}"))?;
 
-        Ok(())
+        // the toggle worked, so a reply that cannot be read only means the new state is not known
+        let Ok(response_text) = response.body_mut().read_to_string() else {
+            return Ok(None);
+        };
+        Ok(new_value_from_toggle_response(
+            &self.entity_id,
+            &response_text,
+        ))
     }
 }
 
 /// Get reading value from JSON
 ///
+/// The new on or off value of an entity, from the reply to a service call
+fn new_value_from_toggle_response(entity_id: &str, response_text: &str) -> Option<f64> {
+    let states: serde_json::Value = serde_json::from_str(response_text).ok()?;
+
+    states
+        .as_array()?
+        .iter()
+        .find(|state| state["entity_id"].as_str() == Some(entity_id))
+        .and_then(|state| state["state"].as_str())
+        .and_then(|state_text| match state_text {
+            "on" => Some(1.0),
+            "off" => Some(0.0),
+            _ => None,
+        })
+}
+
 /// A number is used as it is, and the on and off of a light or switch become 1 and 0
 pub fn reading_from_state_json(label: &str, json_text: &str) -> Result<Reading, String> {
     let json: Value = serde_json::from_str(json_text)

@@ -21,11 +21,11 @@ impl CurrentValueSource for FakeSource {
 }
 
 struct FakeToggle {
-    result: Result<(), String>,
+    result: Result<Option<f64>, String>,
 }
 
 impl ToggleAction for FakeToggle {
-    fn toggle(&self) -> Result<(), String> {
+    fn toggle(&self) -> Result<Option<f64>, String> {
         self.result.clone()
     }
 }
@@ -37,7 +37,9 @@ fn next_event(events: &Receiver<PanelEvent>) -> PanelEvent {
     }
 }
 
-fn toggle_actions(results: Vec<Option<Result<(), String>>>) -> Vec<Option<Box<dyn ToggleAction>>> {
+fn toggle_actions(
+    results: Vec<Option<Result<Option<f64>, String>>>,
+) -> Vec<Option<Box<dyn ToggleAction>>> {
     results
         .into_iter()
         .map(|result| result.map(|result| Box::new(FakeToggle { result }) as Box<dyn ToggleAction>))
@@ -71,7 +73,10 @@ fn a_polled_source_sends_its_value_as_a_source_event() {
 #[test]
 fn a_toggle_that_works_reports_success_for_its_tile() {
     let (events_sender, events) = mpsc::channel();
-    let requests = run_toggle_actions(toggle_actions(vec![None, Some(Ok(()))]), events_sender);
+    let requests = run_toggle_actions(
+        toggle_actions(vec![None, Some(Ok(Some(1.0)))]),
+        events_sender,
+    );
 
     if requests.send(1).is_err() {
         panic!("could not ask for a toggle");
@@ -80,7 +85,7 @@ fn a_toggle_that_works_reports_success_for_its_tile() {
     match next_event(&events) {
         PanelEvent::ToggleFinished { tile_index, result } => {
             assert_eq!(tile_index, 1);
-            assert_eq!(result, Ok(()));
+            assert_eq!(result, Ok(Some(1.0)));
         }
         _ => panic!("expected a finished toggle"),
     }
@@ -108,19 +113,35 @@ fn a_toggle_that_fails_reports_its_error() {
 }
 
 #[test]
-fn a_tile_with_nothing_to_toggle_is_skipped() {
+fn a_tile_with_nothing_to_toggle_gets_an_error_so_it_stops_waiting() {
     let (events_sender, events) = mpsc::channel();
-    let requests = run_toggle_actions(toggle_actions(vec![None, Some(Ok(()))]), events_sender);
+    let requests = run_toggle_actions(
+        toggle_actions(vec![None, Some(Ok(Some(1.0)))]),
+        events_sender,
+    );
 
-    // tile 0 has no action and tile 7 does not exist, so only tile 1 answers
+    // tile 0 has no action and tile 7 does not exist
     for tile_index in [0, 7, 1] {
         if requests.send(tile_index).is_err() {
             panic!("could not ask for a toggle");
         }
     }
 
-    match next_event(&events) {
-        PanelEvent::ToggleFinished { tile_index, .. } => assert_eq!(tile_index, 1),
-        _ => panic!("expected a finished toggle"),
+    let mut answers = Vec::new();
+    for _ in 0..3 {
+        match next_event(&events) {
+            PanelEvent::ToggleFinished { tile_index, result } => answers.push((tile_index, result)),
+            _ => panic!("expected a finished toggle"),
+        }
     }
+
+    let nothing_to_toggle = Err(String::from("this tile has nothing to toggle"));
+    assert_eq!(
+        answers,
+        vec![
+            (0, nothing_to_toggle.clone()),
+            (7, nothing_to_toggle),
+            (1, Ok(Some(1.0))),
+        ]
+    );
 }

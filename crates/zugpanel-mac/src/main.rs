@@ -1,10 +1,13 @@
+use std::cell::Cell;
 use std::error::Error;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
 use zugpanel_config::load;
 use zugpanel_data::{PanelEvent, SourceUpdate, poll_data_sources, run_toggle_actions};
-use zugpanel_engine::{TextRenderer, Theme, Tile, Widget, render, toggle_tile_at};
+use zugpanel_engine::{Presses, TextRenderer, Theme, Tile, Widget, render};
+use zugpanel_mac::Mouse;
 use zugpanel_metrics::{FetchKind, Metrics};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -41,18 +44,29 @@ fn main() -> Result<(), Box<dyn Error>> {
         events_sender.clone(),
     );
     let toggle_requests = run_toggle_actions(config.actions, events_sender.clone());
-    let tap_sender = events_sender;
+    let mut presses = Presses::default();
+    let animating = Rc::new(Cell::new(false));
+    let mouse_sender = events_sender;
 
     zugpanel_mac::run(
         "zugpanel",
         WINDOW_WIDTH,
         WINDOW_HEIGHT,
         REDRAW_INTERVAL,
+        animating.clone(),
         move |width, height| {
             // hand everything that happened since the last frame to its tile
             while let Ok(event) = events.try_recv() {
-                handle_event(event, &mut tiles, &metrics, &tile_labels, &toggle_requests);
+                handle_event(
+                    event,
+                    &mut tiles,
+                    &mut presses,
+                    &metrics,
+                    &tile_labels,
+                    &toggle_requests,
+                );
             }
+            animating.set(tiles.iter().any(Tile::is_animating));
 
             let render_started = Instant::now();
             let frame = render(width, height, &theme, &mut text_renderer, &tiles);
@@ -63,12 +77,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             frame
         },
-        move |x, y| {
+        move |mouse| {
+            let event = match mouse {
+                Mouse::Down { x, y } => PanelEvent::Press {
+                    x: x as f32,
+                    y: y as f32,
+                },
+                Mouse::Up { x, y } => PanelEvent::Release {
+                    x: x as f32,
+                    y: y as f32,
+                },
+            };
             // send fails only when the window has closed
-            let _ = tap_sender.send(PanelEvent::Tap {
-                x: x as f32,
-                y: y as f32,
-            });
+            let _ = mouse_sender.send(event);
         },
     )
 }
@@ -76,6 +97,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn handle_event(
     event: PanelEvent,
     tiles: &mut [Tile],
+    presses: &mut Presses,
     metrics: &Option<Metrics>,
     tile_labels: &[String],
     toggle_requests: &Sender<usize>,
@@ -115,22 +137,29 @@ fn handle_event(
                 tile.set_history(result);
             }
         }
-        PanelEvent::Tap { x, y } => {
-            let Some(tile_index) = toggle_tile_at(tiles, x, y) else {
+        PanelEvent::Press { x, y } => presses.press(tiles, x, y),
+        PanelEvent::Release { x, y } => {
+            // the switch stays as it was and shows a spinner, until the answer comes back
+            let Some(tile_index) = presses.release(tiles, x, y) else {
                 return;
             };
 
-            // show the new state at once, the next answer from the source fixes it if it was wrong
-            if let Some(tile) = tiles.get_mut(tile_index) {
-                tile.flip_toggle();
-            }
-            if toggle_requests.send(tile_index).is_err() {
+            // without this the tile would wait for an answer that can never come
+            if toggle_requests.send(tile_index).is_err()
+                && let Some(tile) = tiles.get_mut(tile_index)
+            {
                 eprintln!("the toggle was not sent, its thread has stopped");
+                tile.show_toggle_error("could not send the toggle");
             }
         }
         PanelEvent::ToggleFinished { tile_index, result } => {
-            if let (Err(message), Some(tile)) = (result, tiles.get_mut(tile_index)) {
-                tile.show_toggle_error(&message);
+            let Some(tile) = tiles.get_mut(tile_index) else {
+                return;
+            };
+
+            match result {
+                Ok(new_value) => tile.finish_toggle(new_value),
+                Err(message) => tile.show_toggle_error(&message),
             }
         }
     }

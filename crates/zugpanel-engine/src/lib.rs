@@ -1,7 +1,9 @@
+mod presses;
 mod text;
 mod tile;
 mod widgets;
 
+pub use presses::Presses;
 pub use text::TextRenderer;
 pub use tile::Tile;
 pub use widgets::{GraphOptions, History, Scale, Widget};
@@ -23,6 +25,8 @@ const TILE_CORNER_RADIUS: f32 = 12.0;
 pub struct Theme {
     pub background: Color,
     pub card: Color,
+    // the card of a toggle while a finger is on it
+    pub card_pressed: Color,
     pub text: Color,
     pub graph_line: Color,
     // the track of a toggle switch when it is on, and when it is off
@@ -50,6 +54,7 @@ impl Theme {
         Self {
             background: Color::from_rgba8(0, 0, 0, 255),      // black
             card: Color::from_rgba8(40, 40, 40, 255),         // gray
+            card_pressed: Color::from_rgba8(66, 66, 66, 255), // lighter gray
             text: Color::from_rgba8(255, 255, 255, 255),      // white
             graph_line: Color::from_rgba8(80, 170, 255, 255), // blue
             toggle_on: Color::from_rgba8(255, 190, 60, 255),  // amber
@@ -129,7 +134,11 @@ fn draw_tile(
     tile: &Tile,
 ) -> Option<()> {
     let mut paint = Paint::default();
-    paint.set_color(theme.card);
+    paint.set_color(if tile.pressed {
+        theme.card_pressed
+    } else {
+        theme.card
+    });
 
     let view = View::tile(tile_index)?;
     let path = rounded_rect(view.background, TILE_CORNER_RADIUS)?;

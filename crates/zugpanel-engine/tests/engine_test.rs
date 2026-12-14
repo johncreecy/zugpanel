@@ -1,6 +1,6 @@
 use tiny_skia::Pixmap;
 use zugpanel_data::Reading;
-use zugpanel_engine::{TextRenderer, Theme, Tile, Widget, render, toggle_tile_at};
+use zugpanel_engine::{Presses, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at};
 
 // the tiles start at 32 pixels and are 440 wide and 300 tall, with 32 between them
 const INSIDE_FIRST_TILE: (f32, f32) = (100.0, 100.0);
@@ -133,4 +133,208 @@ fn a_toggle_that_has_not_answered_has_no_switch() {
 
     assert_eq!(pixels_with_color(&waiting, theme.toggle_on), 0);
     assert!(pixels_with_color(&waiting, theme.toggle_off) <= BLENDED_EDGES_AT_MOST);
+}
+
+// the card is 440 by 300 pixels, nearly all of it is the card color
+const MOST_OF_A_CARD: usize = 100_000;
+
+#[test]
+fn a_pressed_toggle_has_a_lighter_card() {
+    let theme = Theme::dark();
+    let mut pressed = toggle_tile(1.0);
+    pressed.set_pressed(true);
+
+    let resting = drawn(&[toggle_tile(1.0)]);
+    let held = drawn(&[pressed]);
+
+    assert!(pixels_with_color(&resting, theme.card) >= MOST_OF_A_CARD);
+    assert!(pixels_with_color(&resting, theme.card_pressed) <= BLENDED_EDGES_AT_MOST);
+    assert!(pixels_with_color(&held, theme.card_pressed) >= MOST_OF_A_CARD);
+    assert!(pixels_with_color(&held, theme.card) <= BLENDED_EDGES_AT_MOST);
+}
+
+#[test]
+fn a_waiting_toggle_looks_different_from_a_resting_one() {
+    let mut waiting = toggle_tile(1.0);
+    waiting.start_toggle();
+
+    let resting_frame = drawn(&[toggle_tile(1.0)]);
+    let waiting_frame = drawn(&[waiting]);
+
+    assert_ne!(resting_frame.data(), waiting_frame.data());
+}
+
+#[test]
+fn a_waiting_toggle_keeps_its_switch_where_it_was() {
+    let theme = Theme::dark();
+    let mut waiting_on = toggle_tile(1.0);
+    waiting_on.start_toggle();
+    let mut waiting_off = toggle_tile(0.0);
+    waiting_off.start_toggle();
+
+    let on = drawn(&[waiting_on]);
+    let off = drawn(&[waiting_off]);
+
+    assert!(pixels_with_color(&on, theme.toggle_on) >= A_SWITCH_TRACK_AT_LEAST);
+    assert!(pixels_with_color(&off, theme.toggle_off) >= A_SWITCH_TRACK_AT_LEAST);
+}
+
+#[test]
+fn a_waiting_toggle_is_animating_and_a_resting_one_is_not() {
+    let mut waiting = toggle_tile(1.0);
+    waiting.start_toggle();
+
+    assert!(waiting.is_animating());
+    assert!(!toggle_tile(1.0).is_animating());
+    assert!(!value_tile().is_animating());
+}
+
+// ---------------------------------------------------------------------------
+// a finger going down and coming up
+// ---------------------------------------------------------------------------
+
+fn is_pressed(tiles: &[Tile], tile_index: usize) -> bool {
+    match tiles.get(tile_index) {
+        Some(tile) => drawn_with_card_pressed(tile),
+        None => panic!("no tile {tile_index}"),
+    }
+}
+
+// a pressed tile is drawn on a lighter card
+fn drawn_with_card_pressed(tile: &Tile) -> bool {
+    let theme = Theme::dark();
+    let frame = drawn(std::slice::from_ref(tile));
+
+    pixels_with_color(&frame, theme.card_pressed) >= MOST_OF_A_CARD
+}
+
+#[test]
+fn a_finger_on_a_toggle_presses_it() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+
+    assert!(is_pressed(&tiles, 0));
+}
+
+#[test]
+fn a_finger_on_a_tile_that_is_not_a_toggle_presses_nothing() {
+    let mut tiles = [value_tile(), toggle_tile(1.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+
+    assert!(!is_pressed(&tiles, 0));
+    assert!(!is_pressed(&tiles, 1));
+}
+
+#[test]
+fn lifting_the_finger_on_the_same_toggle_sends_it() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    let sent = presses.release(&mut tiles, 120.0, 140.0);
+
+    assert_eq!(sent, Some(0));
+}
+
+#[test]
+fn lifting_the_finger_ends_the_press_and_starts_the_wait() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+
+    assert!(!is_pressed(&tiles, 0));
+    assert!(tiles[0].is_animating());
+}
+
+#[test]
+fn sliding_off_the_toggle_cancels_it() {
+    let mut tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    let sent = presses.release(&mut tiles, INSIDE_SECOND_TILE.0, INSIDE_SECOND_TILE.1);
+
+    assert_eq!(sent, None);
+    assert!(!is_pressed(&tiles, 0));
+    assert!(!tiles[0].is_animating());
+    assert!(!tiles[1].is_animating());
+}
+
+#[test]
+fn sliding_off_every_tile_cancels_it() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    let sent = presses.release(&mut tiles, BELOW_THE_TILES.0, BELOW_THE_TILES.1);
+
+    assert_eq!(sent, None);
+    assert!(!tiles[0].is_animating());
+}
+
+#[test]
+fn lifting_a_finger_that_went_down_off_the_tiles_sends_nothing() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, IN_THE_MARGIN.0, IN_THE_MARGIN.1);
+    let sent = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+
+    assert_eq!(sent, None);
+}
+
+#[test]
+fn lifting_a_finger_with_no_press_sends_nothing() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut presses = Presses::default();
+
+    let sent = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+
+    assert_eq!(sent, None);
+}
+
+#[test]
+fn a_toggle_that_is_waiting_is_not_sent_again() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    let first = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    let second = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+
+    assert_eq!(first, Some(0));
+    assert_eq!(second, None);
+}
+
+#[test]
+fn a_toggle_can_be_sent_again_once_it_finished() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    tiles[0].finish_toggle(Some(0.0));
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    let sent = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+
+    assert_eq!(sent, Some(0));
+}
+
+#[test]
+fn a_new_press_clears_the_old_one() {
+    let mut tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.press(&mut tiles, INSIDE_SECOND_TILE.0, INSIDE_SECOND_TILE.1);
+
+    assert!(!is_pressed(&tiles, 0));
+    assert!(is_pressed(&tiles, 1));
 }

@@ -1,15 +1,17 @@
 use std::error::Error;
 use std::fs;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use zugpanel_config::load;
 use zugpanel_data::{PanelEvent, SourceUpdate, poll_data_sources, run_toggle_actions};
-use zugpanel_engine::{TextRenderer, Theme, Tile, Widget, render, toggle_tile_at};
+use zugpanel_engine::{Presses, TextRenderer, Theme, Tile, Widget, render};
+use zugpanel_linuxfb::Touch;
 use zugpanel_metrics::{FetchKind, Metrics};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5); // how often each source is asked for a value
-const DEVICE_TREE_MODEL_PATH: &str = "/sys/firmware/devicetree/base/model"; // the board name on a Raspberry Pi
+const ANIMATION_FRAME: Duration = Duration::from_millis(200); // entire screen redraws on each animation frame update
+const DEVICE_TREE_MODEL_PATH: &str = "/sys/firmware/devicetree/base/model"; // the board name on a pi
 
 fn main() -> Result<(), Box<dyn Error>> {
     let theme = Theme::dark();
@@ -40,17 +42,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         events_sender.clone(),
     );
     let toggle_requests = run_toggle_actions(config.actions, events_sender.clone());
+    let mut presses = Presses::default();
 
     // a panel with no touchscreen still shows its tiles
     let tap_sender = events_sender.clone();
-    let touch_started = zugpanel_linuxfb::watch_touch(move |x, y| {
+    let touch_started = zugpanel_linuxfb::watch_touch(move |touch| {
+        let event = match touch {
+            Touch::Down { x, y } => PanelEvent::Press { x, y },
+            Touch::Up { x, y } => PanelEvent::Release { x, y },
+        };
         // send fails only when the main loop has ended
-        let _ = tap_sender.send(PanelEvent::Tap { x, y });
+        let _ = tap_sender.send(event);
     });
     if let Err(message) = touch_started {
         eprintln!("touch input is off: {message}");
     }
 
+    //
     loop {
         let mut render_duration = Duration::ZERO;
 
@@ -72,15 +80,40 @@ fn main() -> Result<(), Box<dyn Error>> {
             metrics.record_frame_write(frame_started.elapsed().saturating_sub(render_duration));
         }
 
-        // wait here until a source answers, the screen is tapped or a toggle finishes
-        let event = events.recv()?;
-        handle_event(event, &mut tiles, &metrics, &tile_labels, &toggle_requests);
+        let animating = tiles.iter().any(Tile::is_animating);
+        if let Some(event) = wait_for_event(&events, animating)? {
+            handle_event(
+                event,
+                &mut tiles,
+                &mut presses,
+                &metrics,
+                &tile_labels,
+                &toggle_requests,
+            );
+        }
+    }
+}
+
+// wait here until a source answers, the screen is touched or a toggle finishes
+fn wait_for_event(
+    events: &Receiver<PanelEvent>,
+    animating: bool,
+) -> Result<Option<PanelEvent>, Box<dyn Error>> {
+    if !animating {
+        return Ok(Some(events.recv()?));
+    }
+
+    match events.recv_timeout(ANIMATION_FRAME) {
+        Ok(event) => Ok(Some(event)),
+        Err(RecvTimeoutError::Timeout) => Ok(None),
+        Err(error @ RecvTimeoutError::Disconnected) => Err(error.into()),
     }
 }
 
 fn handle_event(
     event: PanelEvent,
     tiles: &mut [Tile],
+    presses: &mut Presses,
     metrics: &Option<Metrics>,
     tile_labels: &[String],
     toggle_requests: &Sender<usize>,
@@ -120,22 +153,29 @@ fn handle_event(
                 tile.set_history(result);
             }
         }
-        PanelEvent::Tap { x, y } => {
-            let Some(tile_index) = toggle_tile_at(tiles, x, y) else {
+        PanelEvent::Press { x, y } => presses.press(tiles, x, y),
+        PanelEvent::Release { x, y } => {
+            // the switch stays as it was and shows a spinner, until the answer comes back
+            let Some(tile_index) = presses.release(tiles, x, y) else {
                 return;
             };
 
-            // show the new state at once, the next answer from the source fixes it if it was wrong
-            if let Some(tile) = tiles.get_mut(tile_index) {
-                tile.flip_toggle();
-            }
-            if toggle_requests.send(tile_index).is_err() {
+            // without this the tile would wait for an answer that can never come
+            if toggle_requests.send(tile_index).is_err()
+                && let Some(tile) = tiles.get_mut(tile_index)
+            {
                 eprintln!("the toggle was not sent, its thread has stopped");
+                tile.show_toggle_error("could not send the toggle");
             }
         }
         PanelEvent::ToggleFinished { tile_index, result } => {
-            if let (Err(message), Some(tile)) = (result, tiles.get_mut(tile_index)) {
-                tile.show_toggle_error(&message);
+            let Some(tile) = tiles.get_mut(tile_index) else {
+                return;
+            };
+
+            match result {
+                Ok(new_value) => tile.finish_toggle(new_value),
+                Err(message) => tile.show_toggle_error(&message),
             }
         }
     }
