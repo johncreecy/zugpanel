@@ -153,3 +153,81 @@ pub fn reading_from_state_json(label: &str, json_text: &str) -> Result<Reading, 
         unit,
     })
 }
+
+// ---------------------------------------------------------------------------
+// TESTS
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn new_value(response_text: &str) -> Option<f64> {
+        new_value_from_toggle_response("light.example", response_text)
+    }
+
+    #[test]
+    fn an_entity_that_went_on_in_the_reply_is_one() {
+        assert_eq!(
+            new_value(r#"[{"entity_id": "light.example", "state": "on"}]"#),
+            Some(1.0)
+        );
+    }
+
+    #[test]
+    fn an_entity_that_went_off_in_the_reply_is_zero() {
+        assert_eq!(
+            new_value(r#"[{"entity_id": "light.example", "state": "off"}]"#),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn the_entity_is_found_among_others_in_the_reply() {
+        let reply = r#"[
+            {"entity_id": "switch.other", "state": "on"},
+            {"entity_id": "light.example", "state": "off"}
+        ]"#;
+
+        assert_eq!(new_value(reply), Some(0.0));
+    }
+
+    #[test]
+    fn a_reply_that_only_lists_other_entities_gives_nothing() {
+        assert_eq!(
+            new_value(r#"[{"entity_id": "light.other", "state": "on"}]"#),
+            None
+        );
+    }
+
+    #[test]
+    fn an_empty_reply_gives_nothing() {
+        assert_eq!(new_value("[]"), None);
+    }
+
+    #[test]
+    fn a_reply_that_is_not_json_gives_nothing() {
+        assert_eq!(new_value("not json"), None);
+    }
+
+    #[test]
+    fn a_reply_that_is_not_a_list_gives_nothing() {
+        assert_eq!(
+            new_value(r#"{"entity_id": "light.example", "state": "on"}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn a_state_that_is_not_on_or_off_gives_nothing() {
+        assert_eq!(
+            new_value(r#"[{"entity_id": "light.example", "state": "unavailable"}]"#),
+            None
+        );
+    }
+
+    #[test]
+    fn an_entry_with_no_state_gives_nothing() {
+        assert_eq!(new_value(r#"[{"entity_id": "light.example"}]"#), None);
+    }
+}

@@ -1,0 +1,18 @@
+# A real Home Assistant for testing zugpanel, with throwaway data and dummy entities
+# Start it with scripts/ha-up.sh
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2
+    ports:
+      - "127.0.0.1:18123:8123"
+    volumes:
+      - ./config:/config
+      # Home Assistant keeps its users and state under /config/.storage
+    restart: "no"
+    # ready when the api answers, docker compose up --wait waits for this
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8123/api/onboarding"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+      start_period: 10s

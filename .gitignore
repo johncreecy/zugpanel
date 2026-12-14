@@ -5,3 +5,16 @@ target/
 .vscode/
 .DS_Store
 !.env.example
+
+# Home Assistant test harness data, created when it starts
+dev/ha/config/.storage/
+dev/ha/config/.cloud/
+dev/ha/config/home-assistant.log*
+dev/ha/config/home-assistant_v2.db*
+dev/ha/config/.HA_VERSION
+dev/ha/config/.ha_run.lock
+dev/ha/config/secrets.yaml
+dev/ha/config/blueprints/
+dev/ha/config/custom_components/
+dev/ha/config/deps/
+dev/ha/config/tts/

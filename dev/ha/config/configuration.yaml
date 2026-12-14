@@ -1,0 +1,94 @@
+# The entities zugpanel is tested against
+# Everything here is made up, nothing is a real device
+
+homeassistant:
+  name: zugpanel test
+  unit_system: metric
+  time_zone: UTC
+
+# an on and off switch that changes at once
+input_boolean:
+  test_switch:
+    name: Test switch
+  # the state the slow dimmer reports, it is changed late by the scripts below
+  slow_dimmer_state:
+    name: Slow dimmer state
+
+# numbers, change them with scripts/ha-set.sh
+input_number:
+  test_number:
+    name: Test number
+    min: 0
+    max: 100
+    step: 1
+    initial: 42
+  # reads with a unit, like a temperature
+  test_temperature:
+    name: Test temperature
+    min: -20
+    max: 120
+    step: 0.5
+    initial: 21.5
+    unit_of_measurement: C
+
+# the slow dimmer takes the command at once, and reports its new state two seconds later
+script:
+  slow_dimmer_on:
+    sequence:
+      - delay: "00:00:02"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.slow_dimmer_state
+  slow_dimmer_off:
+    sequence:
+      - delay: "00:00:02"
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.slow_dimmer_state
+
+template:
+  - light:
+      # changes at once
+      - name: Instant light
+        unique_id: instant_light
+        state: "{{ is_state('input_boolean.test_switch', 'on') }}"
+        turn_on:
+          - action: input_boolean.turn_on
+            target:
+              entity_id: input_boolean.test_switch
+        turn_off:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.test_switch
+
+      # accepts the command, then reports the new state two seconds later
+      # script.turn_on starts the script and does not wait for it
+      - name: Slow dimmer
+        unique_id: slow_dimmer
+        state: "{{ is_state('input_boolean.slow_dimmer_state', 'on') }}"
+        turn_on:
+          - action: script.turn_on
+            target:
+              entity_id: script.slow_dimmer_on
+        turn_off:
+          - action: script.turn_on
+            target:
+              entity_id: script.slow_dimmer_off
+
+  # a sensor that moves by itself, so a graph has something to draw
+  # the value is worked out again every 5 seconds, a full wave takes about two minutes
+  - triggers:
+      - trigger: time_pattern
+        seconds: "/5"
+    sensor:
+      - name: Test wave
+        unique_id: test_wave
+        unit_of_measurement: "%"
+        state: "{{ (50 + 40 * sin(as_timestamp(now()) / 20)) | round(1) }}"
+
+  - sensor:
+      # a sensor that is never available
+      - name: Unavailable sensor
+        unique_id: unavailable_sensor
+        state: "1"
+        availability: "{{ false }}"

@@ -1,0 +1,29 @@
+# Sensor tiles for the test home assistant, scripts/run-ha.sh sensors uses this one
+# The entities are made up in dev/ha/config
+# Change the temperature with scripts/ha-set.sh input_number.test_temperature 30
+
+layout:
+  columns: 2
+
+sources:
+  homeassistant:
+    kind: homeassistant
+    url: http://127.0.0.1:18123
+
+tiles:
+  # a number you change by hand
+  - label: Test temperature
+    source: homeassistant
+    entity: input_number.test_temperature
+
+  # moves by itself, one wave takes about two minutes
+  - label: Test wave
+    source: homeassistant
+    widget: graph
+    graph:
+      history: local
+      range: 5m
+      min: 0
+      max: 100
+      scale: linear
+    entity: sensor.test_wave
