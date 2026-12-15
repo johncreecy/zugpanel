@@ -624,3 +624,199 @@ fn a_toggle_rejects_graph_options() {
 
     assert!(message.contains("widget: graph"), "got: {message}");
 }
+
+// ---------------------------------------------------------------------------
+// pages
+// ---------------------------------------------------------------------------
+
+// A config that has a pages block after the home assistant source
+fn config_with_pages(pages_block: &str) -> String {
+    format!("sources:\n{HOME_SOURCE}\n{pages_block}\n")
+}
+
+const SENSOR_TILE: &str =
+    "      - label: {label}\n        source: home\n        entity: sensor.example";
+
+// A tile for a page, with its label filled in
+fn sensor_tile(label: &str) -> String {
+    SENSOR_TILE.replace("{label}", label)
+}
+
+#[test]
+fn a_plain_tiles_list_has_no_pages_and_every_tile_is_on_page_zero() {
+    let config = config_from(VALID_CONFIG, TOKEN);
+
+    assert_eq!(config.pages, None);
+    assert_eq!(config.tile_pages, vec![0, 0]);
+}
+
+#[test]
+fn pages_give_their_names_in_order() {
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: Lights\n    tiles:\n{}\n  - name: Metrics\n    tiles:\n{}",
+        sensor_tile("a"),
+        sensor_tile("b"),
+    ));
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(
+        config.pages,
+        Some(vec![String::from("Lights"), String::from("Metrics")])
+    );
+}
+
+#[test]
+fn the_tiles_of_all_pages_are_in_one_list_with_their_page() {
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: One\n    tiles:\n{}\n{}\n  - name: Two\n    tiles:\n{}\n  - name: Three\n    tiles:\n{}\n{}",
+        sensor_tile("a"),
+        sensor_tile("b"),
+        sensor_tile("c"),
+        sensor_tile("d"),
+        sensor_tile("e"),
+    ));
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.tile_labels, vec!["a", "b", "c", "d", "e"]);
+    assert_eq!(config.tile_pages, vec![0, 0, 1, 2, 2]);
+    assert_eq!(config.widgets.len(), 5);
+    assert_eq!(config.sources.len(), 5);
+    assert_eq!(config.actions.len(), 5);
+}
+
+#[test]
+fn actions_line_up_with_tiles_across_pages() {
+    let toggle = "      - label: lamp\n        source: home\n        widget: toggle\n        entity: light.example";
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: One\n    tiles:\n{}\n  - name: Two\n    tiles:\n{}\n{}",
+        sensor_tile("a"),
+        toggle,
+        sensor_tile("b"),
+    ));
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let has_action: Vec<bool> = config.actions.iter().map(Option::is_some).collect();
+    assert_eq!(has_action, vec![false, true, false]);
+}
+
+#[test]
+fn a_single_page_still_has_a_nav_bar() {
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: Home\n    tiles:\n{}",
+        sensor_tile("a")
+    ));
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.pages, Some(vec![String::from("Home")]));
+}
+
+#[test]
+fn page_names_are_trimmed() {
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: \"  Home  \"\n    tiles:\n{}",
+        sensor_tile("a")
+    ));
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.pages, Some(vec![String::from("Home")]));
+}
+
+#[test]
+fn tiles_and_pages_together_are_rejected() {
+    let yaml_text = config_with_pages(&format!(
+        "tiles:\n  - label: a\n    source: home\n    entity: sensor.example\npages:\n  - name: Home\n    tiles:\n{}",
+        sensor_tile("b")
+    ));
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("either tiles or pages"), "got: {message}");
+}
+
+#[test]
+fn a_config_with_neither_tiles_nor_pages_is_rejected() {
+    let message = error_from(&format!("sources:\n{HOME_SOURCE}\n"), TOKEN);
+
+    assert!(message.contains("no tiles"), "got: {message}");
+}
+
+#[test]
+fn an_empty_pages_list_is_rejected() {
+    let message = error_from(&config_with_pages("pages: []"), TOKEN);
+
+    assert!(message.contains("no pages"), "got: {message}");
+}
+
+#[test]
+fn a_page_with_no_tiles_is_rejected_by_name() {
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: One\n    tiles:\n{}\n  - name: Empty\n    tiles: []",
+        sensor_tile("a")
+    ));
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("page 2 (Empty)"), "got: {message}");
+    assert!(message.contains("no tiles"), "got: {message}");
+}
+
+#[test]
+fn a_page_with_a_blank_name_is_rejected() {
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: \"   \"\n    tiles:\n{}",
+        sensor_tile("a")
+    ));
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("page 1 needs a name"), "got: {message}");
+}
+
+#[test]
+fn two_pages_with_the_same_name_are_rejected() {
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: Home\n    tiles:\n{}\n  - name: Home\n    tiles:\n{}",
+        sensor_tile("a"),
+        sensor_tile("b"),
+    ));
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("page 2"), "got: {message}");
+    assert!(
+        message.contains("already a page named Home"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn a_misspelled_page_option_is_rejected() {
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: Home\n    tile:\n{}",
+        sensor_tile("a")
+    ));
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("tile"), "got: {message}");
+}
+
+#[test]
+fn tile_errors_count_tiles_across_pages() {
+    let bad_tile = "      - label: broken\n        source: home";
+    let yaml_text = config_with_pages(&format!(
+        "pages:\n  - name: One\n    tiles:\n{}\n{}\n  - name: Two\n    tiles:\n{}",
+        sensor_tile("a"),
+        sensor_tile("b"),
+        bad_tile,
+    ));
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("tile 3 (broken)"), "got: {message}");
+}

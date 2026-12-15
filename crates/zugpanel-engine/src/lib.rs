@@ -1,13 +1,17 @@
+mod nav;
 mod presses;
+mod screen;
 mod text;
 mod tile;
 mod widgets;
 
 pub use presses::Presses;
+pub use screen::Screen;
 pub use text::TextRenderer;
 pub use tile::Tile;
 pub use widgets::{GraphOptions, History, Scale, Widget};
 
+use screen::visible_tiles;
 use tiny_skia::{
     Color, FillRule, Paint, Path, PathBuilder, Pixmap, PremultipliedColorU8, Rect, Transform,
 };
@@ -15,11 +19,6 @@ use tiny_skia::{
 // a toggle reads as on when its value is at least this, off is 0 and on is 1
 pub(crate) const TOGGLE_ON_THRESHOLD: f64 = 0.5;
 
-// layout of the tiles on the screen
-const SCREEN_MARGIN: f32 = 32.0;
-const TILE_GAP: f32 = 32.0;
-const TILE_WIDTH: f32 = 440.0;
-const TILE_HEIGHT: f32 = 300.0;
 const TILE_CORNER_RADIUS: f32 = 12.0;
 
 pub struct Theme {
@@ -28,6 +27,11 @@ pub struct Theme {
     // the card of a toggle while a finger is on it
     pub card_pressed: Color,
     pub text: Color,
+    // the text of tabs that are not shown
+    pub text_muted: Color,
+    // the nav bar, and its tab that is shown
+    pub nav_bar: Color,
+    pub nav_active: Color,
     pub graph_line: Color,
     // the track of a toggle switch when it is on, and when it is off
     pub toggle_on: Color,
@@ -38,17 +42,6 @@ pub struct View {
     pub background: Rect,
 }
 
-impl View {
-    /// Tiles sit side by side, left to right, in the order of their index
-    pub fn tile(tile_index: usize) -> Option<Self> {
-        let tile_left = SCREEN_MARGIN + tile_index as f32 * (TILE_WIDTH + TILE_GAP);
-
-        Some(Self {
-            background: Rect::from_xywh(tile_left, SCREEN_MARGIN, TILE_WIDTH, TILE_HEIGHT)?,
-        })
-    }
-}
-
 impl Theme {
     pub fn dark() -> Self {
         Self {
@@ -56,6 +49,9 @@ impl Theme {
             card: Color::from_rgba8(40, 40, 40, 255),         // gray
             card_pressed: Color::from_rgba8(66, 66, 66, 255), // lighter gray
             text: Color::from_rgba8(255, 255, 255, 255),      // white
+            text_muted: Color::from_rgba8(150, 150, 150, 255), // light gray
+            nav_bar: Color::from_rgba8(20, 20, 20, 255),      // almost black
+            nav_active: Color::from_rgba8(40, 40, 40, 255),   // gray, like a card
             graph_line: Color::from_rgba8(80, 170, 255, 255), // blue
             toggle_on: Color::from_rgba8(255, 190, 60, 255),  // amber
             toggle_off: Color::from_rgba8(90, 90, 90, 255),   // dark gray
@@ -63,10 +59,11 @@ impl Theme {
     }
 }
 
-/// The tile a tap landed on, if that tile is a toggle
-pub fn toggle_tile_at(tiles: &[Tile], x: f32, y: f32) -> Option<usize> {
-    for (tile_index, tile) in tiles.iter().enumerate() {
-        let Some(view) = View::tile(tile_index) else {
+/// The tile a tap landed on, if that tile is on the page that is shown and is a toggle
+/// Gives the place of the tile in the list of all tiles
+pub fn toggle_tile_at(screen: &Screen, tiles: &[Tile], x: f32, y: f32) -> Option<usize> {
+    for (tile_index, position, tile) in visible_tiles(tiles, screen.active_page()) {
+        let Some(view) = screen.tile_view(position) else {
             continue;
         };
         let area = view.background;
@@ -108,19 +105,23 @@ fn rounded_rect(rect: Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
-/// Draws every tile with its widget
+/// Draws the nav bar, if there is one, and the tiles of the page that is shown
 pub fn render(
     width: u32,
     height: u32,
     theme: &Theme,
     text_renderer: &mut TextRenderer,
+    screen: &Screen,
     tiles: &[Tile],
 ) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(width, height)?;
     pixmap.fill(theme.background);
 
-    for (tile_index, tile) in tiles.iter().enumerate() {
-        draw_tile(&mut pixmap, theme, text_renderer, tile_index, tile)?;
+    nav::draw(&mut pixmap, theme, text_renderer, screen)?;
+
+    for (_, position, tile) in visible_tiles(tiles, screen.active_page()) {
+        let view = screen.tile_view(position)?;
+        draw_tile(&mut pixmap, theme, text_renderer, &view, tile)?;
     }
 
     Some(pixmap)
@@ -130,7 +131,7 @@ fn draw_tile(
     pixmap: &mut Pixmap,
     theme: &Theme,
     text_renderer: &mut TextRenderer,
-    tile_index: usize,
+    view: &View,
     tile: &Tile,
 ) -> Option<()> {
     let mut paint = Paint::default();
@@ -140,7 +141,6 @@ fn draw_tile(
         theme.card
     });
 
-    let view = View::tile(tile_index)?;
     let path = rounded_rect(view.background, TILE_CORNER_RADIUS)?;
     pixmap.fill_path(
         &path,

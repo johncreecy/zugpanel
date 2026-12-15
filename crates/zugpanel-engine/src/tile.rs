@@ -14,6 +14,8 @@ pub struct Tile {
     pub(crate) history: VecDeque<(Instant, f64)>,
     // why loading the history failed, None when it has not failed
     pub(crate) history_error: Option<String>,
+    // the page this tile is on, as a position in the list of pages
+    pub(crate) page: usize,
     // a finger is down on this tile, toggles only
     pub(crate) pressed: bool,
     // when the toggle was sent, None unless the tile is waiting for the source to confirm it
@@ -27,9 +29,16 @@ impl Tile {
             latest: None,
             history: VecDeque::new(),
             history_error: None,
+            page: 0,
             pressed: false,
             toggle_started: None,
         }
+    }
+
+    /// Puts the tile on a page, tiles are on the first page unless this says otherwise
+    pub fn with_page(mut self, page: usize) -> Self {
+        self.page = page;
+        self
     }
 
     /// Stores a new result

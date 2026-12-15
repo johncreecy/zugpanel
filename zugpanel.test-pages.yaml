@@ -1,0 +1,43 @@
+# Pages for the test home assistant, scripts/run-ha.sh pages uses this one
+# The entities are made up in dev/ha/config
+
+layout:
+  columns: 2
+
+sources:
+  homeassistant:
+    kind: homeassistant
+    url: http://127.0.0.1:18123
+
+pages:
+  - name: Lights
+    tiles:
+      - label: Instant light
+        source: homeassistant
+        widget: toggle
+        entity: light.instant_light
+
+      - label: Slow dimmer
+        source: homeassistant
+        widget: toggle
+        entity: light.slow_dimmer
+
+      - label: Test switch
+        source: homeassistant
+        widget: toggle
+        entity: input_boolean.test_switch
+
+  - name: Sensors
+    tiles:
+      - label: Temperature
+        source: homeassistant
+        entity: input_number.test_temperature
+      - label: Wave
+        source: homeassistant
+        entity: sensor.test_wave
+        widget: graph
+        graph:
+          history: local
+          range: 5m
+          min: 0
+          max: 100

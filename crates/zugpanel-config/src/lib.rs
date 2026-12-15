@@ -25,9 +25,14 @@ pub struct MetricsConfig {
 
 /// The layout and datasources
 ///
-/// `tile_labels`, `widgets`, `sources` and `actions` have one entry per tile, in the same order as the tiles in the file
+/// `tile_labels`, `widgets`, `sources`, `actions` and `tile_pages` have one entry per tile
+/// The tiles of all pages are in one list, in the order of the file, first page first
 pub struct Config {
     pub columns: usize,
+    /// The names of the pages, in order, which are the tabs of the nav bar
+    pub pages: Option<Vec<String>>,
+    /// The page each tile is on
+    pub tile_pages: Vec<usize>,
     /// `None` when the file has no metrics block
     pub metrics: Option<MetricsConfig>,
     pub tile_labels: Vec<String>,
@@ -59,19 +64,19 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
         return Err(String::from("layout columns must be at least 1"));
     }
 
-    if file_config.tiles.is_empty() {
-        return Err(String::from("there are no tiles"));
-    }
+    let FlatTiles { page_names, tiles } = flatten_tiles(&file_config)?;
 
     let metrics = build_metrics(file_config.metrics.as_ref())?;
 
+    let mut tile_pages = Vec::new();
     let mut tile_labels = Vec::new();
     let mut widgets = Vec::new();
     let mut sources = Vec::new();
     let mut actions = Vec::new();
 
-    for (tile_index, tile) in file_config.tiles.iter().enumerate() {
+    for (tile_index, (page_index, tile)) in tiles.iter().enumerate() {
         let tile_number = tile_index + 1;
+        tile_pages.push(*page_index);
 
         let source = build_source(
             tile_number,
@@ -106,12 +111,76 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
 
     Ok(Config {
         columns: file_config.layout.columns,
+        pages: page_names,
+        tile_pages,
         metrics,
         tile_labels,
         widgets,
         sources,
         actions,
     })
+}
+
+// The tiles of every page in one list
+struct FlatTiles<'a> {
+    page_names: Option<Vec<String>>,
+    // the position of the page of each tile
+    tiles: Vec<(usize, &'a FileTile)>,
+}
+
+// A plain tiles list gives no pages, and every tile is on page 0
+fn flatten_tiles(file_config: &FileConfig) -> Result<FlatTiles<'_>, String> {
+    match (&file_config.tiles, &file_config.pages) {
+        (Some(_), Some(_)) => Err(String::from(
+            "use either tiles or pages, not both, with pages every tile goes inside a page",
+        )),
+        (None, None) => Err(String::from("there are no tiles")),
+        (Some(tiles), None) => {
+            if tiles.is_empty() {
+                return Err(String::from("there are no tiles"));
+            }
+
+            Ok(FlatTiles {
+                page_names: None,
+                tiles: tiles.iter().map(|tile| (0, tile)).collect(),
+            })
+        }
+        (None, Some(file_pages)) => {
+            if file_pages.is_empty() {
+                return Err(String::from("there are no pages"));
+            }
+
+            let mut page_names: Vec<String> = Vec::new();
+            let mut tiles = Vec::new();
+
+            for (page_index, file_page) in file_pages.iter().enumerate() {
+                let page_number = page_index + 1;
+                let name = file_page.name.trim();
+
+                if name.is_empty() {
+                    let message = format!("page {page_number} needs a name");
+                    return Err(message);
+                }
+                if page_names.iter().any(|existing| existing == name) {
+                    let message =
+                        format!("page {page_number}: there is already a page named {name}");
+                    return Err(message);
+                }
+                if file_page.tiles.is_empty() {
+                    let message = format!("page {page_number} ({name}) has no tiles");
+                    return Err(message);
+                }
+
+                page_names.push(name.to_string());
+                tiles.extend(file_page.tiles.iter().map(|tile| (page_index, tile)));
+            }
+
+            Ok(FlatTiles {
+                page_names: Some(page_names),
+                tiles,
+            })
+        }
+    }
 }
 
 fn build_metrics(file_metrics: Option<&FileMetrics>) -> Result<Option<MetricsConfig>, String> {
@@ -380,6 +449,15 @@ struct FileConfig {
     layout: FileLayout,
     metrics: Option<FileMetrics>,
     sources: BTreeMap<String, FileSource>,
+    // a plain list of tiles, or pages that each have their own tiles, one of the two
+    tiles: Option<Vec<FileTile>>,
+    pages: Option<Vec<FilePage>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FilePage {
+    name: String,
     tiles: Vec<FileTile>,
 }
 

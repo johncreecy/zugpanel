@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use zugpanel_config::load;
 use zugpanel_data::{PanelEvent, SourceUpdate, poll_data_sources, run_toggle_actions};
-use zugpanel_engine::{Presses, TextRenderer, Theme, Tile, Widget, render};
+use zugpanel_engine::{Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::{FetchKind, Metrics};
 
@@ -33,7 +33,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let tile_labels = config.tile_labels;
     let history_requests = config.widgets.iter().map(Widget::history_request).collect();
-    let mut tiles: Vec<Tile> = config.widgets.into_iter().map(Tile::new).collect();
+    let mut tiles: Vec<Tile> = config
+        .widgets
+        .into_iter()
+        .zip(config.tile_pages)
+        .map(|(widget, page)| Tile::new(widget).with_page(page))
+        .collect();
+    // which page is shown, and the nav bar when the config has pages
+    let mut screen = Screen::new(config.columns, config.pages);
 
     // everything that happens arrives here: source answers, taps and finished toggles
     let (events_sender, events) = mpsc::channel();
@@ -60,6 +67,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 handle_event(
                     event,
                     &mut tiles,
+                    &mut screen,
                     &mut presses,
                     &metrics,
                     &tile_labels,
@@ -69,7 +77,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             animating.set(tiles.iter().any(Tile::is_animating));
 
             let render_started = Instant::now();
-            let frame = render(width, height, &theme, &mut text_renderer, &tiles);
+            let frame = render(width, height, &theme, &mut text_renderer, &screen, &tiles);
 
             if let Some(metrics) = &metrics {
                 metrics.set_display_size(width, height);
@@ -97,6 +105,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn handle_event(
     event: PanelEvent,
     tiles: &mut [Tile],
+    screen: &mut Screen,
     presses: &mut Presses,
     metrics: &Option<Metrics>,
     tile_labels: &[String],
@@ -137,10 +146,10 @@ fn handle_event(
                 tile.set_history(result);
             }
         }
-        PanelEvent::Press { x, y } => presses.press(tiles, x, y),
+        PanelEvent::Press { x, y } => presses.press(screen, tiles, x, y),
         PanelEvent::Release { x, y } => {
             // the switch stays as it was and shows a spinner, until the answer comes back
-            let Some(tile_index) = presses.release(tiles, x, y) else {
+            let Some(tile_index) = presses.release(screen, tiles, x, y) else {
                 return;
             };
 

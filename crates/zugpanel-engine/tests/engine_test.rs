@@ -1,6 +1,6 @@
 use tiny_skia::Pixmap;
 use zugpanel_data::Reading;
-use zugpanel_engine::{Presses, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at};
+use zugpanel_engine::{Presses, Screen, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at};
 
 // the tiles start at 32 pixels and are 440 wide and 300 tall, with 32 between them
 const INSIDE_FIRST_TILE: (f32, f32) = (100.0, 100.0);
@@ -30,11 +30,16 @@ fn value_tile() -> Tile {
 }
 
 fn tap(tiles: &[Tile], position: (f32, f32)) -> Option<usize> {
-    toggle_tile_at(tiles, position.0, position.1)
+    toggle_tile_at(&Screen::new(2, None), tiles, position.0, position.1)
 }
 
 fn drawn(tiles: &[Tile]) -> Pixmap {
-    match render(1024, 400, &Theme::dark(), &mut TextRenderer::new(), tiles) {
+    drawn_with(&Screen::new(2, None), tiles)
+}
+
+fn drawn_with(screen: &Screen, tiles: &[Tile]) -> Pixmap {
+    let theme = Theme::dark();
+    match render(1024, 700, &theme, &mut TextRenderer::new(), screen, tiles) {
         Some(pixmap) => pixmap,
         None => panic!("the frame was not drawn"),
     }
@@ -211,9 +216,15 @@ fn drawn_with_card_pressed(tile: &Tile) -> bool {
 #[test]
 fn a_finger_on_a_toggle_presses_it() {
     let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
 
     assert!(is_pressed(&tiles, 0));
 }
@@ -221,9 +232,15 @@ fn a_finger_on_a_toggle_presses_it() {
 #[test]
 fn a_finger_on_a_tile_that_is_not_a_toggle_presses_nothing() {
     let mut tiles = [value_tile(), toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
 
     assert!(!is_pressed(&tiles, 0));
     assert!(!is_pressed(&tiles, 1));
@@ -232,10 +249,16 @@ fn a_finger_on_a_tile_that_is_not_a_toggle_presses_nothing() {
 #[test]
 fn lifting_the_finger_on_the_same_toggle_sends_it() {
     let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    let sent = presses.release(&mut tiles, 120.0, 140.0);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    let sent = presses.release(&mut screen, &mut tiles, 120.0, 140.0);
 
     assert_eq!(sent, Some(0));
 }
@@ -243,10 +266,21 @@ fn lifting_the_finger_on_the_same_toggle_sends_it() {
 #[test]
 fn lifting_the_finger_ends_the_press_and_starts_the_wait() {
     let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
 
     assert!(!is_pressed(&tiles, 0));
     assert!(tiles[0].is_animating());
@@ -255,10 +289,21 @@ fn lifting_the_finger_ends_the_press_and_starts_the_wait() {
 #[test]
 fn sliding_off_the_toggle_cancels_it() {
     let mut tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    let sent = presses.release(&mut tiles, INSIDE_SECOND_TILE.0, INSIDE_SECOND_TILE.1);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    let sent = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_SECOND_TILE.0,
+        INSIDE_SECOND_TILE.1,
+    );
 
     assert_eq!(sent, None);
     assert!(!is_pressed(&tiles, 0));
@@ -269,10 +314,21 @@ fn sliding_off_the_toggle_cancels_it() {
 #[test]
 fn sliding_off_every_tile_cancels_it() {
     let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    let sent = presses.release(&mut tiles, BELOW_THE_TILES.0, BELOW_THE_TILES.1);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    let sent = presses.release(
+        &mut screen,
+        &mut tiles,
+        BELOW_THE_TILES.0,
+        BELOW_THE_TILES.1,
+    );
 
     assert_eq!(sent, None);
     assert!(!tiles[0].is_animating());
@@ -281,10 +337,16 @@ fn sliding_off_every_tile_cancels_it() {
 #[test]
 fn lifting_a_finger_that_went_down_off_the_tiles_sends_nothing() {
     let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, IN_THE_MARGIN.0, IN_THE_MARGIN.1);
-    let sent = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.press(&mut screen, &mut tiles, IN_THE_MARGIN.0, IN_THE_MARGIN.1);
+    let sent = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
 
     assert_eq!(sent, None);
 }
@@ -292,9 +354,15 @@ fn lifting_a_finger_that_went_down_off_the_tiles_sends_nothing() {
 #[test]
 fn lifting_a_finger_with_no_press_sends_nothing() {
     let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    let sent = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    let sent = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
 
     assert_eq!(sent, None);
 }
@@ -302,12 +370,33 @@ fn lifting_a_finger_with_no_press_sends_nothing() {
 #[test]
 fn a_toggle_that_is_waiting_is_not_sent_again() {
     let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    let first = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    let second = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    let first = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    let second = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
 
     assert_eq!(first, Some(0));
     assert_eq!(second, None);
@@ -316,13 +405,34 @@ fn a_toggle_that_is_waiting_is_not_sent_again() {
 #[test]
 fn a_toggle_can_be_sent_again_once_it_finished() {
     let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
     tiles[0].finish_toggle(Some(0.0));
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    let sent = presses.release(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    let sent = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
 
     assert_eq!(sent, Some(0));
 }
@@ -330,11 +440,265 @@ fn a_toggle_can_be_sent_again_once_it_finished() {
 #[test]
 fn a_new_press_clears_the_old_one() {
     let mut tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+    let mut screen = Screen::new(2, None);
     let mut presses = Presses::default();
 
-    presses.press(&mut tiles, INSIDE_FIRST_TILE.0, INSIDE_FIRST_TILE.1);
-    presses.press(&mut tiles, INSIDE_SECOND_TILE.0, INSIDE_SECOND_TILE.1);
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_SECOND_TILE.0,
+        INSIDE_SECOND_TILE.1,
+    );
 
     assert!(!is_pressed(&tiles, 0));
     assert!(is_pressed(&tiles, 1));
+}
+
+// ---------------------------------------------------------------------------
+// pages and the nav bar
+// ---------------------------------------------------------------------------
+
+fn page_names(names: &[&str]) -> Option<Vec<String>> {
+    Some(names.iter().map(|name| name.to_string()).collect())
+}
+
+// Two pages, a toggle on each, and a screen showing the first
+fn two_pages() -> (Screen, Vec<Tile>) {
+    let screen = Screen::new(2, page_names(&["One", "Two"]));
+    let tiles = vec![
+        Tile::new(Widget::Toggle).with_page(0),
+        Tile::new(Widget::Toggle).with_page(1),
+    ];
+    (screen, tiles)
+}
+
+// A spot on the first tile of a page, below the nav bar
+const FIRST_TILE_WITH_BAR: (f32, f32) = (120.0, 200.0);
+const FIRST_TAB: (f32, f32) = (50.0, 30.0);
+const SECOND_TAB: (f32, f32) = (300.0, 30.0);
+
+#[test]
+fn the_nav_bar_is_drawn_when_there_are_pages() {
+    let (screen, tiles) = two_pages();
+    let theme = Theme::dark();
+
+    let with_bar = drawn_with(&screen, &tiles);
+    let without_bar = drawn(&tiles);
+
+    assert!(pixels_with_color(&with_bar, theme.nav_bar) > 1000);
+    assert_eq!(pixels_with_color(&without_bar, theme.nav_bar), 0);
+}
+
+#[test]
+fn the_tab_that_is_shown_is_highlighted() {
+    let (mut screen, tiles) = two_pages();
+    let theme = Theme::dark();
+
+    let on_first = pixels_with_color(&drawn_with(&screen, &tiles), theme.nav_active);
+    screen.show_page(1);
+    let on_second = pixels_with_color(&drawn_with(&screen, &tiles), theme.nav_active);
+
+    // one tab is highlighted either way, same size, give or take the blended edges of the text
+    assert!(on_first > 1000);
+    assert!(on_first.abs_diff(on_second) < BLENDED_EDGES_AT_MOST);
+}
+
+#[test]
+fn only_the_tiles_of_the_page_are_drawn() {
+    let (mut screen, mut tiles) = two_pages();
+    let theme = Theme::dark();
+    // only the toggle on the second page is on
+    tiles[1].record(Ok(reading(1.0)));
+
+    let first_page = drawn_with(&screen, &tiles);
+    screen.show_page(1);
+    let second_page = drawn_with(&screen, &tiles);
+
+    let switch_on = |pixmap: &Pixmap| pixels_with_color(pixmap, theme.toggle_on);
+    assert_eq!(switch_on(&first_page), 0);
+    assert!(switch_on(&second_page) > 100);
+}
+
+#[test]
+fn a_tap_only_finds_toggles_on_the_page_that_is_shown() {
+    let (mut screen, tiles) = two_pages();
+
+    // both pages have a toggle at the same place, the tap finds the one of the page shown
+    assert_eq!(
+        toggle_tile_at(
+            &screen,
+            &tiles,
+            FIRST_TILE_WITH_BAR.0,
+            FIRST_TILE_WITH_BAR.1
+        ),
+        Some(0)
+    );
+
+    screen.show_page(1);
+
+    assert_eq!(
+        toggle_tile_at(
+            &screen,
+            &tiles,
+            FIRST_TILE_WITH_BAR.0,
+            FIRST_TILE_WITH_BAR.1
+        ),
+        Some(1)
+    );
+}
+
+#[test]
+fn tapping_a_tab_shows_its_page() {
+    let (mut screen, mut tiles) = two_pages();
+    let mut presses = Presses::default();
+
+    presses.press(&mut screen, &mut tiles, SECOND_TAB.0, SECOND_TAB.1);
+    let sent = presses.release(&mut screen, &mut tiles, SECOND_TAB.0, SECOND_TAB.1);
+
+    assert_eq!(screen.active_page(), 1);
+    assert_eq!(sent, None);
+}
+
+#[test]
+fn a_tab_is_only_pressed_while_the_finger_is_down() {
+    let (mut screen, mut tiles) = two_pages();
+    let theme = Theme::dark();
+    let mut presses = Presses::default();
+    let resting = pixels_with_color(&drawn_with(&screen, &tiles), theme.card_pressed);
+
+    presses.press(&mut screen, &mut tiles, SECOND_TAB.0, SECOND_TAB.1);
+    let down = pixels_with_color(&drawn_with(&screen, &tiles), theme.card_pressed);
+    presses.release(&mut screen, &mut tiles, SECOND_TAB.0, SECOND_TAB.1);
+    let up = pixels_with_color(&drawn_with(&screen, &tiles), theme.card_pressed);
+
+    assert!(down > resting + 1000);
+    assert!(up.abs_diff(resting) < BLENDED_EDGES_AT_MOST);
+}
+
+#[test]
+fn sliding_off_a_tab_does_not_change_the_page() {
+    let (mut screen, mut tiles) = two_pages();
+    let mut presses = Presses::default();
+
+    presses.press(&mut screen, &mut tiles, SECOND_TAB.0, SECOND_TAB.1);
+    presses.release(&mut screen, &mut tiles, FIRST_TAB.0, FIRST_TAB.1);
+
+    assert_eq!(screen.active_page(), 0);
+}
+
+#[test]
+fn sliding_from_a_tile_onto_a_tab_does_nothing() {
+    let (mut screen, mut tiles) = two_pages();
+    let mut presses = Presses::default();
+
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        FIRST_TILE_WITH_BAR.0,
+        FIRST_TILE_WITH_BAR.1,
+    );
+    let sent = presses.release(&mut screen, &mut tiles, SECOND_TAB.0, SECOND_TAB.1);
+
+    assert_eq!(screen.active_page(), 0);
+    assert_eq!(sent, None);
+    assert!(!is_pressed(&tiles, 0));
+}
+
+#[test]
+fn a_toggle_on_another_page_is_sent_with_its_place_in_the_list_of_all_tiles() {
+    let (mut screen, mut tiles) = two_pages();
+    let mut presses = Presses::default();
+    screen.show_page(1);
+
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        FIRST_TILE_WITH_BAR.0,
+        FIRST_TILE_WITH_BAR.1,
+    );
+    let sent = presses.release(
+        &mut screen,
+        &mut tiles,
+        FIRST_TILE_WITH_BAR.0,
+        FIRST_TILE_WITH_BAR.1,
+    );
+
+    assert_eq!(sent, Some(1));
+}
+
+#[test]
+fn without_pages_a_tap_in_the_bar_area_is_not_a_tab() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![Tile::new(Widget::Toggle)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut screen, &mut tiles, FIRST_TAB.0, FIRST_TAB.1);
+    presses.release(&mut screen, &mut tiles, FIRST_TAB.0, FIRST_TAB.1);
+
+    assert_eq!(screen.active_page(), 0);
+}
+
+#[test]
+fn a_third_tile_wraps_to_a_second_row() {
+    let screen = Screen::new(2, None);
+    let tiles = vec![
+        Tile::new(Widget::Toggle),
+        Tile::new(Widget::Toggle),
+        Tile::new(Widget::Toggle),
+    ];
+
+    // the third tile is under the first, which the old layout put off the screen
+    let under_first = (120.0, 32.0 + 300.0 + 32.0 + 40.0);
+    assert_eq!(
+        toggle_tile_at(&screen, &tiles, under_first.0, under_first.1),
+        Some(2)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// long values
+// ---------------------------------------------------------------------------
+
+// Counts the pixels in the gap between the first two tiles that are not the background
+fn pixels_in_the_gap(pixmap: &Pixmap) -> usize {
+    let gap_left = 32 + 440;
+    let gap_right = gap_left + 32;
+    let mut found = 0;
+
+    for y in 32..332 {
+        for x in gap_left..gap_right {
+            let pixel = match pixmap.pixel(x, y) {
+                Some(pixel) => pixel,
+                None => continue,
+            };
+            if pixel.red() != 0 || pixel.green() != 0 || pixel.blue() != 0 {
+                found += 1;
+            }
+        }
+    }
+
+    found
+}
+
+fn tile_with_unit(unit: &str) -> Tile {
+    let mut tile = Tile::new(Widget::Value);
+    tile.record(Ok(Reading {
+        label: String::from("flow"),
+        value: 0.0,
+        unit: Some(unit.to_string()),
+    }));
+    tile
+}
+
+#[test]
+fn a_long_unit_shrinks_the_value_to_stay_inside_its_tile() {
+    let tiles = [tile_with_unit("gal/min"), tile_with_unit("gal/min")];
+
+    assert_eq!(pixels_in_the_gap(&drawn(&tiles)), 0);
 }

@@ -17,6 +17,8 @@ const VALUE_TOP_OFFSET: f32 = 120.0;
 const LABEL_FONT_SIZE: f32 = 32.0;
 const VALUE_FONT_SIZE: f32 = 96.0;
 const ERROR_FONT_SIZE: f32 = 24.0;
+// a long value is shrunk to fit its tile, but never smaller than this
+const SMALLEST_VALUE_FONT_SIZE: f32 = 32.0;
 
 // how many values a queried history asks for across the whole graph
 const HISTORY_POINTS: u32 = 150;
@@ -93,6 +95,18 @@ fn draw_value(
     let label_top = rect.top() + TILE_PADDING;
     let value_top = label_top + VALUE_TOP_OFFSET;
 
+    // an error message is small already, a value shrinks when it is too wide for the tile
+    let value_font_size = if latest.is_some_and(|result| result.is_ok()) {
+        fit_font_size(
+            text_renderer,
+            &value_text,
+            rect.width() - 2.0 * TILE_PADDING,
+            value_font_size,
+        )
+    } else {
+        value_font_size
+    };
+
     text_renderer.draw(
         pixmap,
         &label_text,
@@ -109,4 +123,70 @@ fn draw_value(
         value_font_size,
         theme.text,
     );
+}
+
+// The largest font size up to `wanted` where the text is no wider than `max_width`
+// Not smaller than SMALLEST_VALUE_FONT_SIZE, so a very long text can still run past the tile
+fn fit_font_size(text_renderer: &mut TextRenderer, text: &str, max_width: f32, wanted: f32) -> f32 {
+    let width_at_wanted = text_renderer.measure(text, wanted);
+    if width_at_wanted <= max_width {
+        return wanted;
+    }
+
+    // text is as wide as its font size, so shrinking it by the ratio makes it fit
+    let shrunk = (wanted * max_width / width_at_wanted).floor();
+    shrunk.max(SMALLEST_VALUE_FONT_SIZE)
+}
+
+// ---------------------------------------------------------------------------
+// TESTS
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TILE_TEXT_WIDTH: f32 = 440.0 - 2.0 * TILE_PADDING;
+
+    #[test]
+    fn a_text_that_fits_keeps_the_wanted_size() {
+        let mut text_renderer = TextRenderer::new();
+
+        let size = fit_font_size(&mut text_renderer, "21.5 C", TILE_TEXT_WIDTH, 96.0);
+
+        assert_eq!(size, 96.0);
+    }
+
+    #[test]
+    fn a_text_that_is_too_wide_is_shrunk_until_it_fits() {
+        let mut text_renderer = TextRenderer::new();
+        let text = "0.0 gal/min";
+        assert!(text_renderer.measure(text, 96.0) > TILE_TEXT_WIDTH);
+
+        let size = fit_font_size(&mut text_renderer, text, TILE_TEXT_WIDTH, 96.0);
+
+        assert!(size < 96.0);
+        assert!(text_renderer.measure(text, size) <= TILE_TEXT_WIDTH);
+    }
+
+    #[test]
+    fn a_shrunk_text_is_not_much_smaller_than_it_has_to_be() {
+        let mut text_renderer = TextRenderer::new();
+        let text = "0.0 gal/min";
+
+        let size = fit_font_size(&mut text_renderer, text, TILE_TEXT_WIDTH, 96.0);
+
+        // one size bigger would be too wide, give or take a pixel of rounding
+        assert!(text_renderer.measure(text, size + 2.0) > TILE_TEXT_WIDTH);
+    }
+
+    #[test]
+    fn a_very_long_text_stops_shrinking_at_the_smallest_size() {
+        let mut text_renderer = TextRenderer::new();
+        let text = "0.0 gallons per minute per square foot per second";
+
+        let size = fit_font_size(&mut text_renderer, text, TILE_TEXT_WIDTH, 96.0);
+
+        assert_eq!(size, SMALLEST_VALUE_FONT_SIZE);
+    }
 }

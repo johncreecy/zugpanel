@@ -42,3 +42,18 @@ tiles:
     source: homeassistant
     widget: toggle
     entity: light.your_light
+
+# or group the tiles into pages, with a nav bar across the top to switch between them
+# use either tiles or pages, not both, each page needs a name and at least one tile
+# pages:
+#   - name: Lights
+#     tiles:
+#       - label: Your light
+#         source: homeassistant
+#         widget: toggle
+#         entity: light.your_light
+#   - name: Metrics
+#     tiles:
+#       - label: Your label
+#         source: prometheus
+#         query: 'your_metric{label="value"}'
