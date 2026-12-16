@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use zugpanel_config::load;
 use zugpanel_data::{PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions};
-use zugpanel_engine::{Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
+use zugpanel_engine::{FrameStats, Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::{FetchKind, Metrics};
 
@@ -55,6 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut presses = Presses::default();
     let animating = Rc::new(Cell::new(false));
     let mouse_sender = events_sender;
+    let mut frame_stats = FrameStats::default();
 
     zugpanel_mac::run(
         "zugpanel",
@@ -86,6 +87,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             if let Some(metrics) = &metrics {
                 metrics.set_display_size(width, height);
                 metrics.record_render(render_started.elapsed());
+            }
+
+            // the window copies the frame after this returns, so only the drawing is timed here
+            let debug_info =
+                frame_stats.finish_frame(render_started.elapsed(), render_started.elapsed());
+            for tile in &mut tiles {
+                tile.set_debug_info(debug_info);
             }
             frame
         },

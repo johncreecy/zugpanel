@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use zugpanel_config::load;
 use zugpanel_data::{PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions};
-use zugpanel_engine::{Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
+use zugpanel_engine::{FrameStats, Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
 use zugpanel_linuxfb::{Framebuffer, Touch};
 use zugpanel_metrics::{FetchKind, Metrics};
 
@@ -72,6 +72,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("touch input is off: {message}");
     }
 
+    let mut frame_stats = FrameStats::default();
     //
     loop {
         let mut render_duration = Duration::ZERO;
@@ -90,6 +91,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             render_duration = render_started.elapsed();
             frame
         })?;
+
+        // the debug tiles show the numbers of this frame when they are next drawn
+        let debug_info = frame_stats.finish_frame(render_duration, frame_started.elapsed());
+        for tile in &mut tiles {
+            tile.set_debug_info(debug_info);
+        }
 
         if let Some(metrics) = &metrics {
             metrics.record_render(render_duration);

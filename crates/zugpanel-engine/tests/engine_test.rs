@@ -1,6 +1,10 @@
+use std::time::Duration;
+
 use tiny_skia::Pixmap;
 use zugpanel_data::{Climate, Reading, TileRequest};
-use zugpanel_engine::{Presses, Screen, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at};
+use zugpanel_engine::{
+    DebugInfo, Presses, Screen, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at,
+};
 
 // the tiles start at 32 pixels and are 440 wide and 300 tall, with 32 between them
 const INSIDE_FIRST_TILE: (f32, f32) = (100.0, 100.0);
@@ -992,4 +996,56 @@ fn a_thermostat_that_has_not_answered_is_drawn_like_any_tile_waiting() {
 
     // no buttons yet, only blended edge pixels of the text can have their color
     assert!(pixels_with_color(&frame, theme.card_pressed) <= BLENDED_EDGES_AT_MOST);
+}
+
+// ---------------------------------------------------------------------------
+// debug
+// ---------------------------------------------------------------------------
+
+// A debug tile that has been given numbers
+fn debug_tile(render_micros: u64, write_micros: u64, frames_drawn: u64) -> Tile {
+    let mut tile = Tile::new(Widget::Debug);
+    tile.set_debug_info(DebugInfo {
+        render_time: Duration::from_micros(render_micros),
+        write_time: Duration::from_micros(write_micros),
+        frames_drawn,
+    });
+    tile
+}
+
+#[test]
+fn a_debug_tile_draws_its_title_and_numbers() {
+    let theme = Theme::dark();
+    let tiles = vec![debug_tile(8_200, 15_700, 4821)];
+
+    let frame = drawn(&tiles);
+
+    // a title and three lines of white text
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_debug_tile_with_no_numbers_yet_still_draws_its_zeros() {
+    let theme = Theme::dark();
+    let tiles = vec![Tile::new(Widget::Debug)];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn new_numbers_change_what_a_debug_tile_draws() {
+    let before = drawn(&[debug_tile(8_200, 15_700, 4821)]);
+    let after = drawn(&[debug_tile(9_900, 15_700, 4822)]);
+
+    assert_ne!(before.data(), after.data());
+}
+
+#[test]
+fn the_same_numbers_draw_the_same_debug_tile() {
+    let first = drawn(&[debug_tile(8_200, 15_700, 4821)]);
+    let second = drawn(&[debug_tile(8_200, 15_700, 4821)]);
+
+    assert_eq!(first.data(), second.data());
 }

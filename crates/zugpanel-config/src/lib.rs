@@ -4,7 +4,7 @@ use std::fs;
 use std::time::Duration;
 
 use serde::Deserialize;
-use zugpanel_data::{CurrentValueSource, TargetAction, ToggleAction};
+use zugpanel_data::{CurrentValueSource, Reading, TargetAction, ToggleAction};
 use zugpanel_engine::{GraphOptions, History, Scale, Widget};
 use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle};
 use zugpanel_postgres::PostgresSource;
@@ -315,6 +315,14 @@ fn build_widget(
 
             Ok(Widget::Climate)
         }
+        FileWidget::Debug => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Debug)
+        }
     }
 }
 
@@ -347,6 +355,48 @@ fn build_action(
     };
 
     Ok(Some(Box::new(HomeAssistantToggle::new(url, token, entity))))
+}
+
+// What a debug tile is given instead of a source
+// The tile shows numbers of the panel itself and needs nothing from outside
+// The answer only makes the screen redraw each time the sources are asked, so the numbers stay fresh
+struct DebugSource {
+    label: String,
+}
+
+impl CurrentValueSource for DebugSource {
+    fn current_value(&self) -> Result<Reading, String> {
+        Ok(Reading {
+            label: self.label.clone(),
+            value: 0.0,
+            unit: None,
+            climate: None,
+        })
+    }
+}
+
+fn build_debug_source(
+    tile_name: &str,
+    tile: &FileTile,
+) -> Result<Box<dyn CurrentValueSource>, String> {
+    let settings_it_does_not_have = [
+        ("source", !tile.source.trim().is_empty()),
+        ("entity", tile.entity.is_some()),
+        ("query", tile.query.is_some()),
+        ("history_query", tile.history_query.is_some()),
+        ("unit", tile.unit.is_some()),
+    ];
+
+    for (name, is_set) in settings_it_does_not_have {
+        if is_set {
+            let message = format!("{tile_name}: a debug tile has no {name}, remove it");
+            return Err(message);
+        }
+    }
+
+    Ok(Box::new(DebugSource {
+        label: tile.label.clone(),
+    }))
 }
 
 // What the buttons of a thermostat do, only a climate tile has any
@@ -487,6 +537,19 @@ fn build_source(
 ) -> Result<Box<dyn CurrentValueSource>, String> {
     let tile_name = describe_tile(tile_number, tile);
 
+    if matches!(tile.widget, FileWidget::Debug) {
+        return build_debug_source(&tile_name, tile);
+    }
+
+    if tile.source.trim().is_empty() {
+        let defined_names: Vec<&str> = file_sources.keys().map(String::as_str).collect();
+        let message = format!(
+            "{tile_name}: needs a source, defined sources: {}",
+            defined_names.join(", ")
+        );
+        return Err(message);
+    }
+
     let Some(file_source) = file_sources.get(&tile.source) else {
         let defined_names: Vec<&str> = file_sources.keys().map(String::as_str).collect();
         let message = format!(
@@ -614,6 +677,8 @@ struct FileConfig {
     layout: FileLayout,
     metrics: Option<FileMetrics>,
     display: Option<FileDisplay>,
+    // a config of only debug tiles needs none
+    #[serde(default)]
     sources: BTreeMap<String, FileSource>,
     // a plain list of tiles, or pages that each have their own tiles, one of the two
     tiles: Option<Vec<FileTile>>,
@@ -670,6 +735,7 @@ enum FileWidget {
     Graph,
     Toggle,
     Climate,
+    Debug,
 }
 
 #[derive(Deserialize)]
@@ -699,6 +765,8 @@ enum FileScale {
 #[serde(deny_unknown_fields)]
 struct FileTile {
     label: String,
+    // a debug tile has no source, every other tile needs one
+    #[serde(default)]
     source: String,
     #[serde(default)]
     widget: FileWidget,

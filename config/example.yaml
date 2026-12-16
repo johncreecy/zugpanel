@@ -80,6 +80,10 @@ tiles:
     source: homeassistant
     widget: toggle
     entity: light.your_light
+  # the panel itself, how long the last frame took to draw and to write to the screen, and how many were drawn
+  # it has no source, and is redrawn each time the sources are asked, so its numbers are a few seconds old
+  - label: Debug
+    widget: debug
 
 # or group the tiles into pages, with a nav bar across the top to switch between them
 # use either tiles or pages, not both, each page needs a name and at least one tile

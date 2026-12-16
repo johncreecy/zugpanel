@@ -1176,3 +1176,113 @@ fn an_unknown_display_setting_is_rejected() {
 
     assert!(message.contains("framebufer"), "got: {message}");
 }
+
+// ---------------------------------------------------------------------------
+// debug
+// ---------------------------------------------------------------------------
+
+const DEBUG_TILE: &str = "  - label: panel\n    widget: debug";
+
+#[test]
+fn a_debug_tile_needs_no_source() {
+    let config = config_from(&config_with(HOME_SOURCE, DEBUG_TILE), TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Debug]);
+    assert_eq!(config.tile_labels, vec![String::from("panel")]);
+}
+
+#[test]
+fn a_config_of_only_debug_tiles_needs_no_sources_at_all() {
+    let yaml_text = format!("tiles:\n{DEBUG_TILE}\n");
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(config.widgets, vec![Widget::Debug]);
+    assert_eq!(config.sources.len(), 1);
+}
+
+#[test]
+fn a_debug_tile_has_nothing_to_tap_and_no_thermostat() {
+    let config = config_from(&config_with(HOME_SOURCE, DEBUG_TILE), TOKEN);
+
+    assert!(config.actions[0].is_none());
+    assert!(config.target_actions[0].is_none());
+}
+
+#[test]
+fn the_source_of_a_debug_tile_answers_with_its_label() {
+    let config = config_from(&config_with(HOME_SOURCE, DEBUG_TILE), TOKEN);
+
+    let reading = match config.sources[0].current_value() {
+        Ok(reading) => reading,
+        Err(message) => panic!("expected an answer, got: {message}"),
+    };
+
+    assert_eq!(reading.label, "panel");
+}
+
+#[test]
+fn a_debug_tile_sits_among_other_tiles() {
+    let tiles = format!("{DEBUG_TILE}\n{SENSOR_FOR_DEBUG_TESTS}");
+
+    let config = config_from(&config_with(HOME_SOURCE, &tiles), TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Debug, Widget::Value]);
+    assert_eq!(config.sources.len(), 2);
+}
+
+const SENSOR_FOR_DEBUG_TESTS: &str =
+    "  - label: sensor\n    source: home\n    entity: sensor.example";
+
+#[test]
+fn a_debug_tile_may_be_on_a_page() {
+    let yaml_text = config_with_pages(
+        "pages:\n  - name: One\n    tiles:\n      - label: panel\n        widget: debug\n",
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Debug]);
+}
+
+#[test]
+fn a_debug_tile_refuses_the_settings_it_cannot_use() {
+    for (setting, line) in [
+        ("source", "    source: home"),
+        ("entity", "    entity: sensor.example"),
+        ("query", "    query: up"),
+        ("history_query", "    history_query: select 1"),
+        ("unit", "    unit: ms"),
+    ] {
+        let tile = format!("{DEBUG_TILE}\n{line}");
+
+        let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+        assert!(
+            message.contains(&format!("a debug tile has no {setting}")),
+            "{setting}: got: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_debug_tile_refuses_graph_options() {
+    let tile = format!("{DEBUG_TILE}\n    graph:\n      history: local");
+
+    let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+    assert!(
+        message.contains("graph options need widget: graph"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn another_tile_with_no_source_is_told_to_name_one() {
+    let tile = "  - label: t\n    entity: sensor.example";
+
+    let message = error_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert!(message.contains("needs a source"), "got: {message}");
+    assert!(message.contains("home"), "got: {message}");
+}

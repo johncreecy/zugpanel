@@ -1,3 +1,4 @@
+mod frame_stats;
 mod nav;
 mod presses;
 mod screen;
@@ -5,11 +6,12 @@ mod text;
 mod tile;
 mod widgets;
 
+pub use frame_stats::FrameStats;
 pub use presses::Presses;
 pub use screen::Screen;
 pub use text::TextRenderer;
 pub use tile::Tile;
-pub use widgets::{GraphOptions, History, Scale, Widget};
+pub use widgets::{DebugInfo, GraphOptions, History, Scale, Widget};
 
 use screen::visible_tiles;
 use tiny_skia::{

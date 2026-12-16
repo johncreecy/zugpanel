@@ -1,4 +1,5 @@
 mod climate;
+mod debug;
 mod graph;
 mod toggle;
 
@@ -10,6 +11,7 @@ use zugpanel_data::{HistoryRequest, Reading};
 use crate::{TextRenderer, Theme, Tile};
 
 pub(crate) use climate::{Button, button_at as climate_button_at};
+pub use debug::DebugInfo;
 pub use graph::{GraphOptions, History, Scale};
 
 // layout of the text inside a tile
@@ -36,6 +38,8 @@ pub enum Widget {
     Toggle,
     /// A thermostat, its temperature and target, with buttons that change the target
     Climate,
+    /// A debug widget with internal info about zugpanel, like render time
+    Debug,
 }
 
 impl Widget {
@@ -76,6 +80,10 @@ pub(crate) fn draw(
         }
         Widget::Toggle => toggle::draw(pixmap, theme, text_renderer, rect, tile),
         Widget::Climate => climate::draw(pixmap, theme, text_renderer, rect, tile),
+        Widget::Debug => {
+            debug::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
     }
 }
 
