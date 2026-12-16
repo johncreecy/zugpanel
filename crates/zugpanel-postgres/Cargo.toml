@@ -1,0 +1,12 @@
+[package]
+name = "zugpanel-postgres"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+postgres = "0.19.15"
+zugpanel-data = { version = "0.1.0", path = "../zugpanel-data" }
+
+[lints]
+workspace = true

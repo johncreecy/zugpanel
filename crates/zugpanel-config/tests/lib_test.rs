@@ -1,5 +1,5 @@
 use std::time::Duration;
-use zugpanel_config::{Config, parse_config};
+use zugpanel_config::{Config, Secrets, parse_config};
 
 use zugpanel_engine::{GraphOptions, History, Widget};
 
@@ -28,9 +28,17 @@ tiles:
     unit: "°C"
 "#;
 
+// The secrets of a test, the home assistant token and no postgres password
+fn secrets_with_token(token: Option<&str>) -> Secrets {
+    Secrets {
+        home_assistant_token: token.map(String::from),
+        postgres_password: None,
+    }
+}
+
 // Parses a config that should be valid, fails the test with the error if not
 fn config_from(yaml_text: &str, token: Option<&str>) -> Config {
-    match parse_config(yaml_text, token) {
+    match parse_config(yaml_text, &secrets_with_token(token)) {
         Ok(config) => config,
         Err(message) => panic!("expected a valid config, got error: {message}"),
     }
@@ -38,7 +46,7 @@ fn config_from(yaml_text: &str, token: Option<&str>) -> Config {
 
 // Parses a config that should be rejected, returns the error message
 fn error_from(yaml_text: &str, token: Option<&str>) -> String {
-    match parse_config(yaml_text, token) {
+    match parse_config(yaml_text, &secrets_with_token(token)) {
         Ok(_) => panic!("expected an error, but the config was accepted"),
         Err(message) => message,
     }
@@ -819,4 +827,174 @@ fn tile_errors_count_tiles_across_pages() {
     let message = error_from(&yaml_text, TOKEN);
 
     assert!(message.contains("tile 3 (broken)"), "got: {message}");
+}
+
+// ---------------------------------------------------------------------------
+// postgres
+// ---------------------------------------------------------------------------
+
+const DATABASE_SOURCE: &str =
+    "  database:\n    kind: postgres\n    url: postgres://panel@db.example:5432/readings";
+
+// A config with the database source and the tiles given
+fn database_config(tiles: &str) -> String {
+    format!("sources:\n{DATABASE_SOURCE}\n{HOME_SOURCE}\n{METRICS_SOURCE}\ntiles:\n{tiles}\n")
+}
+
+#[test]
+fn a_postgres_tile_with_a_query_is_accepted() {
+    let yaml_text = database_config(
+        "  - label: temperature\n    source: database\n    query: select value from readings limit 1\n    unit: C",
+    );
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(config.sources.len(), 1);
+    assert_eq!(config.widgets, vec![Widget::Value]);
+}
+
+#[test]
+fn a_postgres_source_needs_no_token_but_can_take_a_password() {
+    let yaml_text = database_config("  - label: t\n    source: database\n    query: select 1");
+    let secrets = Secrets {
+        home_assistant_token: None,
+        postgres_password: Some(String::from("a password")),
+    };
+
+    assert!(parse_config(&yaml_text, &secrets).is_ok());
+}
+
+#[test]
+fn a_postgres_tile_needs_a_query() {
+    let message = error_from(&database_config("  - label: t\n    source: database"), None);
+
+    assert!(message.contains("needs a query"), "got: {message}");
+    assert!(message.contains("tile 1 (t)"), "got: {message}");
+}
+
+#[test]
+fn a_postgres_tile_with_an_empty_query_is_rejected() {
+    let yaml_text = database_config("  - label: t\n    source: database\n    query: \"  \"");
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("query is empty"), "got: {message}");
+}
+
+#[test]
+fn a_postgres_tile_has_no_entity() {
+    let yaml_text = database_config(
+        "  - label: t\n    source: database\n    query: select 1\n    entity: sensor.example",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("no entity"), "got: {message}");
+}
+
+#[test]
+fn a_postgres_url_with_no_user_is_rejected_naming_the_tile() {
+    let yaml_text = "sources:\n  database:\n    kind: postgres\n    url: postgres://db.example/readings\ntiles:\n  - label: t\n    source: database\n    query: select 1\n";
+
+    let message = error_from(yaml_text, None);
+
+    assert!(message.contains("tile 1 (t)"), "got: {message}");
+    assert!(message.contains("needs a user"), "got: {message}");
+}
+
+#[test]
+fn a_graph_of_postgres_history_needs_a_history_query() {
+    let yaml_text = database_config(
+        "  - label: t\n    source: database\n    query: select 1\n    widget: graph\n    graph:\n      history: query",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("history_query"), "got: {message}");
+}
+
+#[test]
+fn a_graph_of_postgres_history_with_a_history_query_asks_for_history() {
+    let yaml_text = database_config(
+        "  - label: t\n    source: database\n    query: select 1\n    history_query: select now(), 1.0::float8\n    widget: graph\n    graph:\n      history: query\n      range: 30m",
+    );
+
+    let config = config_from(&yaml_text, None);
+
+    let request = config.widgets[0].history_request();
+    assert_eq!(
+        request.map(|request| request.range),
+        Some(Duration::from_secs(30 * 60))
+    );
+}
+
+#[test]
+fn a_postgres_graph_can_still_keep_its_own_history() {
+    let yaml_text = database_config(
+        "  - label: t\n    source: database\n    query: select 1\n    widget: graph\n    graph:\n      history: local",
+    );
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(config.widgets[0].history_request(), None);
+}
+
+#[test]
+fn a_history_query_nothing_uses_is_rejected() {
+    let on_a_value = database_config(
+        "  - label: t\n    source: database\n    query: select 1\n    history_query: select now(), 1.0::float8",
+    );
+    let on_a_local_graph = database_config(
+        "  - label: t\n    source: database\n    query: select 1\n    history_query: select now(), 1.0::float8\n    widget: graph\n    graph:\n      history: local",
+    );
+
+    for yaml_text in [on_a_value, on_a_local_graph] {
+        let message = error_from(&yaml_text, None);
+
+        assert!(
+            message.contains("history_query is only used"),
+            "got: {message}"
+        );
+    }
+}
+
+#[test]
+fn an_empty_history_query_is_rejected() {
+    let yaml_text = database_config(
+        "  - label: t\n    source: database\n    query: select 1\n    history_query: \"\"\n    widget: graph\n    graph:\n      history: query",
+    );
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("history_query is empty"), "got: {message}");
+}
+
+#[test]
+fn a_history_query_on_other_sources_is_rejected() {
+    let on_home_assistant = database_config(
+        "  - label: t\n    source: home\n    entity: sensor.example\n    history_query: select 1",
+    );
+    let on_prometheus = database_config(
+        "  - label: t\n    source: metrics\n    query: up\n    history_query: select 1",
+    );
+
+    for yaml_text in [on_home_assistant, on_prometheus] {
+        let message = error_from(&yaml_text, TOKEN);
+
+        assert!(
+            message.contains("history_query is for a postgres"),
+            "got: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_postgres_tile_cannot_be_a_toggle() {
+    let yaml_text = database_config(
+        "  - label: t\n    source: database\n    query: select 1\n    widget: toggle",
+    );
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("home assistant source"), "got: {message}");
 }

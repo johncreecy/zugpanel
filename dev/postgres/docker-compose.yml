@@ -1,0 +1,24 @@
+# A real PostgreSQL for testing zugpanel, with throwaway data
+# Start it with scripts/pg-up.sh
+services:
+  postgres:
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:15432:5432"
+    environment:
+      # throwaway, this database only listens on this computer
+      POSTGRES_PASSWORD: zugpanel-test-admin
+      POSTGRES_DB: zugpanel
+    volumes:
+      - ./init:/docker-entrypoint-initdb.d:ro
+    # the data is kept in memory, so every start is a fresh database with the data from init
+    tmpfs:
+      - /var/lib/postgresql/data
+    restart: "no"
+    # ready when it answers on the network port, while the init scripts run it only listens on a socket
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "zugpanel"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s

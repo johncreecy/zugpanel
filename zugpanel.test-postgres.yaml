@@ -1,0 +1,48 @@
+# Tiles for the test postgres, scripts/run-pg.sh uses this one
+# The data is made in dev/postgres/init, the password is the POSTGRES_PASSWORD that run-pg.sh sets
+
+layout:
+  columns: 2
+
+sources:
+  database:
+    kind: postgres
+    url: postgres://zugpanel_reader@127.0.0.1:15432/zugpanel
+
+tiles:
+  # the last reading in a table, change it with scripts/pg-set.sh temperature 25.5
+  - label: Temperature
+    source: database
+    query: >-
+      SELECT value FROM readings
+      WHERE name = 'temperature'
+      ORDER BY recorded_at DESC LIMIT 1
+    unit: C
+
+  # a wave worked out by the database from the clock, history_query fills the graph at the start
+  # $1 is where the graph starts, $2 is the step in seconds
+  - label: Wave
+    source: database
+    widget: graph
+    graph:
+      history: query
+      range: 10m
+      min: 0
+      max: 100
+    query: SELECT 50 + 40 * sin(extract(epoch FROM now()) / 60)
+    history_query: >-
+      SELECT moment, 50 + 40 * sin(extract(epoch FROM moment) / 60)
+      FROM generate_series($1::timestamptz, now(), $2::float8 * interval '1 second') AS moment
+
+  # the temperature again, this graph is drawn from the values it reads while it runs
+  - label: Temperature graph
+    source: database
+    widget: graph
+    graph:
+      history: local
+      range: 5m
+    query: >-
+      SELECT value FROM readings
+      WHERE name = 'temperature'
+      ORDER BY recorded_at DESC LIMIT 1
+    unit: C

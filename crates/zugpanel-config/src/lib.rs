@@ -7,11 +7,13 @@ use serde::Deserialize;
 use zugpanel_data::{CurrentValueSource, ToggleAction};
 use zugpanel_engine::{GraphOptions, History, Scale, Widget};
 use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantToggle};
+use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
 
 const CONFIG_PATH_VARIABLE: &str = "ZUGPANEL_CONFIG";
 const DEFAULT_CONFIG_PATH: &str = "zugpanel.local.yaml";
 const HOME_ASSISTANT_TOKEN_VARIABLE: &str = "HA_TOKEN";
+const POSTGRES_PASSWORD_VARIABLE: &str = "POSTGRES_PASSWORD";
 const DEFAULT_COLUMNS: usize = 2;
 const DEFAULT_DEVICE_NAME: &str = "zugpanel";
 
@@ -49,14 +51,27 @@ pub fn load() -> Result<Config, String> {
     let yaml_text = fs::read_to_string(&path)
         .map_err(|error| format!("could not read config file {path}: {error}"))?;
 
-    let home_assistant_token = env::var(HOME_ASSISTANT_TOKEN_VARIABLE).ok();
+    let secrets = Secrets {
+        home_assistant_token: env::var(HOME_ASSISTANT_TOKEN_VARIABLE).ok(),
+        postgres_password: env::var(POSTGRES_PASSWORD_VARIABLE).ok(),
+    };
 
-    parse_config(&yaml_text, home_assistant_token.as_deref())
-        .map_err(|message| format!("config file {path}: {message}"))
+    parse_config(&yaml_text, &secrets).map_err(|message| format!("config file {path}: {message}"))
+}
+
+/// The passwords and tokens that stay out of the yaml, they come from environment variables
+#[derive(Default)]
+pub struct Secrets {
+    /// For home assistant sources, from HA_TOKEN
+    pub home_assistant_token: Option<String>,
+    /// For postgres sources, from POSTGRES_PASSWORD
+    pub postgres_password: Option<String>,
 }
 
 /// Prase the configuration yaml
-pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Result<Config, String> {
+pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String> {
+    let home_assistant_token = secrets.home_assistant_token.as_deref();
+
     let file_config: FileConfig =
         serde_saphyr::from_str(yaml_text).map_err(|error| format!("invalid yaml: {error}"))?;
 
@@ -83,21 +98,36 @@ pub fn parse_config(yaml_text: &str, home_assistant_token: Option<&str>) -> Resu
             tile,
             &file_config.sources,
             home_assistant_token,
+            secrets.postgres_password.as_deref(),
         )?;
         sources.push(source);
         tile_labels.push(tile.label.clone());
 
-        // only a prometheus source can load its own history
-        let source_can_load_history = matches!(
-            file_config.sources.get(&tile.source),
-            Some(FileSource::Prometheus { .. })
-        );
+        // a prometheus source loads its history with the query, a postgres tile with a history_query
+        let source_can_load_history = match file_config.sources.get(&tile.source) {
+            Some(FileSource::Prometheus { .. }) => true,
+            Some(FileSource::Postgres { .. }) => tile.history_query.is_some(),
+            _ => false,
+        };
 
         let widget = build_widget(
             &describe_tile(tile_number, tile),
             tile,
             source_can_load_history,
         )?;
+
+        // a history_query that nothing would use is probably a mistake
+        let loads_history_with_query = matches!(
+            &widget,
+            Widget::LineGraph(options) if options.history == History::Query
+        );
+        if tile.history_query.is_some() && !loads_history_with_query {
+            let message = format!(
+                "{}: history_query is only used with widget: graph and history: query",
+                describe_tile(tile_number, tile)
+            );
+            return Err(message);
+        }
         widgets.push(widget);
 
         let action = build_action(
@@ -293,7 +323,7 @@ fn build_graph_options(
         FileHistory::Query => {
             if !source_can_load_history {
                 let message = format!(
-                    "{tile_name}: graph history: query needs a prometheus source, use history: local"
+                    "{tile_name}: graph history: query needs a prometheus source, or a postgres tile with a history_query, use history: local"
                 );
                 return Err(message);
             }
@@ -376,6 +406,7 @@ fn build_source(
     tile: &FileTile,
     file_sources: &BTreeMap<String, FileSource>,
     home_assistant_token: Option<&str>,
+    postgres_password: Option<&str>,
 ) -> Result<Box<dyn CurrentValueSource>, String> {
     let tile_name = describe_tile(tile_number, tile);
 
@@ -405,6 +436,12 @@ fn build_source(
                 );
                 return Err(message);
             }
+            if tile.history_query.is_some() {
+                let message = format!(
+                    "{tile_name}: history_query is for a postgres source, a home assistant tile has no history_query"
+                );
+                return Err(message);
+            }
             let Some(token) = home_assistant_token else {
                 let message = format!(
                     "{tile_name}: environment variable {HOME_ASSISTANT_TOKEN_VARIABLE} is not set"
@@ -429,6 +466,12 @@ fn build_source(
                 let message = format!("{tile_name}: a prometheus tile has no entity");
                 return Err(message);
             }
+            if tile.history_query.is_some() {
+                let message = format!(
+                    "{tile_name}: history_query is for a postgres source, a prometheus tile loads history from its query"
+                );
+                return Err(message);
+            }
 
             Ok(Box::new(PrometheusSource::new(
                 url,
@@ -436,6 +479,39 @@ fn build_source(
                 &tile.label,
                 tile.unit.as_deref(),
             )))
+        }
+
+        FileSource::Postgres { url } => {
+            let Some(query) = &tile.query else {
+                let message = format!("{tile_name}: a postgres tile needs a query");
+                return Err(message);
+            };
+            if query.trim().is_empty() {
+                let message = format!("{tile_name}: the query is empty");
+                return Err(message);
+            }
+            if tile.entity.is_some() {
+                let message = format!("{tile_name}: a postgres tile has no entity");
+                return Err(message);
+            }
+            if let Some(history_query) = &tile.history_query
+                && history_query.trim().is_empty()
+            {
+                let message = format!("{tile_name}: the history_query is empty");
+                return Err(message);
+            }
+
+            let source = PostgresSource::new(
+                url,
+                postgres_password,
+                query,
+                tile.history_query.as_deref(),
+                &tile.label,
+                tile.unit.as_deref(),
+            )
+            .map_err(|message| format!("{tile_name}: {message}"))?;
+
+            Ok(Box::new(source))
         }
     }
 }
@@ -487,6 +563,7 @@ impl Default for FileLayout {
 enum FileSource {
     HomeAssistant { url: String },
     Prometheus { url: String },
+    Postgres { url: String },
 }
 
 #[derive(Deserialize, Default)]
@@ -531,5 +608,7 @@ struct FileTile {
     graph: Option<FileGraph>,
     entity: Option<String>,
     query: Option<String>,
+    // postgres only, the query that gives the past values for a graph
+    history_query: Option<String>,
     unit: Option<String>,
 }

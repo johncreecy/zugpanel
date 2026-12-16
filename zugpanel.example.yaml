@@ -18,6 +18,11 @@ sources:
   prometheus:
     kind: prometheus
     url: http://your-prom-host:9090
+  # a postgres database, the user needs a password only when the database asks for one
+  # the password is not written here, set the environment variable POSTGRES_PASSWORD
+  database:
+    kind: postgres
+    url: postgres://your_user@your-db-host:5432/your_database
 
 # one tile per entry
 # graph options only go with widget: graph
@@ -37,6 +42,24 @@ tiles:
       scale: linear # linear scale only option for now
     query: 'your_metric{label="value"}'
     unit: "c"
+  # a value from a query, it must return one row with one number, cast other number types with ::float8
+  # the connection is read only, use a database user that can only select
+  - label: Your database value
+    source: database
+    query: SELECT value FROM readings ORDER BY recorded_at DESC LIMIT 1
+    unit: "c"
+  # a graph filled from the database, history_query returns rows of a time and a number
+  # $1 is the time the graph starts at, and $2 the step in seconds, use them or leave them out
+  - label: Your database graph
+    source: database
+    widget: graph
+    graph:
+      history: query
+      range: 1h
+    query: SELECT value FROM readings ORDER BY recorded_at DESC LIMIT 1
+    history_query: >-
+      SELECT recorded_at, value FROM readings
+      WHERE recorded_at > $1 ORDER BY recorded_at
   # a switch, tap it to turn a light or switch on and off, needs a homeassistant source
   - label: Your light
     source: homeassistant
