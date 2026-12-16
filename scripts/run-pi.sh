@@ -16,8 +16,8 @@ pi_temporary_path="$pi_folder/$binary_name.new"
 pi_final_path="$pi_folder/$binary_name"
 local_env_path=".env.local"
 pi_env_path="$pi_folder/.env.pi"
-local_config_path="zugpanel.local.yaml"
-pi_config_path="$pi_folder/zugpanel.local.yaml"
+local_config_path="config/local.yaml"
+pi_config_path="$pi_folder/config/local.yaml"
 
 
 print_usage() {
@@ -115,7 +115,12 @@ copy_config_file_to_pi() {
   local pi_name=$1
 
   if [ ! -f "$local_config_path" ]; then
-    echo "    no $local_config_path, copy zugpanel.example.yaml to it and fill in your values" >&2
+    echo "    no $local_config_path, copy config/example.yaml to it and fill in your values" >&2
+    return 1
+  fi
+
+  if ! ssh "$pi_name" "mkdir -p ~/$pi_folder/config"; then
+    echo "    could not make the config folder on $pi_name" >&2
     return 1
   fi
 

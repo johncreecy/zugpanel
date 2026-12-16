@@ -10,10 +10,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 case "${1:-toggles}" in
-  toggles) config=zugpanel.test.yaml ;;
-  sensors) config=zugpanel.test-sensors.yaml ;;
-  pages) config=zugpanel.test-pages.yaml ;;
-  climate) config=zugpanel.test-climate.yaml ;;
+  toggles) config=config/test/toggles.yaml ;;
+  sensors) config=config/test/sensors.yaml ;;
+  pages) config=config/test/pages.yaml ;;
+  climate) config=config/test/climate.yaml ;;
   *)
     echo "Usage: scripts/run-ha.sh [toggles|sensors|pages|climate]" >&2
     exit 2

@@ -1,4 +1,4 @@
-# Copy to zugpanel.local.yaml and fill in your values
+# Copy to config/local.yaml and fill in your values
 
 layout:
   # how many tiles go side by side before wrapping to a new row

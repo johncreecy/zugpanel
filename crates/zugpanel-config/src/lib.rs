@@ -11,7 +11,7 @@ use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
 
 const CONFIG_PATH_VARIABLE: &str = "ZUGPANEL_CONFIG";
-const DEFAULT_CONFIG_PATH: &str = "zugpanel.local.yaml";
+const DEFAULT_CONFIG_PATH: &str = "config/local.yaml";
 const HOME_ASSISTANT_TOKEN_VARIABLE: &str = "HA_TOKEN";
 const POSTGRES_PASSWORD_VARIABLE: &str = "POSTGRES_PASSWORD";
 const DEFAULT_COLUMNS: usize = 2;

@@ -8,6 +8,6 @@ cd "$(dirname "$0")/.."
 ./scripts/pg-up.sh
 
 export POSTGRES_PASSWORD="zugpanel-test-password"
-export ZUGPANEL_CONFIG="zugpanel.test-postgres.yaml"
+export ZUGPANEL_CONFIG="config/test/postgres.yaml"
 
 cargo run -p zugpanel-mac
