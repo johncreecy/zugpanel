@@ -1,0 +1,49 @@
+# The zugpanel service for a Pi that boots to the console (Raspberry Pi OS Lite)
+#
+# scripts/run-pi.sh --service <pi> fills in @USER@ and @FOLDER@ and installs this as /etc/systemd/system/zugpanel.service
+#
+# The screen: the kernel console draws on the same framebuffer
+#   - Conflicts with getty on tty1, so no login prompt is started there
+#   - the console is let go of the framebuffer while the service runs, so the cursor and
+#     kernel messages do not draw over the tiles, and is given back when it stops
+#   - TTYReset gives tty1 back as it was when the service stops or dies
+# Add vt.global_cursor_default=0 consoleblank=0 to /boot/firmware/cmdline.txt
+#   so there is no cursor before the service starts, and the screen does not go blank after 10 minutes
+
+[Unit]
+Description=zugpanel touch panel
+Wants=network-online.target
+After=network-online.target systemd-user-sessions.service plymouth-quit-wait.service
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+[Service]
+Type=simple
+User=@USER@
+# the framebuffer is in video, the touchscreen is in input
+SupplementaryGroups=video input
+WorkingDirectory=@FOLDER@
+# HA_TOKEN, POSTGRES_PASSWORD and so on, the same file run-pi.sh copies
+EnvironmentFile=@FOLDER@/.env.pi
+ExecStart=@FOLDER@/zugpanel-linuxfb
+
+# the + runs these two as root, the service itself runs as the user above
+# every console that draws on a framebuffer is let go of, and taken back after
+ExecStartPre=+/bin/sh -c 'for console in /sys/class/vtconsole/vtcon*; do if grep -q "frame buffer" "$console/name"; then echo 0 > "$console/bind"; fi; done'
+ExecStopPost=+/bin/sh -c 'for console in /sys/class/vtconsole/vtcon*; do if grep -q "frame buffer" "$console/name"; then echo 1 > "$console/bind"; fi; done'
+
+StandardInput=tty-force
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardOutput=journal
+StandardError=journal
+
+# the panel should always come back, whatever stopped it
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
