@@ -5,6 +5,7 @@
 #   scripts/run-ha.sh            # the toggles, a light that changes at once and a slow one
 #   scripts/run-ha.sh sensors    # a temperature you set by hand, and a graph that moves by itself
 #   scripts/run-ha.sh pages      # the same entities on two pages, with a nav bar to switch between them
+#   scripts/run-ha.sh climate    # a thermostat with + and - buttons, the room it reads and its heater
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,8 +13,9 @@ case "${1:-toggles}" in
   toggles) config=zugpanel.test.yaml ;;
   sensors) config=zugpanel.test-sensors.yaml ;;
   pages) config=zugpanel.test-pages.yaml ;;
+  climate) config=zugpanel.test-climate.yaml ;;
   *)
-    echo "Usage: scripts/run-ha.sh [toggles|sensors|pages]" >&2
+    echo "Usage: scripts/run-ha.sh [toggles|sensors|pages|climate]" >&2
     exit 2
     ;;
 esac

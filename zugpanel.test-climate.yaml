@@ -1,0 +1,31 @@
+# A thermostat for the test home assistant, scripts/run-ha.sh climate uses this one
+# The entities are made up in dev/ha/config
+#
+# The thermostat heats when the room is colder than its target, and turns the heater on
+# Change the room with scripts/ha-set.sh input_number.test_temperature 17
+
+layout:
+  columns: 2
+
+sources:
+  homeassistant:
+    kind: homeassistant
+    url: http://127.0.0.1:18123
+
+tiles:
+  # tap - and + to change the target, the temperatures and the unit come from home assistant
+  - label: Test thermostat
+    source: homeassistant
+    widget: climate
+    entity: climate.test_thermostat
+
+  # the temperature of the room the thermostat reads
+  - label: Room
+    source: homeassistant
+    entity: input_number.test_temperature
+
+  # what the thermostat switches, it turns on by itself when the room is colder than the target
+  - label: Heater
+    source: homeassistant
+    widget: toggle
+    entity: input_boolean.test_heater

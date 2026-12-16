@@ -8,15 +8,19 @@ const TILE_GAP: f32 = 32.0;
 const TILE_WIDTH: f32 = 440.0;
 const TILE_HEIGHT: f32 = 300.0;
 
-// the nav bar across the top, every tab has the same width, so a tap can be placed without the screen size
+// the nav bar across the top, every tab has the same width
 pub(crate) const NAV_BAR_HEIGHT: f32 = 72.0;
+// the width of a tab, tabs share the width of the screen when there are too many to fit at this width
 pub(crate) const TAB_WIDTH: f32 = 220.0;
+// the width of the screen until it is known, a tap can come before the first frame
+const DEFAULT_SCREEN_WIDTH: f32 = 1024.0;
 
 /// What is on the screen: the tiles in rows, and a nav bar across the top when there are pages
 ///
-/// Positions here do not depend on the size of the screen, so a tap can be matched to a tile or tab
+/// The tiles keep their size whatever the size of the screen is, only the tabs are spread over its width
 pub struct Screen {
     columns: usize,
+    width: f32,
     page_names: Option<Vec<String>>,
     active_page: usize,
     pressed_tab: Option<usize>,
@@ -28,10 +32,29 @@ impl Screen {
     pub fn new(columns: usize, page_names: Option<Vec<String>>) -> Self {
         Self {
             columns: columns.max(1),
+            width: DEFAULT_SCREEN_WIDTH,
             page_names,
             active_page: 0,
             pressed_tab: None,
         }
+    }
+
+    /// Tells the screen how wide it is, tabs that would not fit are made narrower
+    /// Does nothing for a width that is not a real width
+    pub fn set_width(&mut self, width: f32) {
+        if width.is_finite() && width > 0.0 {
+            self.width = width;
+        }
+    }
+
+    /// How wide each tab is, the usual width unless that would take more than the screen
+    pub(crate) fn tab_width(&self) -> f32 {
+        let tab_count = self.page_names.as_ref().map_or(0, Vec::len);
+        if tab_count == 0 {
+            return TAB_WIDTH;
+        }
+
+        TAB_WIDTH.min(self.width / tab_count as f32)
     }
 
     /// The names of the pages, `None` when there is no nav bar
@@ -91,7 +114,9 @@ impl Screen {
             return None;
         }
 
-        Rect::from_xywh(tab as f32 * TAB_WIDTH, 0.0, TAB_WIDTH, NAV_BAR_HEIGHT)
+        let tab_width = self.tab_width();
+
+        Rect::from_xywh(tab as f32 * tab_width, 0.0, tab_width, NAV_BAR_HEIGHT)
     }
 
     /// The tab under a position, if the position is on one
@@ -102,7 +127,7 @@ impl Screen {
             return None;
         }
 
-        let tab = (x / TAB_WIDTH) as usize;
+        let tab = (x / self.tab_width()) as usize;
         (tab < tab_count).then_some(tab)
     }
 }
@@ -218,6 +243,61 @@ mod tests {
         assert_eq!(screen.tab_at(TAB_WIDTH - 1.0, 10.0), Some(0));
         assert_eq!(screen.tab_at(TAB_WIDTH, 10.0), Some(1));
         assert_eq!(screen.tab_at(TAB_WIDTH * 2.5, 70.0), Some(2));
+    }
+
+    #[test]
+    fn tabs_keep_their_width_while_they_fit_the_screen() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4"]));
+        screen.set_width(1024.0);
+
+        assert_eq!(
+            screen.tab_rect(3).map(|rect| rect.right()),
+            Some(4.0 * TAB_WIDTH)
+        );
+    }
+
+    #[test]
+    fn tabs_that_would_not_fit_share_the_width_of_the_screen() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6"]));
+        screen.set_width(1020.0);
+
+        let last = screen.tab_rect(5);
+
+        assert_eq!(last.map(|rect| rect.width()), Some(170.0));
+        assert_eq!(last.map(|rect| rect.right()), Some(1020.0));
+    }
+
+    #[test]
+    fn a_tap_finds_the_narrower_tabs() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6"]));
+        screen.set_width(1020.0);
+
+        assert_eq!(screen.tab_at(10.0, 10.0), Some(0));
+        assert_eq!(screen.tab_at(175.0, 10.0), Some(1));
+        assert_eq!(screen.tab_at(1010.0, 10.0), Some(5));
+        // the screen ends here, so does the last tab
+        assert_eq!(screen.tab_at(1030.0, 10.0), None);
+    }
+
+    #[test]
+    fn a_narrower_screen_makes_the_tabs_narrower_still() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3"]));
+        screen.set_width(300.0);
+
+        assert_eq!(screen.tab_rect(0).map(|rect| rect.width()), Some(100.0));
+    }
+
+    #[test]
+    fn a_width_that_is_not_real_is_ignored() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6"]));
+        screen.set_width(1020.0);
+
+        screen.set_width(0.0);
+        screen.set_width(-5.0);
+        screen.set_width(f32::NAN);
+        screen.set_width(f32::INFINITY);
+
+        assert_eq!(screen.tab_rect(0).map(|rect| rect.width()), Some(170.0));
     }
 
     #[test]

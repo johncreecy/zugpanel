@@ -8,6 +8,24 @@ pub struct Reading {
     pub label: String,
     pub value: f64,
     pub unit: Option<String>,
+    /// More that a thermostat reports, `None` for everything else
+    pub climate: Option<Climate>,
+}
+
+/// What a thermostat reports besides the temperature, which is the value of its reading
+#[derive(Clone, Debug, PartialEq)]
+pub struct Climate {
+    /// The temperature it is set to reach, `None` when it has no single target, like heat and cool together
+    pub target: Option<f64>,
+    /// What it is set to do, like heat, cool or off
+    pub mode: String,
+    /// What it is doing now, like heating or idle, `None` when it does not say
+    pub action: Option<String>,
+    /// How much the target changes by a tap on a button
+    pub step: f64,
+    /// The lowest and highest target it takes
+    pub min: f64,
+    pub max: f64,
 }
 
 impl Reading {
@@ -55,6 +73,23 @@ pub trait ToggleAction: Send {
     fn toggle(&self) -> Result<Option<f64>, String>;
 }
 
+/// Something a thermostat tile can do when its buttons are tapped
+pub trait TargetAction: Send {
+    /// Sets the temperature the thermostat tries to reach
+    ///
+    /// Gives back the target the thermostat reports afterward, when it does
+    fn set_target(&self, target: f64) -> Result<Option<f64>, String>;
+}
+
+/// Something a tile asks for, done on a background thread
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TileRequest {
+    /// Flip the light or switch of a toggle tile
+    Toggle { tile_index: usize },
+    /// Set the target temperature of a thermostat tile
+    SetTarget { tile_index: usize, target: f64 },
+}
+
 /// Something the main loop has to react to
 pub enum PanelEvent {
     /// A data source answered
@@ -65,6 +100,12 @@ pub enum PanelEvent {
     Release { x: f32, y: f32 },
     /// A toggle that was sent to a data source has finished
     ToggleFinished {
+        tile_index: usize,
+        result: Result<Option<f64>, String>,
+    },
+    /// A new target temperature that was sent to a data source has finished
+    /// The result is the target the thermostat reports, when it does
+    TargetFinished {
         tile_index: usize,
         result: Result<Option<f64>, String>,
     },
@@ -113,25 +154,39 @@ pub fn poll_data_sources(
     }
 }
 
-/// Runs toggles on a background thread, so a slow request never freezes the screen
-pub fn run_toggle_actions(
-    actions: Vec<Option<Box<dyn ToggleAction>>>,
+/// Does what tiles ask for on a background thread, so a slow request never freezes the screen
+///
+/// `toggles` and `targets` have one entry per tile, a tile with nothing to do has `None`
+/// Every request is answered on `events`, with `ToggleFinished` or `TargetFinished`
+pub fn run_tile_actions(
+    toggles: Vec<Option<Box<dyn ToggleAction>>>,
+    targets: Vec<Option<Box<dyn TargetAction>>>,
     events: Sender<PanelEvent>,
-) -> Sender<usize> {
-    let (requests, tile_indexes) = mpsc::channel::<usize>();
+) -> Sender<TileRequest> {
+    let (requests, incoming) = mpsc::channel::<TileRequest>();
 
     thread::spawn(move || {
         // the loop ends when every sender for requests has been dropped
-        for tile_index in tile_indexes {
-            // a tile that waits for an answer must always get one, even when there is nothing to toggle
-            let result = match actions.get(tile_index) {
-                Some(Some(action)) => action.toggle(),
-                _ => Err(String::from("this tile has nothing to toggle")),
+        for request in incoming {
+            // a tile that waits for an answer must always get one, even when there is nothing to do
+            let event = match request {
+                TileRequest::Toggle { tile_index } => PanelEvent::ToggleFinished {
+                    tile_index,
+                    result: match toggles.get(tile_index) {
+                        Some(Some(action)) => action.toggle(),
+                        _ => Err(String::from("this tile has nothing to toggle")),
+                    },
+                },
+                TileRequest::SetTarget { tile_index, target } => PanelEvent::TargetFinished {
+                    tile_index,
+                    result: match targets.get(tile_index) {
+                        Some(Some(action)) => action.set_target(target),
+                        _ => Err(String::from("this tile has no temperature to set")),
+                    },
+                },
             };
 
-            let nobody_is_listening = events
-                .send(PanelEvent::ToggleFinished { tile_index, result })
-                .is_err();
+            let nobody_is_listening = events.send(event).is_err();
             if nobody_is_listening {
                 return;
             }

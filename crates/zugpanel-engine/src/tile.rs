@@ -1,9 +1,13 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use zugpanel_data::{HistoryPoint, Reading};
+use zugpanel_data::{Climate, HistoryPoint, Reading};
 
+use crate::widgets::Button;
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
+
+// targets are steps of a few tenths at most, a difference below this is no difference
+const SAME_TARGET: f64 = 1e-6;
 
 /// A tile contains a single widget
 pub struct Tile {
@@ -20,6 +24,12 @@ pub struct Tile {
     pub(crate) pressed: bool,
     // when the toggle was sent, None unless the tile is waiting for the source to confirm it
     pub(crate) toggle_started: Option<Instant>,
+    // the button a finger is down on, thermostats only
+    pub(crate) pressed_button: Option<Button>,
+    // the target the buttons have set, shown until the thermostat confirms it
+    pub(crate) pending_target: Option<f64>,
+    // how many targets were sent and are not answered yet
+    pub(crate) target_requests: u32,
 }
 
 impl Tile {
@@ -32,6 +42,9 @@ impl Tile {
             page: 0,
             pressed: false,
             toggle_started: None,
+            pressed_button: None,
+            pending_target: None,
+            target_requests: 0,
         }
     }
 
@@ -48,8 +61,8 @@ impl Tile {
 
     /// Like record, but the time is passed in so tests can control it
     pub(crate) fn record_at(&mut self, now: Instant, result: Result<Reading, String>) {
-        // an answer that comes while a toggle is on its way may be from before it, the toggle's own answer is used
-        if self.toggle_started.is_some() {
+        // an answer that comes while a toggle or a target is on its way may be from before it, their own answers are used
+        if self.toggle_started.is_some() || self.target_requests > 0 {
             return;
         }
 
@@ -117,6 +130,113 @@ impl Tile {
                 None if reading.value >= TOGGLE_ON_THRESHOLD => 0.0,
                 None => 1.0,
             };
+        }
+    }
+
+    /// Whether this tile is a thermostat
+    pub fn is_climate(&self) -> bool {
+        self.widget == Widget::Climate
+    }
+
+    // What the thermostat reports, None for any other tile, and before an answer
+    pub(crate) fn climate(&self) -> Option<&Climate> {
+        match &self.latest {
+            Some(Ok(reading)) => reading.climate.as_ref(),
+            _ => None,
+        }
+    }
+
+    // The target to show, one the buttons just set is shown before the thermostat confirms it
+    pub(crate) fn displayed_target(&self) -> Option<f64> {
+        self.pending_target
+            .or_else(|| self.climate().and_then(|climate| climate.target))
+    }
+
+    // Whether a target was sent and the thermostat did not answer yet
+    pub(crate) fn has_unconfirmed_target(&self) -> bool {
+        self.target_requests > 0
+    }
+
+    // Whether the button would change the target, no when there is no target or it is at its limit
+    pub(crate) fn button_works(&self, button: Button) -> bool {
+        let (Some(target), Some(climate)) = (self.displayed_target(), self.climate()) else {
+            return false;
+        };
+
+        match button {
+            Button::Minus => target > climate.min + SAME_TARGET,
+            Button::Plus => target < climate.max - SAME_TARGET,
+        }
+    }
+
+    /// Whether a finger is down on a button of a thermostat, the button is drawn lighter
+    pub(crate) fn set_pressed_button(&mut self, button: Option<Button>) {
+        if self.is_climate() {
+            self.pressed_button = button;
+        }
+    }
+
+    /// Moves the target one step, and shows it at once
+    ///
+    /// Gives the new target to send, None when nothing changed because the tile is not a thermostat,
+    /// has no target, or the target is already at its limit
+    pub(crate) fn step_target(&mut self, button: Button) -> Option<f64> {
+        if !self.is_climate() {
+            return None;
+        }
+
+        let target = self.displayed_target()?;
+        let climate = self.climate()?;
+        let (step, min, max) = (climate.step, climate.min, climate.max);
+
+        let direction = match button {
+            Button::Minus => -1.0,
+            Button::Plus => 1.0,
+        };
+        // rounded, so a few steps of 0.1 do not add up to 20.300000000000004
+        let new_target = ((target + direction * step).clamp(min, max) * 1000.0).round() / 1000.0;
+
+        if (new_target - target).abs() < SAME_TARGET {
+            return None;
+        }
+
+        self.pending_target = Some(new_target);
+        self.target_requests += 1;
+        Some(new_target)
+    }
+
+    /// A target that was sent has been answered
+    ///
+    /// `Ok` holds the target the thermostat reports, when it did, the one asked for is kept when it did not
+    /// The target of the last answer is shown, an answer to an earlier one does not bring back an old target
+    pub fn finish_target(&mut self, result: Result<Option<f64>, String>) {
+        self.target_requests = self.target_requests.saturating_sub(1);
+
+        match result {
+            Ok(reported) => {
+                if self.target_requests > 0 {
+                    return;
+                }
+
+                let confirmed = reported.or(self.pending_target);
+                self.pending_target = None;
+
+                if let (Some(target), Some(Ok(reading))) = (confirmed, &mut self.latest)
+                    && let Some(climate) = &mut reading.climate
+                {
+                    climate.target = Some(target);
+                }
+            }
+            Err(message) => self.show_target_error(&message),
+        }
+    }
+
+    /// Shows why a target could not be set, until the next answer from the source
+    pub fn show_target_error(&mut self, message: &str) {
+        if self.is_climate() {
+            self.pending_target = None;
+            self.target_requests = 0;
+            self.latest = Some(Err(format!("could not set the temperature: {message}")));
         }
     }
 
@@ -188,6 +308,7 @@ mod tests {
             label: String::from("test"),
             value,
             unit: None,
+            climate: None,
         }
     }
 
@@ -515,5 +636,262 @@ mod tests {
         assert!(Tile::new(Widget::Toggle).is_toggle());
         assert!(!Tile::new(Widget::Value).is_toggle());
         assert!(!graph_tile(100).is_toggle());
+    }
+
+    // ----- thermostats -----
+
+    fn climate_reading(target: Option<f64>, step: f64) -> Reading {
+        Reading {
+            label: String::from("thermostat"),
+            value: 68.5,
+            unit: Some(String::from("°F")),
+            climate: Some(Climate {
+                target,
+                mode: String::from("heat"),
+                action: None,
+                step,
+                min: 55.0,
+                max: 85.0,
+            }),
+        }
+    }
+
+    fn climate_tile(target: Option<f64>, step: f64) -> Tile {
+        let mut tile = Tile::new(Widget::Climate);
+        tile.record(Ok(climate_reading(target, step)));
+        tile
+    }
+
+    fn target_of(tile: &Tile) -> Option<f64> {
+        tile.climate().and_then(|climate| climate.target)
+    }
+
+    #[test]
+    fn a_plus_raises_the_target_by_a_step_and_shows_it_at_once() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+
+        let new_target = tile.step_target(Button::Plus);
+
+        assert_eq!(new_target, Some(71.0));
+        assert_eq!(tile.displayed_target(), Some(71.0));
+        assert!(tile.has_unconfirmed_target());
+        // what the thermostat reported is not touched until it confirms
+        assert_eq!(target_of(&tile), Some(70.0));
+    }
+
+    #[test]
+    fn a_minus_lowers_the_target_by_a_step() {
+        let mut tile = climate_tile(Some(70.0), 0.5);
+
+        assert_eq!(tile.step_target(Button::Minus), Some(69.5));
+    }
+
+    #[test]
+    fn taps_in_a_row_build_on_the_target_shown() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+
+        tile.step_target(Button::Plus);
+        let third = {
+            tile.step_target(Button::Plus);
+            tile.step_target(Button::Plus)
+        };
+
+        assert_eq!(third, Some(73.0));
+        assert_eq!(tile.target_requests, 3);
+    }
+
+    #[test]
+    fn the_target_stops_at_the_limits() {
+        let mut at_max = climate_tile(Some(85.0), 1.0);
+        let mut at_min = climate_tile(Some(55.0), 1.0);
+
+        assert_eq!(at_max.step_target(Button::Plus), None);
+        assert_eq!(at_min.step_target(Button::Minus), None);
+        // nothing was started
+        assert!(!at_max.has_unconfirmed_target());
+        assert_eq!(at_max.displayed_target(), Some(85.0));
+    }
+
+    #[test]
+    fn a_step_that_would_pass_a_limit_stops_at_the_limit() {
+        let mut tile = climate_tile(Some(84.5), 1.0);
+
+        assert_eq!(tile.step_target(Button::Plus), Some(85.0));
+        assert_eq!(tile.step_target(Button::Plus), None);
+    }
+
+    #[test]
+    fn steps_of_a_tenth_do_not_collect_rounding_noise() {
+        let mut tile = climate_tile(Some(60.0), 0.1);
+
+        tile.step_target(Button::Plus);
+        tile.step_target(Button::Plus);
+        let third = tile.step_target(Button::Plus);
+
+        assert_eq!(third, Some(60.3));
+    }
+
+    #[test]
+    fn a_thermostat_with_no_target_cannot_be_stepped() {
+        let mut tile = climate_tile(None, 1.0);
+
+        assert_eq!(tile.step_target(Button::Plus), None);
+        assert!(!tile.button_works(Button::Plus));
+        assert!(!tile.button_works(Button::Minus));
+    }
+
+    #[test]
+    fn a_tile_that_is_not_a_thermostat_cannot_be_stepped() {
+        let mut tile = Tile::new(Widget::Value);
+        tile.record(Ok(climate_reading(Some(70.0), 1.0)));
+
+        assert_eq!(tile.step_target(Button::Plus), None);
+    }
+
+    #[test]
+    fn a_button_works_unless_the_target_is_at_its_limit() {
+        let low = climate_tile(Some(55.0), 1.0);
+        let middle = climate_tile(Some(70.0), 1.0);
+        let high = climate_tile(Some(85.0), 1.0);
+
+        assert!(!low.button_works(Button::Minus) && low.button_works(Button::Plus));
+        assert!(middle.button_works(Button::Minus) && middle.button_works(Button::Plus));
+        assert!(high.button_works(Button::Minus) && !high.button_works(Button::Plus));
+    }
+
+    #[test]
+    fn the_answer_with_the_target_of_the_thermostat_is_kept() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+        tile.step_target(Button::Plus);
+
+        tile.finish_target(Ok(Some(71.0)));
+
+        assert_eq!(target_of(&tile), Some(71.0));
+        assert_eq!(tile.pending_target, None);
+        assert!(!tile.has_unconfirmed_target());
+    }
+
+    #[test]
+    fn the_thermostat_has_the_last_word_on_the_target() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+        tile.step_target(Button::Plus);
+
+        // it rounded the target to what it can do
+        tile.finish_target(Ok(Some(70.5)));
+
+        assert_eq!(tile.displayed_target(), Some(70.5));
+    }
+
+    #[test]
+    fn an_answer_without_a_target_keeps_the_one_that_was_asked_for() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+        tile.step_target(Button::Plus);
+
+        tile.finish_target(Ok(None));
+
+        assert_eq!(target_of(&tile), Some(71.0));
+        assert_eq!(tile.displayed_target(), Some(71.0));
+    }
+
+    #[test]
+    fn an_answer_to_an_earlier_tap_does_not_bring_back_an_old_target() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+        tile.step_target(Button::Plus);
+        tile.step_target(Button::Plus);
+
+        // the first of two answers, the second tap is still on its way
+        tile.finish_target(Ok(Some(71.0)));
+
+        assert_eq!(tile.displayed_target(), Some(72.0));
+        assert!(tile.has_unconfirmed_target());
+
+        tile.finish_target(Ok(Some(72.0)));
+
+        assert_eq!(tile.displayed_target(), Some(72.0));
+        assert!(!tile.has_unconfirmed_target());
+    }
+
+    #[test]
+    fn a_failed_target_shows_the_reason_and_drops_the_target_that_was_shown() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+        tile.step_target(Button::Plus);
+
+        tile.finish_target(Err(String::from("thermostat is offline")));
+
+        assert_eq!(
+            tile.latest,
+            Some(Err(String::from(
+                "could not set the temperature: thermostat is offline"
+            )))
+        );
+        assert_eq!(tile.pending_target, None);
+        assert!(!tile.has_unconfirmed_target());
+    }
+
+    #[test]
+    fn answers_that_come_after_a_failure_do_no_harm() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+        tile.step_target(Button::Plus);
+        tile.step_target(Button::Plus);
+
+        tile.finish_target(Err(String::from("offline")));
+        tile.finish_target(Err(String::from("offline")));
+        tile.finish_target(Ok(Some(72.0)));
+
+        assert!(matches!(tile.latest, Some(Err(_))));
+        assert_eq!(tile.target_requests, 0);
+    }
+
+    #[test]
+    fn readings_that_arrive_while_a_target_is_on_its_way_are_ignored() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+        tile.step_target(Button::Plus);
+
+        // a poll that started before the tap still says 70
+        tile.record(Ok(climate_reading(Some(70.0), 1.0)));
+        assert_eq!(tile.displayed_target(), Some(71.0));
+
+        tile.finish_target(Ok(Some(71.0)));
+        tile.record(Ok(climate_reading(Some(71.0), 1.0)));
+
+        assert_eq!(target_of(&tile), Some(71.0));
+    }
+
+    #[test]
+    fn a_new_reading_replaces_the_target_once_nothing_is_on_its_way() {
+        let mut tile = climate_tile(Some(70.0), 1.0);
+
+        tile.record(Ok(climate_reading(Some(66.0), 1.0)));
+
+        assert_eq!(tile.displayed_target(), Some(66.0));
+    }
+
+    #[test]
+    fn a_thermostat_is_not_a_toggle_and_a_toggle_is_not_a_thermostat() {
+        assert!(Tile::new(Widget::Climate).is_climate());
+        assert!(!Tile::new(Widget::Climate).is_toggle());
+        assert!(!Tile::new(Widget::Toggle).is_climate());
+    }
+
+    #[test]
+    fn only_a_thermostat_shows_a_pressed_button() {
+        let mut thermostat = Tile::new(Widget::Climate);
+        let mut value = Tile::new(Widget::Value);
+
+        thermostat.set_pressed_button(Some(Button::Plus));
+        value.set_pressed_button(Some(Button::Plus));
+
+        assert_eq!(thermostat.pressed_button, Some(Button::Plus));
+        assert_eq!(value.pressed_button, None);
+    }
+
+    #[test]
+    fn a_target_error_is_only_shown_by_a_thermostat() {
+        let mut value = Tile::new(Widget::Value);
+        value.record(Ok(reading(1.0)));
+
+        value.show_target_error("nope");
+
+        assert!(matches!(value.latest, Some(Ok(_))));
     }
 }

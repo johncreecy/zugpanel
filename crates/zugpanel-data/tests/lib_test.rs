@@ -2,8 +2,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use zugpanel_data::{
-    CurrentValueSource, PanelEvent, Reading, SourceUpdate, ToggleAction, poll_data_sources,
-    run_toggle_actions,
+    CurrentValueSource, PanelEvent, Reading, SourceUpdate, TargetAction, TileRequest, ToggleAction,
+    poll_data_sources, run_tile_actions,
 };
 
 const WAIT_FOR_EVENT: Duration = Duration::from_secs(2);
@@ -16,6 +16,7 @@ impl CurrentValueSource for FakeSource {
             label: String::from("fake"),
             value: 1.0,
             unit: None,
+            climate: None,
         })
     }
 }
@@ -27,6 +28,25 @@ struct FakeToggle {
 impl ToggleAction for FakeToggle {
     fn toggle(&self) -> Result<Option<f64>, String> {
         self.result.clone()
+    }
+}
+
+struct FakeTarget {
+    result: Result<Option<f64>, String>,
+}
+
+impl TargetAction for FakeTarget {
+    fn set_target(&self, _target: f64) -> Result<Option<f64>, String> {
+        self.result.clone()
+    }
+}
+
+// Says what it was asked to set, so a test can see the target arrive
+struct EchoTarget;
+
+impl TargetAction for EchoTarget {
+    fn set_target(&self, target: f64) -> Result<Option<f64>, String> {
+        Ok(Some(target))
     }
 }
 
@@ -73,12 +93,16 @@ fn a_polled_source_sends_its_value_as_a_source_event() {
 #[test]
 fn a_toggle_that_works_reports_success_for_its_tile() {
     let (events_sender, events) = mpsc::channel();
-    let requests = run_toggle_actions(
+    let requests = run_tile_actions(
         toggle_actions(vec![None, Some(Ok(Some(1.0)))]),
+        Vec::new(),
         events_sender,
     );
 
-    if requests.send(1).is_err() {
+    if requests
+        .send(TileRequest::Toggle { tile_index: 1 })
+        .is_err()
+    {
         panic!("could not ask for a toggle");
     }
 
@@ -94,12 +118,16 @@ fn a_toggle_that_works_reports_success_for_its_tile() {
 #[test]
 fn a_toggle_that_fails_reports_its_error() {
     let (events_sender, events) = mpsc::channel();
-    let requests = run_toggle_actions(
+    let requests = run_tile_actions(
         toggle_actions(vec![Some(Err(String::from("home assistant is down")))]),
+        Vec::new(),
         events_sender,
     );
 
-    if requests.send(0).is_err() {
+    if requests
+        .send(TileRequest::Toggle { tile_index: 0 })
+        .is_err()
+    {
         panic!("could not ask for a toggle");
     }
 
@@ -115,14 +143,15 @@ fn a_toggle_that_fails_reports_its_error() {
 #[test]
 fn a_tile_with_nothing_to_toggle_gets_an_error_so_it_stops_waiting() {
     let (events_sender, events) = mpsc::channel();
-    let requests = run_toggle_actions(
+    let requests = run_tile_actions(
         toggle_actions(vec![None, Some(Ok(Some(1.0)))]),
+        Vec::new(),
         events_sender,
     );
 
     // tile 0 has no action and tile 7 does not exist
     for tile_index in [0, 7, 1] {
-        if requests.send(tile_index).is_err() {
+        if requests.send(TileRequest::Toggle { tile_index }).is_err() {
             panic!("could not ask for a toggle");
         }
     }
@@ -144,4 +173,164 @@ fn a_tile_with_nothing_to_toggle_gets_an_error_so_it_stops_waiting() {
             (1, Ok(Some(1.0))),
         ]
     );
+}
+
+// ---------------------------------------------------------------------------
+// thermostat targets
+// ---------------------------------------------------------------------------
+
+fn target_actions(
+    results: Vec<Option<Result<Option<f64>, String>>>,
+) -> Vec<Option<Box<dyn TargetAction>>> {
+    results
+        .into_iter()
+        .map(|result| result.map(|result| Box::new(FakeTarget { result }) as Box<dyn TargetAction>))
+        .collect()
+}
+
+fn send(requests: &mpsc::Sender<TileRequest>, request: TileRequest) {
+    if requests.send(request).is_err() {
+        panic!("could not send a request");
+    }
+}
+
+#[test]
+fn a_target_that_is_set_reports_what_the_thermostat_says() {
+    let (events_sender, events) = mpsc::channel();
+    let requests = run_tile_actions(
+        Vec::new(),
+        target_actions(vec![None, Some(Ok(Some(70.5)))]),
+        events_sender,
+    );
+
+    send(
+        &requests,
+        TileRequest::SetTarget {
+            tile_index: 1,
+            target: 70.5,
+        },
+    );
+
+    match next_event(&events) {
+        PanelEvent::TargetFinished { tile_index, result } => {
+            assert_eq!(tile_index, 1);
+            assert_eq!(result, Ok(Some(70.5)));
+        }
+        _ => panic!("expected a finished target"),
+    }
+}
+
+#[test]
+fn the_target_asked_for_reaches_the_action() {
+    let (events_sender, events) = mpsc::channel();
+    let echo: Vec<Option<Box<dyn TargetAction>>> = vec![Some(Box::new(EchoTarget))];
+    let requests = run_tile_actions(Vec::new(), echo, events_sender);
+
+    send(
+        &requests,
+        TileRequest::SetTarget {
+            tile_index: 0,
+            target: 68.0,
+        },
+    );
+
+    match next_event(&events) {
+        PanelEvent::TargetFinished { result, .. } => assert_eq!(result, Ok(Some(68.0))),
+        _ => panic!("expected a finished target"),
+    }
+}
+
+#[test]
+fn a_target_that_fails_reports_its_error() {
+    let (events_sender, events) = mpsc::channel();
+    let requests = run_tile_actions(
+        Vec::new(),
+        target_actions(vec![Some(Err(String::from("thermostat is offline")))]),
+        events_sender,
+    );
+
+    send(
+        &requests,
+        TileRequest::SetTarget {
+            tile_index: 0,
+            target: 70.0,
+        },
+    );
+
+    match next_event(&events) {
+        PanelEvent::TargetFinished { result, .. } => {
+            assert_eq!(result, Err(String::from("thermostat is offline")));
+        }
+        _ => panic!("expected a finished target"),
+    }
+}
+
+#[test]
+fn a_tile_with_no_thermostat_gets_an_error_so_it_stops_waiting() {
+    let (events_sender, events) = mpsc::channel();
+    let requests = run_tile_actions(Vec::new(), target_actions(vec![None]), events_sender);
+
+    // tile 0 has no action and tile 5 does not exist
+    send(
+        &requests,
+        TileRequest::SetTarget {
+            tile_index: 0,
+            target: 70.0,
+        },
+    );
+    send(
+        &requests,
+        TileRequest::SetTarget {
+            tile_index: 5,
+            target: 70.0,
+        },
+    );
+
+    for _ in 0..2 {
+        match next_event(&events) {
+            PanelEvent::TargetFinished { result, .. } => {
+                assert_eq!(
+                    result,
+                    Err(String::from("this tile has no temperature to set"))
+                );
+            }
+            _ => panic!("expected a finished target"),
+        }
+    }
+}
+
+#[test]
+fn toggles_and_targets_are_answered_in_the_order_they_were_asked() {
+    let (events_sender, events) = mpsc::channel();
+    let requests = run_tile_actions(
+        toggle_actions(vec![Some(Ok(Some(0.0))), None]),
+        target_actions(vec![None, Some(Ok(Some(71.0)))]),
+        events_sender,
+    );
+
+    send(
+        &requests,
+        TileRequest::SetTarget {
+            tile_index: 1,
+            target: 71.0,
+        },
+    );
+    send(&requests, TileRequest::Toggle { tile_index: 0 });
+    send(
+        &requests,
+        TileRequest::SetTarget {
+            tile_index: 1,
+            target: 72.0,
+        },
+    );
+
+    let kinds: Vec<&str> = (0..3)
+        .map(|_| match next_event(&events) {
+            PanelEvent::TargetFinished { .. } => "target",
+            PanelEvent::ToggleFinished { .. } => "toggle",
+            _ => "other",
+        })
+        .collect();
+
+    assert_eq!(kinds, vec!["target", "toggle", "target"]);
 }

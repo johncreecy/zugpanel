@@ -105,6 +105,31 @@ fn rounded_rect(rect: Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
+/// The button of a thermostat a tap landed on, with the place of the thermostat in the list of all tiles
+/// Only on the page that is shown, and only a button that would change the target
+pub(crate) fn climate_button_at(
+    screen: &Screen,
+    tiles: &[Tile],
+    x: f32,
+    y: f32,
+) -> Option<(usize, widgets::Button)> {
+    for (tile_index, position, tile) in visible_tiles(tiles, screen.active_page()) {
+        if !tile.is_climate() {
+            continue;
+        }
+        let Some(view) = screen.tile_view(position) else {
+            continue;
+        };
+
+        let Some(button) = widgets::climate_button_at(view.background, x, y) else {
+            continue;
+        };
+        return tile.button_works(button).then_some((tile_index, button));
+    }
+
+    None
+}
+
 /// Draws the nav bar, if there is one, and the tiles of the page that is shown
 pub fn render(
     width: u32,

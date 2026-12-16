@@ -4,9 +4,9 @@ use std::fs;
 use std::time::Duration;
 
 use serde::Deserialize;
-use zugpanel_data::{CurrentValueSource, ToggleAction};
+use zugpanel_data::{CurrentValueSource, TargetAction, ToggleAction};
 use zugpanel_engine::{GraphOptions, History, Scale, Widget};
-use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantToggle};
+use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle};
 use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
 
@@ -27,7 +27,7 @@ pub struct MetricsConfig {
 
 /// The layout and datasources
 ///
-/// `tile_labels`, `widgets`, `sources`, `actions` and `tile_pages` have one entry per tile
+/// `tile_labels`, `widgets`, `sources`, `actions`, `target_actions` and `tile_pages` have one entry per tile
 /// The tiles of all pages are in one list, in the order of the file, first page first
 pub struct Config {
     pub columns: usize,
@@ -42,6 +42,8 @@ pub struct Config {
     pub sources: Vec<Box<dyn CurrentValueSource>>,
     /// What tapping the tile does, `None` for a tile that is not a toggle
     pub actions: Vec<Option<Box<dyn ToggleAction>>>,
+    /// What the buttons of the tile do, `None` for a tile that is not a thermostat
+    pub target_actions: Vec<Option<Box<dyn TargetAction>>>,
 }
 
 /// Load from configuration yaml
@@ -88,6 +90,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     let mut widgets = Vec::new();
     let mut sources = Vec::new();
     let mut actions = Vec::new();
+    let mut target_actions = Vec::new();
 
     for (tile_index, (page_index, tile)) in tiles.iter().enumerate() {
         let tile_number = tile_index + 1;
@@ -137,6 +140,14 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
             home_assistant_token,
         )?;
         actions.push(action);
+
+        let target_action = build_target_action(
+            tile_number,
+            tile,
+            &file_config.sources,
+            home_assistant_token,
+        )?;
+        target_actions.push(target_action);
     }
 
     Ok(Config {
@@ -148,6 +159,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         widgets,
         sources,
         actions,
+        target_actions,
     })
 }
 
@@ -269,6 +281,14 @@ fn build_widget(
 
             Ok(Widget::Toggle)
         }
+        FileWidget::Climate => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Climate)
+        }
     }
 }
 
@@ -301,6 +321,37 @@ fn build_action(
     };
 
     Ok(Some(Box::new(HomeAssistantToggle::new(url, token, entity))))
+}
+
+// What the buttons of a thermostat do, only a climate tile has any
+fn build_target_action(
+    tile_number: usize,
+    tile: &FileTile,
+    file_sources: &BTreeMap<String, FileSource>,
+    home_assistant_token: Option<&str>,
+) -> Result<Option<Box<dyn TargetAction>>, String> {
+    if !matches!(tile.widget, FileWidget::Climate) {
+        return Ok(None);
+    }
+
+    let tile_name = describe_tile(tile_number, tile);
+
+    // the source was already checked to exist when it was built
+    let Some(FileSource::HomeAssistant { url }) = file_sources.get(&tile.source) else {
+        let message = format!("{tile_name}: a thermostat needs a home assistant source");
+        return Err(message);
+    };
+    let Some(entity) = &tile.entity else {
+        let message = format!("{tile_name}: a thermostat with no entity");
+        return Err(message);
+    };
+    let Some(token) = home_assistant_token else {
+        let message =
+            format!("{tile_name}: environment variable {HOME_ASSISTANT_TOKEN_VARIABLE} is not set");
+        return Err(message);
+    };
+
+    Ok(Some(Box::new(HomeAssistantTarget::new(url, token, entity))))
 }
 
 fn build_graph_options(
@@ -430,7 +481,9 @@ fn build_source(
                 let message = format!("{tile_name}: a home assistant tile with no query");
                 return Err(message);
             }
-            if tile.unit.is_some() {
+            // a thermostat has no unit of its own, the one here is used when it does not report one
+            let is_thermostat = matches!(tile.widget, FileWidget::Climate);
+            if tile.unit.is_some() && !is_thermostat {
                 let message = format!(
                     "{tile_name}: a home assistant tile gets its unit from the entity, remove unit"
                 );
@@ -448,6 +501,16 @@ fn build_source(
                 );
                 return Err(message);
             };
+
+            if is_thermostat {
+                return Ok(Box::new(HomeAssistantSource::climate(
+                    url,
+                    token,
+                    entity,
+                    &tile.label,
+                    tile.unit.as_deref(),
+                )));
+            }
 
             Ok(Box::new(HomeAssistantSource::new(
                 url,
@@ -573,6 +636,7 @@ enum FileWidget {
     Value,
     Graph,
     Toggle,
+    Climate,
 }
 
 #[derive(Deserialize)]

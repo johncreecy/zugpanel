@@ -42,6 +42,12 @@ tiles:
       scale: linear # linear scale only option for now
     query: 'your_metric{label="value"}'
     unit: "c"
+  # a thermostat, shows the temperature, the target and the mode, with - and + buttons for the target
+  # the unit comes from home assistant, unit here is only used when the thermostat does not say one
+  - label: Your thermostat
+    source: homeassistant
+    widget: climate
+    entity: climate.your_thermostat
   # a value from a query, it must return one row with one number, cast other number types with ::float8
   # the connection is read only, use a database user that can only select
   - label: Your database value

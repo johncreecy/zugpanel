@@ -5,7 +5,7 @@ use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
 use zugpanel_config::load;
-use zugpanel_data::{PanelEvent, SourceUpdate, poll_data_sources, run_toggle_actions};
+use zugpanel_data::{PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::{FetchKind, Metrics};
@@ -50,7 +50,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         POLL_INTERVAL,
         events_sender.clone(),
     );
-    let toggle_requests = run_toggle_actions(config.actions, events_sender.clone());
+    let tile_requests =
+        run_tile_actions(config.actions, config.target_actions, events_sender.clone());
     let mut presses = Presses::default();
     let animating = Rc::new(Cell::new(false));
     let mouse_sender = events_sender;
@@ -71,10 +72,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                     &mut presses,
                     &metrics,
                     &tile_labels,
-                    &toggle_requests,
+                    &tile_requests,
                 );
             }
             animating.set(tiles.iter().any(Tile::is_animating));
+
+            // tabs that do not fit the window are made narrower
+            screen.set_width(width as f32);
 
             let render_started = Instant::now();
             let frame = render(width, height, &theme, &mut text_renderer, &screen, &tiles);
@@ -109,7 +113,7 @@ fn handle_event(
     presses: &mut Presses,
     metrics: &Option<Metrics>,
     tile_labels: &[String],
-    toggle_requests: &Sender<usize>,
+    tile_requests: &Sender<TileRequest>,
 ) {
     match event {
         PanelEvent::Source(SourceUpdate::Value {
@@ -148,17 +152,32 @@ fn handle_event(
         }
         PanelEvent::Press { x, y } => presses.press(screen, tiles, x, y),
         PanelEvent::Release { x, y } => {
-            // the switch stays as it was and shows a spinner, until the answer comes back
-            let Some(tile_index) = presses.release(screen, tiles, x, y) else {
+            // a switch stays as it was and shows a spinner, until the answer comes back
+            // a thermostat shows its new target at once, and the answer confirms it
+            let Some(request) = presses.release(screen, tiles, x, y) else {
                 return;
             };
 
             // without this the tile would wait for an answer that can never come
-            if toggle_requests.send(tile_index).is_err()
-                && let Some(tile) = tiles.get_mut(tile_index)
-            {
-                eprintln!("the toggle was not sent, its thread has stopped");
-                tile.show_toggle_error("could not send the toggle");
+            if tile_requests.send(request).is_err() {
+                eprintln!("the request was not sent, its thread has stopped");
+                match request {
+                    TileRequest::Toggle { tile_index } => {
+                        if let Some(tile) = tiles.get_mut(tile_index) {
+                            tile.show_toggle_error("could not send the toggle");
+                        }
+                    }
+                    TileRequest::SetTarget { tile_index, .. } => {
+                        if let Some(tile) = tiles.get_mut(tile_index) {
+                            tile.show_target_error("could not send the temperature");
+                        }
+                    }
+                }
+            }
+        }
+        PanelEvent::TargetFinished { tile_index, result } => {
+            if let Some(tile) = tiles.get_mut(tile_index) {
+                tile.finish_target(result);
             }
         }
         PanelEvent::ToggleFinished { tile_index, result } => {

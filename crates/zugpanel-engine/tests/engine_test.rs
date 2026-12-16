@@ -1,5 +1,5 @@
 use tiny_skia::Pixmap;
-use zugpanel_data::Reading;
+use zugpanel_data::{Climate, Reading, TileRequest};
 use zugpanel_engine::{Presses, Screen, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at};
 
 // the tiles start at 32 pixels and are 440 wide and 300 tall, with 32 between them
@@ -14,6 +14,7 @@ fn reading(value: f64) -> Reading {
         label: String::from("light"),
         value,
         unit: None,
+        climate: None,
     }
 }
 
@@ -260,7 +261,7 @@ fn lifting_the_finger_on_the_same_toggle_sends_it() {
     );
     let sent = presses.release(&mut screen, &mut tiles, 120.0, 140.0);
 
-    assert_eq!(sent, Some(0));
+    assert_eq!(sent, Some(TileRequest::Toggle { tile_index: 0 }));
 }
 
 #[test]
@@ -398,7 +399,7 @@ fn a_toggle_that_is_waiting_is_not_sent_again() {
         INSIDE_FIRST_TILE.1,
     );
 
-    assert_eq!(first, Some(0));
+    assert_eq!(first, Some(TileRequest::Toggle { tile_index: 0 }));
     assert_eq!(second, None);
 }
 
@@ -434,7 +435,7 @@ fn a_toggle_can_be_sent_again_once_it_finished() {
         INSIDE_FIRST_TILE.1,
     );
 
-    assert_eq!(sent, Some(0));
+    assert_eq!(sent, Some(TileRequest::Toggle { tile_index: 0 }));
 }
 
 #[test]
@@ -629,7 +630,7 @@ fn a_toggle_on_another_page_is_sent_with_its_place_in_the_list_of_all_tiles() {
         FIRST_TILE_WITH_BAR.1,
     );
 
-    assert_eq!(sent, Some(1));
+    assert_eq!(sent, Some(TileRequest::Toggle { tile_index: 1 }));
 }
 
 #[test]
@@ -692,6 +693,7 @@ fn tile_with_unit(unit: &str) -> Tile {
         label: String::from("flow"),
         value: 0.0,
         unit: Some(unit.to_string()),
+        climate: None,
     }));
     tile
 }
@@ -701,4 +703,293 @@ fn a_long_unit_shrinks_the_value_to_stay_inside_its_tile() {
     let tiles = [tile_with_unit("gal/min"), tile_with_unit("gal/min")];
 
     assert_eq!(pixels_in_the_gap(&drawn(&tiles)), 0);
+}
+
+// ---------------------------------------------------------------------------
+// thermostats
+// ---------------------------------------------------------------------------
+
+fn thermostat(current: f64, target: Option<f64>) -> Tile {
+    let mut tile = Tile::new(Widget::Climate);
+    tile.record(Ok(Reading {
+        label: String::from("thermostat"),
+        value: current,
+        unit: Some(String::from("°F")),
+        climate: Some(Climate {
+            target,
+            mode: String::from("heat"),
+            action: Some(String::from("heating")),
+            step: 1.0,
+            min: 55.0,
+            max: 85.0,
+        }),
+    }));
+    tile
+}
+
+// The first tile is at 32, 32 and is 440 by 300, its buttons are 64 square on the row 204 down
+const MINUS_OF_FIRST: (f32, f32) = (96.0, 268.0);
+const PLUS_OF_FIRST: (f32, f32) = (408.0, 268.0);
+// the second tile starts at 504
+const MINUS_OF_SECOND: (f32, f32) = (568.0, 268.0);
+const PLUS_OF_SECOND: (f32, f32) = (880.0, 268.0);
+const TEMPERATURE_OF_FIRST: (f32, f32) = (120.0, 120.0);
+
+// Taps a spot, down and up
+fn tap_thermostat(
+    screen: &mut Screen,
+    tiles: &mut [Tile],
+    spot: (f32, f32),
+) -> Option<TileRequest> {
+    let mut presses = Presses::default();
+
+    presses.press(screen, tiles, spot.0, spot.1);
+    presses.release(screen, tiles, spot.0, spot.1)
+}
+
+#[test]
+fn a_plus_button_sends_the_next_target_up() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![thermostat(68.5, Some(70.0))];
+
+    let sent = tap_thermostat(&mut screen, &mut tiles, PLUS_OF_FIRST);
+
+    assert_eq!(
+        sent,
+        Some(TileRequest::SetTarget {
+            tile_index: 0,
+            target: 71.0
+        })
+    );
+}
+
+#[test]
+fn a_minus_button_sends_the_next_target_down() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![thermostat(68.5, Some(70.0))];
+
+    let sent = tap_thermostat(&mut screen, &mut tiles, MINUS_OF_FIRST);
+
+    assert_eq!(
+        sent,
+        Some(TileRequest::SetTarget {
+            tile_index: 0,
+            target: 69.0
+        })
+    );
+}
+
+#[test]
+fn taps_in_a_row_keep_going_from_the_target_shown() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![thermostat(68.5, Some(70.0))];
+
+    let first = tap_thermostat(&mut screen, &mut tiles, PLUS_OF_FIRST);
+    let second = tap_thermostat(&mut screen, &mut tiles, PLUS_OF_FIRST);
+
+    assert_eq!(
+        first,
+        Some(TileRequest::SetTarget {
+            tile_index: 0,
+            target: 71.0
+        })
+    );
+    assert_eq!(
+        second,
+        Some(TileRequest::SetTarget {
+            tile_index: 0,
+            target: 72.0
+        })
+    );
+}
+
+#[test]
+fn the_second_thermostat_sets_its_own_target() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![thermostat(68.0, Some(70.0)), thermostat(72.0, Some(74.0))];
+
+    let sent = tap_thermostat(&mut screen, &mut tiles, PLUS_OF_SECOND);
+
+    assert_eq!(
+        sent,
+        Some(TileRequest::SetTarget {
+            tile_index: 1,
+            target: 75.0
+        })
+    );
+    // the first was not touched
+    assert_eq!(
+        tap_thermostat(&mut screen, &mut tiles, MINUS_OF_FIRST),
+        Some(TileRequest::SetTarget {
+            tile_index: 0,
+            target: 69.0
+        })
+    );
+
+    // the minus of the second goes down from where its plus left it
+    assert_eq!(
+        tap_thermostat(&mut screen, &mut tiles, MINUS_OF_SECOND),
+        Some(TileRequest::SetTarget {
+            tile_index: 1,
+            target: 74.0
+        })
+    );
+}
+
+#[test]
+fn a_tap_on_the_temperature_or_in_the_gap_does_nothing() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![thermostat(68.5, Some(70.0))];
+
+    assert_eq!(
+        tap_thermostat(&mut screen, &mut tiles, TEMPERATURE_OF_FIRST),
+        None
+    );
+    assert_eq!(
+        tap_thermostat(&mut screen, &mut tiles, IN_THE_GAP_BETWEEN),
+        None
+    );
+    // nothing was left pending, the next real tap starts from 70
+    assert_eq!(
+        tap_thermostat(&mut screen, &mut tiles, PLUS_OF_FIRST),
+        Some(TileRequest::SetTarget {
+            tile_index: 0,
+            target: 71.0
+        })
+    );
+}
+
+#[test]
+fn sliding_off_a_button_cancels_the_tap() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![thermostat(68.5, Some(70.0))];
+    let mut presses = Presses::default();
+
+    presses.press(&mut screen, &mut tiles, PLUS_OF_FIRST.0, PLUS_OF_FIRST.1);
+    let sent = presses.release(&mut screen, &mut tiles, MINUS_OF_FIRST.0, MINUS_OF_FIRST.1);
+
+    assert_eq!(sent, None);
+}
+
+#[test]
+fn a_button_at_its_limit_does_nothing() {
+    let mut screen = Screen::new(2, None);
+    let mut at_max = vec![thermostat(68.5, Some(85.0))];
+    let mut at_min = vec![thermostat(68.5, Some(55.0))];
+
+    assert_eq!(
+        tap_thermostat(&mut screen, &mut at_max, PLUS_OF_FIRST),
+        None
+    );
+    assert_eq!(
+        tap_thermostat(&mut screen, &mut at_min, MINUS_OF_FIRST),
+        None
+    );
+    // the other direction still works
+    assert!(tap_thermostat(&mut screen, &mut at_max, MINUS_OF_FIRST).is_some());
+}
+
+#[test]
+fn a_thermostat_with_no_target_has_buttons_that_do_nothing() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![thermostat(68.5, None)];
+
+    assert_eq!(tap_thermostat(&mut screen, &mut tiles, PLUS_OF_FIRST), None);
+    assert_eq!(
+        tap_thermostat(&mut screen, &mut tiles, MINUS_OF_FIRST),
+        None
+    );
+}
+
+#[test]
+fn a_thermostat_on_another_page_cannot_be_tapped() {
+    let mut screen = Screen::new(2, page_names(&["One", "Two"]));
+    let mut tiles = vec![thermostat(68.5, Some(70.0)).with_page(1)];
+
+    // the buttons are lower on a page with a nav bar, tap where they would be
+    let below_the_bar = (PLUS_OF_FIRST.0, PLUS_OF_FIRST.1 + 104.0);
+
+    assert_eq!(tap_thermostat(&mut screen, &mut tiles, below_the_bar), None);
+
+    screen.show_page(1);
+
+    assert_eq!(
+        tap_thermostat(&mut screen, &mut tiles, below_the_bar),
+        Some(TileRequest::SetTarget {
+            tile_index: 0,
+            target: 71.0
+        })
+    );
+}
+
+#[test]
+fn a_pressed_button_is_drawn_lighter_only_while_the_finger_is_down() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![thermostat(68.5, Some(70.0))];
+    let mut presses = Presses::default();
+    let theme = Theme::dark();
+    let lighter = |tiles: &[Tile]| pixels_with_color(&drawn(tiles), theme.toggle_off);
+
+    let resting = lighter(&tiles);
+    presses.press(&mut screen, &mut tiles, PLUS_OF_FIRST.0, PLUS_OF_FIRST.1);
+    let down = lighter(&tiles);
+    presses.release(&mut screen, &mut tiles, PLUS_OF_FIRST.0, PLUS_OF_FIRST.1);
+    let up = lighter(&tiles);
+
+    // a whole button of 64 by 64 changes color
+    assert!(down > resting + 2000, "resting {resting}, down {down}");
+    assert!(up.abs_diff(resting) < BLENDED_EDGES_AT_MOST);
+}
+
+// How many pixels are clearly amber, with much more red than blue
+// The text is thin and drawn with blended edges, so hardly any pixel is exactly the color
+// The grays and whites of everything else have as much blue as red
+fn amber_pixels(pixmap: &Pixmap) -> usize {
+    pixmap
+        .pixels()
+        .iter()
+        .filter(|pixel| pixel.red() > pixel.blue().saturating_add(60))
+        .count()
+}
+
+#[test]
+fn a_target_that_is_not_confirmed_yet_is_drawn_in_color() {
+    let mut screen = Screen::new(2, None);
+    let mut tiles = vec![thermostat(68.5, Some(70.0))];
+    let in_color = |tiles: &[Tile]| amber_pixels(&drawn(tiles));
+
+    let before = in_color(&tiles);
+    tap_thermostat(&mut screen, &mut tiles, PLUS_OF_FIRST);
+    let waiting = in_color(&tiles);
+    tiles[0].finish_target(Ok(Some(71.0)));
+    let confirmed = in_color(&tiles);
+
+    // the text of the target is drawn in color while waiting, and in white again after
+    assert!(waiting > before + 100, "before {before}, waiting {waiting}");
+    assert!(confirmed.abs_diff(before) < BLENDED_EDGES_AT_MOST);
+}
+
+#[test]
+fn a_thermostat_is_drawn_with_its_buttons_and_text() {
+    let tiles = vec![thermostat(68.5, Some(70.0))];
+    let theme = Theme::dark();
+
+    let frame = drawn(&tiles);
+
+    // two buttons of 64 by 64, give or take the rounded corners and the signs on them
+    let buttons = pixels_with_color(&frame, theme.card_pressed);
+    assert!((6000..=9000).contains(&buttons), "got {buttons}");
+    // the temperature and the target are white
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_thermostat_that_has_not_answered_is_drawn_like_any_tile_waiting() {
+    let tiles = vec![Tile::new(Widget::Climate)];
+    let theme = Theme::dark();
+
+    let frame = drawn(&tiles);
+
+    // no buttons yet, only blended edge pixels of the text can have their color
+    assert!(pixels_with_color(&frame, theme.card_pressed) <= BLENDED_EDGES_AT_MOST);
 }

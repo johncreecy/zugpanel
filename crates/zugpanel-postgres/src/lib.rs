@@ -154,6 +154,7 @@ impl CurrentValueSource for PostgresSource {
             label: self.label.clone(),
             value,
             unit: self.unit.clone(),
+            climate: None,
         })
     }
 

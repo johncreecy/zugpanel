@@ -13,6 +13,9 @@ input_boolean:
   # the state the slow dimmer reports, it is changed late by the scripts below
   slow_dimmer_state:
     name: Slow dimmer state
+  # what the thermostat switches on to heat
+  test_heater:
+    name: Test heater
 
 # numbers, change them with scripts/ha-set.sh
 input_number:
@@ -92,3 +95,23 @@ template:
         unique_id: unavailable_sensor
         state: "1"
         availability: "{{ false }}"
+
+      # the room temperature the thermostat reads, it follows the test temperature
+      - name: Test room temperature
+        unique_id: test_room_temperature
+        unit_of_measurement: C
+        device_class: temperature
+        state: "{{ states('input_number.test_temperature') }}"
+
+# a thermostat in the middle of its range, it heats until the room reaches its target
+climate:
+  - platform: generic_thermostat
+    name: Test thermostat
+    unique_id: test_thermostat
+    heater: input_boolean.test_heater
+    target_sensor: sensor.test_room_temperature
+    min_temp: 10
+    max_temp: 30
+    target_temp: 20
+    target_temp_step: 0.5
+    initial_hvac_mode: heat

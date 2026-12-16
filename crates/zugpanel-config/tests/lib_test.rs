@@ -998,3 +998,116 @@ fn a_postgres_tile_cannot_be_a_toggle() {
 
     assert!(message.contains("home assistant source"), "got: {message}");
 }
+
+// ---------------------------------------------------------------------------
+// thermostats
+// ---------------------------------------------------------------------------
+
+const THERMOSTAT_TILE: &str =
+    "  - label: living room\n    source: home\n    widget: climate\n    entity: climate.example";
+
+#[test]
+fn a_climate_tile_is_a_thermostat_with_a_target_action() {
+    let yaml_text = config_with(HOME_SOURCE, THERMOSTAT_TILE);
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Climate]);
+    assert!(config.target_actions[0].is_some());
+    // it is not a toggle
+    assert!(config.actions[0].is_none());
+}
+
+#[test]
+fn only_a_climate_tile_has_a_target_action() {
+    let yaml_text = config_with(
+        HOME_SOURCE,
+        &format!(
+            "{THERMOSTAT_TILE}\n{TOGGLE_TILE}\n  - label: plain\n    source: home\n    entity: sensor.example"
+        ),
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let has_target: Vec<bool> = config.target_actions.iter().map(Option::is_some).collect();
+    let has_toggle: Vec<bool> = config.actions.iter().map(Option::is_some).collect();
+    assert_eq!(has_target, vec![true, false, false]);
+    assert_eq!(has_toggle, vec![false, true, false]);
+}
+
+#[test]
+fn a_climate_tile_may_name_the_unit_for_a_thermostat_that_does_not_report_one() {
+    let tile = format!("{THERMOSTAT_TILE}\n    unit: F");
+
+    let config = config_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Climate]);
+}
+
+#[test]
+fn another_home_assistant_tile_still_may_not_name_a_unit() {
+    let tile = "  - label: t\n    source: home\n    entity: sensor.example\n    unit: F";
+
+    let message = error_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert!(message.contains("remove unit"), "got: {message}");
+}
+
+#[test]
+fn a_climate_tile_needs_an_entity() {
+    let tile = "  - label: t\n    source: home\n    widget: climate";
+
+    let message = error_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert!(message.contains("no entity"), "got: {message}");
+}
+
+#[test]
+fn a_climate_tile_needs_the_home_assistant_token() {
+    let message = error_from(&config_with(HOME_SOURCE, THERMOSTAT_TILE), None);
+
+    assert!(message.contains("HA_TOKEN"), "got: {message}");
+}
+
+#[test]
+fn a_climate_tile_needs_a_home_assistant_source() {
+    let tile = "  - label: t\n    source: metrics\n    widget: climate\n    query: up";
+
+    let message = error_from(&config_with(METRICS_SOURCE, tile), TOKEN);
+
+    assert!(message.contains("home assistant source"), "got: {message}");
+}
+
+#[test]
+fn a_climate_tile_rejects_a_query() {
+    let tile = format!("{THERMOSTAT_TILE}\n    query: up");
+
+    let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+    assert!(message.contains("no query"), "got: {message}");
+}
+
+#[test]
+fn a_climate_tile_rejects_graph_options() {
+    let tile = format!("{THERMOSTAT_TILE}\n    graph:\n      history: local");
+
+    let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+    assert!(
+        message.contains("graph options need widget: graph"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn thermostats_on_pages_line_up_with_their_tiles() {
+    let yaml_text = format!(
+        "sources:\n{HOME_SOURCE}\npages:\n  - name: One\n    tiles:\n      - label: a\n        source: home\n        entity: sensor.example\n  - name: Two\n    tiles:\n      - label: b\n        source: home\n        widget: climate\n        entity: climate.example\n"
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let has_target: Vec<bool> = config.target_actions.iter().map(Option::is_some).collect();
+    assert_eq!(has_target, vec![false, true]);
+    assert_eq!(config.tile_pages, vec![0, 1]);
+}

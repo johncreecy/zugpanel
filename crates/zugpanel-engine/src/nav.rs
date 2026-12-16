@@ -1,6 +1,6 @@
 use tiny_skia::{Color, Paint, Pixmap, Rect, Transform};
 
-use crate::screen::{NAV_BAR_HEIGHT, TAB_WIDTH};
+use crate::screen::NAV_BAR_HEIGHT;
 use crate::{Screen, TextRenderer, Theme};
 
 const TAB_FONT_SIZE: f32 = 32.0;
@@ -44,7 +44,7 @@ pub(crate) fn draw(
 
         // the name is centered in its tab
         let name_width = text_renderer.measure(name, TAB_FONT_SIZE);
-        let name_left = area.left() + ((TAB_WIDTH - name_width) / 2.0).max(0.0);
+        let name_left = area.left() + ((area.width() - name_width) / 2.0).max(0.0);
         let name_top = area.top() + (NAV_BAR_HEIGHT - TAB_FONT_SIZE * 1.2) / 2.0;
         let name_color = if is_active {
             theme.text
