@@ -1,5 +1,7 @@
 // Touch input from a Linux touchscreen, a finger going down and coming up is reported as a position in screen pixels
 
+use crate::screen::Framebuffer;
+
 /// A finger on the touchscreen, in screen pixels
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Touch {
@@ -96,7 +98,10 @@ fn scale_to_screen(raw: i32, raw_minimum: i32, raw_maximum: i32, screen_size: u3
 pub use linux::watch_touch;
 
 #[cfg(not(target_os = "linux"))]
-pub fn watch_touch(_on_touch: impl FnMut(Touch) + Send + 'static) -> Result<(), String> {
+pub fn watch_touch(
+    _framebuffer: Framebuffer,
+    _on_touch: impl FnMut(Touch) + Send + 'static,
+) -> Result<(), String> {
     Err(String::from("touch input needs linux"))
 }
 
@@ -106,8 +111,7 @@ mod linux {
 
     use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode, SynchronizationCode};
 
-    use super::{RawTouch, Signal, Touch, TouchTracker, scale_to_screen};
-    use crate::screen::read_info;
+    use super::{Framebuffer, RawTouch, Signal, Touch, TouchTracker, scale_to_screen};
 
     // where one touch axis starts and ends, as the touchscreen reports it
     struct AxisRange {
@@ -118,9 +122,12 @@ mod linux {
 
     /// Calls `on_touch` each time a finger goes down on the touchscreen or comes up again
     ///
-    /// The positions are in screen pixels
+    /// The positions are in screen pixels of the framebuffer
     /// The device is read on a background thread
-    pub fn watch_touch(mut on_touch: impl FnMut(Touch) + Send + 'static) -> Result<(), String> {
+    pub fn watch_touch(
+        framebuffer: Framebuffer,
+        mut on_touch: impl FnMut(Touch) + Send + 'static,
+    ) -> Result<(), String> {
         let (mut device, x_axis, y_axis) = find_touchscreen()?;
 
         thread::spawn(move || {
@@ -141,7 +148,7 @@ mod linux {
                     };
 
                     if let Some(raw_touch) = tracker.handle(signal) {
-                        report_touch(&mut on_touch, raw_touch, &x_axis, &y_axis);
+                        report_touch(&framebuffer, &mut on_touch, raw_touch, &x_axis, &y_axis);
                     }
                 }
             }
@@ -173,13 +180,14 @@ mod linux {
     }
 
     fn report_touch(
+        framebuffer: &Framebuffer,
         on_touch: &mut impl FnMut(Touch),
         raw_touch: RawTouch,
         x_axis: &AxisRange,
         y_axis: &AxisRange,
     ) {
         // read the screen size each time, so a change of display mode is followed
-        let screen = match read_info() {
+        let screen = match framebuffer.read_info() {
             Ok(screen) => screen,
             Err(error) => {
                 eprintln!("a touch was ignored, could not read the screen size: {error}");

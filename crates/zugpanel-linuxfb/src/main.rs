@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use zugpanel_config::load;
 use zugpanel_data::{PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
-use zugpanel_linuxfb::Touch;
+use zugpanel_linuxfb::{Framebuffer, Touch};
 use zugpanel_metrics::{FetchKind, Metrics};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5); // how often each source is asked for a value
@@ -27,6 +27,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             Some(metrics)
         }
         None => None,
+    };
+
+    // the screen to draw on, /dev/fb0 unless the config names another
+    let framebuffer = match &config.display.framebuffer {
+        Some(device_path) => Framebuffer::new(device_path)?,
+        None => Framebuffer::default(),
     };
 
     let tile_labels = config.tile_labels;
@@ -54,7 +60,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // a panel with no touchscreen still shows its tiles
     let tap_sender = events_sender.clone();
-    let touch_started = zugpanel_linuxfb::watch_touch(move |touch| {
+    let touch_started = zugpanel_linuxfb::watch_touch(framebuffer.clone(), move |touch| {
         let event = match touch {
             Touch::Down { x, y } => PanelEvent::Press { x, y },
             Touch::Up { x, y } => PanelEvent::Release { x, y },
@@ -71,7 +77,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut render_duration = Duration::ZERO;
 
         let frame_started = Instant::now();
-        zugpanel_linuxfb::render(|width, height| {
+        zugpanel_linuxfb::render(&framebuffer, |width, height| {
             if let Some(metrics) = &metrics {
                 metrics.set_display_size(width, height);
             }

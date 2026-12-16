@@ -1111,3 +1111,68 @@ fn thermostats_on_pages_line_up_with_their_tiles() {
     assert_eq!(has_target, vec![false, true]);
     assert_eq!(config.tile_pages, vec![0, 1]);
 }
+
+// ---------------------------------------------------------------------------
+// display
+// ---------------------------------------------------------------------------
+
+fn config_with_display(display_block: &str) -> String {
+    format!("{display_block}\nsources:\n{HOME_SOURCE}\ntiles:\n{METRICS_TILES}\n")
+}
+
+#[test]
+fn a_config_with_no_display_block_uses_the_default_framebuffer() {
+    let config = config_from(VALID_CONFIG, TOKEN);
+
+    assert_eq!(config.display.framebuffer, None);
+}
+
+#[test]
+fn a_display_block_names_the_framebuffer() {
+    let yaml_text = config_with_display("display:\n  framebuffer: /dev/fb1");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.display.framebuffer.as_deref(), Some("/dev/fb1"));
+}
+
+#[test]
+fn a_display_block_without_a_framebuffer_uses_the_default() {
+    let yaml_text = config_with_display("display: {}");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.display.framebuffer, None);
+}
+
+#[test]
+fn spaces_around_the_framebuffer_are_dropped() {
+    let yaml_text = config_with_display("display:\n  framebuffer: \"  /dev/fb2 \"");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.display.framebuffer.as_deref(), Some("/dev/fb2"));
+}
+
+#[test]
+fn an_empty_framebuffer_is_rejected() {
+    for empty in ["\"\"", "\"   \""] {
+        let yaml_text = config_with_display(&format!("display:\n  framebuffer: {empty}"));
+
+        let message = error_from(&yaml_text, TOKEN);
+
+        assert!(
+            message.contains("framebuffer must not be empty"),
+            "got: {message}"
+        );
+    }
+}
+
+#[test]
+fn an_unknown_display_setting_is_rejected() {
+    let yaml_text = config_with_display("display:\n  framebufer: /dev/fb1");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("framebufer"), "got: {message}");
+}

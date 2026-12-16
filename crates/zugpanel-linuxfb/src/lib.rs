@@ -3,17 +3,16 @@
 mod screen;
 mod touch;
 
+pub use screen::Framebuffer;
 pub use touch::{Touch, watch_touch};
 
 use std::error::Error;
 use std::fs::OpenOptions;
 use std::io::Write;
 
-use screen::{Info, read_info};
+use screen::Info;
 use tiny_skia::{Pixmap, PremultipliedColorU8};
 use zugpanel_engine::{pixel_to_0rgb, pixel_to_rgb565};
-
-const FB_DEVICE: &str = "/dev/fb0"; // linux framebuffer
 
 /// Format each pixel is stored
 /// These names come from the Linux kernels Direct Rendering Manager formats
@@ -35,17 +34,20 @@ impl PixelFormat {
 }
 
 /// Draw one frame and write it to the linux framebuffer
-pub fn render(draw: impl FnOnce(u32, u32) -> Option<Pixmap>) -> Result<(), Box<dyn Error>> {
-    let info = read_info()?;
-    // println!(
-    //     "display info: {FB_DEVICE} {}x{} {}bpp",
-    //     info.width, info.height, info.bits_per_pixel
-    // );
+pub fn render(
+    framebuffer: &Framebuffer,
+    draw: impl FnOnce(u32, u32) -> Option<Pixmap>,
+) -> Result<(), Box<dyn Error>> {
+    let info = framebuffer.read_info()?;
 
     let pixmap = draw(info.width, info.height).ok_or("draw callback returned no frame")?;
     let bytes = frame_bytes(&pixmap, &info)?;
 
-    let mut device = OpenOptions::new().write(true).open(FB_DEVICE)?;
+    let device_path = framebuffer.device_path();
+    let mut device = OpenOptions::new()
+        .write(true)
+        .open(device_path)
+        .map_err(|error| format!("could not open {}: {error}", device_path.display()))?;
     device.write_all(&bytes)?;
     Ok(())
 }

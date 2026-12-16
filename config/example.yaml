@@ -4,6 +4,15 @@ layout:
   # how many tiles go side by side before wrapping to a new row
   columns: 2
 
+# Currently this is designed for a console OS with no desktop, like Raspberry Pi OS Lite
+# if your OS runs X11 or a Wayland compositor, the desktop owns the screen and /dev/fb0 isn't shown
+# Direct Rendering Manager devices (/dev/dri/card0) are not supported yet
+# TODO: support Direct Rendering Manager devices (/dev/dri/card0), for a system with no /dev/fb0
+#
+# If you have multiple attached displays and want to specify another one:
+# display:
+#   framebuffer: /dev/fb1
+
 # optional, expose this panel's own metrics for prometheus to scrape at http://<panel>:8082/metrics
 # leave it out to turn it off
 # metrics:

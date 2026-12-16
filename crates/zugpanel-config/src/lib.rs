@@ -25,6 +25,13 @@ pub struct MetricsConfig {
     pub device: String,
 }
 
+/// Which screen a panel draws on, only used by the linux framebuffer panel
+#[derive(Default)]
+pub struct DisplayConfig {
+    /// The framebuffer device to draw on, like /dev/fb1, `None` to use /dev/fb0
+    pub framebuffer: Option<String>,
+}
+
 /// The layout and datasources
 ///
 /// `tile_labels`, `widgets`, `sources`, `actions`, `target_actions` and `tile_pages` have one entry per tile
@@ -37,6 +44,7 @@ pub struct Config {
     pub tile_pages: Vec<usize>,
     /// `None` when the file has no metrics block
     pub metrics: Option<MetricsConfig>,
+    pub display: DisplayConfig,
     pub tile_labels: Vec<String>,
     pub widgets: Vec<Widget>,
     pub sources: Vec<Box<dyn CurrentValueSource>>,
@@ -84,6 +92,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     let FlatTiles { page_names, tiles } = flatten_tiles(&file_config)?;
 
     let metrics = build_metrics(file_config.metrics.as_ref())?;
+    let display = build_display(file_config.display.as_ref())?;
 
     let mut tile_pages = Vec::new();
     let mut tile_labels = Vec::new();
@@ -155,6 +164,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         pages: page_names,
         tile_pages,
         metrics,
+        display,
         tile_labels,
         widgets,
         sources,
@@ -223,6 +233,22 @@ fn flatten_tiles(file_config: &FileConfig) -> Result<FlatTiles<'_>, String> {
             })
         }
     }
+}
+
+fn build_display(file_display: Option<&FileDisplay>) -> Result<DisplayConfig, String> {
+    let Some(framebuffer) = file_display.and_then(|display| display.framebuffer.as_ref()) else {
+        return Ok(DisplayConfig::default());
+    };
+
+    if framebuffer.trim().is_empty() {
+        return Err(String::from(
+            "display framebuffer must not be empty, leave it out to use /dev/fb0",
+        ));
+    }
+
+    Ok(DisplayConfig {
+        framebuffer: Some(framebuffer.trim().to_string()),
+    })
 }
 
 fn build_metrics(file_metrics: Option<&FileMetrics>) -> Result<Option<MetricsConfig>, String> {
@@ -587,6 +613,7 @@ struct FileConfig {
     #[serde(default)]
     layout: FileLayout,
     metrics: Option<FileMetrics>,
+    display: Option<FileDisplay>,
     sources: BTreeMap<String, FileSource>,
     // a plain list of tiles, or pages that each have their own tiles, one of the two
     tiles: Option<Vec<FileTile>>,
@@ -598,6 +625,12 @@ struct FileConfig {
 struct FilePage {
     name: String,
     tiles: Vec<FileTile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileDisplay {
+    framebuffer: Option<String>,
 }
 
 #[derive(Deserialize)]
