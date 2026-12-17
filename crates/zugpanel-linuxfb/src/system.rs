@@ -9,18 +9,51 @@ const LOAD_PATH: &str = "/proc/loadavg";
 const MEMORY_PATH: &str = "/proc/meminfo";
 const TEMPERATURE_PATH: &str = "/sys/class/thermal/thermal_zone0/temp";
 const HARDWARE_MONITORS_DIR: &str = "/sys/class/hwmon";
+const CPU_TIMES_PATH: &str = "/proc/stat";
+const HOSTNAME_PATH: &str = "/proc/sys/kernel/hostname";
 
 // The name of the sensor that reports the power supply of a Raspberry Pi
 const VOLTAGE_SENSOR_NAME: &str = "rpi_volt";
 
+/// Remembers the cpu times of the last reading, how busy the cpu is is the change between two readings
+#[derive(Default)]
+pub struct CpuMeter {
+    previous: Option<CpuTimes>,
+}
+
+impl CpuMeter {
+    /// How busy the cpu has been since the last call, from 0 to 100
+    /// The first call has nothing to compare with and gives None
+    pub fn read(&mut self) -> Option<f32> {
+        let current = read_text(CPU_TIMES_PATH).and_then(|text| parse_cpu_times(&text))?;
+
+        let used_percent = self
+            .previous
+            .and_then(|previous| cpu_used_percent(previous, current));
+
+        // two readings with no time between them keep the older one, so the next has something to compare with
+        if used_percent.is_some() || self.previous.is_none() {
+            self.previous = Some(current);
+        }
+
+        used_percent
+    }
+}
+
 /// Reads what the machine reports about itself
 /// A number the machine does not have, like the power sensor on a Mac or a Pi without one, is None
-pub fn read_system_info() -> SystemInfo {
+pub fn read_system_info(cpu_meter: &mut CpuMeter) -> SystemInfo {
+    let memory_text = read_text(MEMORY_PATH);
+
     SystemInfo {
+        hostname: read_text(HOSTNAME_PATH).and_then(|text| parse_hostname(&text)),
+        cpu_used_percent: cpu_meter.read(),
         cpu_temperature_celsius: read_text(TEMPERATURE_PATH)
             .and_then(|text| parse_cpu_temperature(&text)),
-        memory_used_percent: read_text(MEMORY_PATH)
-            .and_then(|text| parse_memory_used_percent(&text)),
+        memory_used_percent: memory_text.as_deref().and_then(parse_memory_used_percent),
+        memory_total_kilobytes: memory_text
+            .as_deref()
+            .and_then(parse_memory_total_kilobytes),
         load_average: read_text(LOAD_PATH).and_then(|text| parse_load_average(&text)),
         uptime: read_text(UPTIME_PATH).and_then(|text| parse_uptime(&text)),
         undervoltage: read_undervoltage(Path::new(HARDWARE_MONITORS_DIR)),
@@ -28,7 +61,7 @@ pub fn read_system_info() -> SystemInfo {
 }
 
 // The text of a file, or None when it is missing or cannot be read
-fn read_text(path: impl AsRef<Path>) -> Option<String> {
+pub(crate) fn read_text(path: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(path).ok()
 }
 
@@ -87,6 +120,70 @@ pub fn parse_memory_used_percent(text: &str) -> Option<f32> {
     let used_kilobytes = total_kilobytes.saturating_sub(available_kilobytes);
 
     Some(used_kilobytes as f32 / total_kilobytes as f32 * 100.0)
+}
+
+/// The memory of the machine in kilobytes, from the text of /proc/meminfo
+pub fn parse_memory_total_kilobytes(text: &str) -> Option<u64> {
+    find_kilobytes(text, "MemTotal:")
+}
+
+/// The name of the machine, from the text of /proc/sys/kernel/hostname
+pub fn parse_hostname(text: &str) -> Option<String> {
+    let hostname = text.trim();
+
+    if hostname.is_empty() {
+        None
+    } else {
+        Some(hostname.to_string())
+    }
+}
+
+/// How many ticks the cpu has spent in total and how many of them idle
+/// The ticks only ever count up, so what the cpu did in a time is the difference of two readings
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CpuTimes {
+    pub total: u64,
+    pub idle: u64,
+}
+
+/// The cpu times of all cores together, from the text of /proc/stat
+/// The first line looks like "cpu  4705 150 1120 16250 520 0 17 0 0 0", the numbers are
+/// user, nice, system, idle, iowait, irq, softirq, steal, guest and guest_nice
+pub fn parse_cpu_times(text: &str) -> Option<CpuTimes> {
+    let line = text.lines().next()?;
+    let mut fields = line.split_whitespace();
+
+    if fields.next()? != "cpu" {
+        return None;
+    }
+
+    let ticks: Vec<u64> = fields
+        .map(|field| field.parse().ok())
+        .collect::<Option<_>>()?;
+
+    // guest time is already part of user time, so only the first 8 numbers are added
+    if ticks.len() < 5 {
+        return None;
+    }
+    let total = ticks.iter().take(8).sum();
+    let idle = ticks[3] + ticks[4];
+
+    Some(CpuTimes { total, idle })
+}
+
+/// How busy the cpu was between two readings, from 0 to 100
+/// None when no time passed, or when the counters went backwards
+pub fn cpu_used_percent(previous: CpuTimes, current: CpuTimes) -> Option<f32> {
+    let total = current.total.checked_sub(previous.total)?;
+    let idle = current.idle.checked_sub(previous.idle)?;
+
+    if total == 0 {
+        return None;
+    }
+
+    let busy = total.saturating_sub(idle);
+
+    Some((busy as f32 / total as f32 * 100.0).clamp(0.0, 100.0))
 }
 
 // The number of a line like "MemTotal:        3886760 kB"

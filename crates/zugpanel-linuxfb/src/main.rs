@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use zugpanel_config::load;
 use zugpanel_data::{PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{FrameStats, Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
-use zugpanel_linuxfb::{Framebuffer, Touch};
+use zugpanel_linuxfb::{CpuMeter, Framebuffer, Touch};
 use zugpanel_metrics::{FetchKind, Metrics};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5); // how often each source is asked for a value
@@ -37,6 +37,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let tile_labels = config.tile_labels;
     let has_system_tile = config.widgets.contains(&Widget::System);
+    let has_network_tile = config.widgets.contains(&Widget::Network);
     let history_requests = config.widgets.iter().map(Widget::history_request).collect();
     let mut tiles: Vec<Tile> = config
         .widgets
@@ -73,7 +74,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("touch input is off: {message}");
     }
 
-    let mut frame_stats = FrameStats::default();
+    let mut frame_stats = FrameStats::new(POLL_INTERVAL);
+
+    // the cpu use is the change between two readings, so the first reading is taken here
+    let mut cpu_meter = CpuMeter::default();
+    if has_system_tile {
+        cpu_meter.read();
+    }
     // the first frame is always drawn, after that only when something on the screen changed
     let mut needs_redraw = true;
     loop {
@@ -97,9 +104,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 
             // system tile
             if has_system_tile {
-                let system_info = zugpanel_linuxfb::read_system_info();
+                let system_info = zugpanel_linuxfb::read_system_info(&mut cpu_meter);
                 for tile in &mut tiles {
-                    tile.set_system_info(system_info);
+                    tile.set_system_info(system_info.clone());
+                }
+            }
+
+            if has_network_tile {
+                let network_info = zugpanel_linuxfb::read_network_info();
+                for tile in &mut tiles {
+                    tile.set_network_info(network_info.clone());
                 }
             }
 

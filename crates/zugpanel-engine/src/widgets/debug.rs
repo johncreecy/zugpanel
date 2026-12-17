@@ -6,7 +6,7 @@ use super::{LABEL_FONT_SIZE, TILE_PADDING};
 use crate::{TextRenderer, Theme, Tile};
 
 // the title of the tile
-const TITLE: &str = "Render info";
+const TITLE: &str = "Engine info";
 
 // the lines of numbers, the first line is this far below the top of the tile
 const LINES_TOP_OFFSET: f32 = 88.0;
@@ -22,6 +22,8 @@ pub struct DebugInfo {
     pub write_time: Duration,
     /// How many frames have been drawn since the panel started
     pub frames_drawn: u64,
+    /// How often each source is asked for a value
+    pub poll_interval: Duration,
 }
 
 /// Draws a title with a line of text for each number
@@ -63,7 +65,17 @@ fn lines(info: &DebugInfo) -> Vec<String> {
         format!("render: {}", milliseconds_text(info.render_time)),
         format!("write: {}", milliseconds_text(info.write_time)),
         format!("frames: {}", info.frames_drawn),
+        format!("poll: {}", interval_text(info.poll_interval)),
     ]
+}
+
+// Like "5 s", or "500 ms" when it is not a whole number of seconds
+fn interval_text(interval: Duration) -> String {
+    if interval.subsec_millis() == 0 {
+        format!("{} s", interval.as_secs())
+    } else {
+        format!("{} ms", interval.as_millis())
+    }
 }
 
 // Like "12.3 ms", one decimal is enough to see one frame take longer than the last
@@ -105,7 +117,7 @@ mod tests {
     fn nothing_drawn_yet_shows_zeros() {
         assert_eq!(
             lines(&DebugInfo::default()),
-            vec!["render: 0.0 ms", "write: 0.0 ms", "frames: 0"]
+            vec!["render: 0.0 ms", "write: 0.0 ms", "frames: 0", "poll: 0 s"]
         );
     }
 
@@ -115,11 +127,29 @@ mod tests {
             render_time: Duration::from_micros(8_200),
             write_time: Duration::from_micros(15_700),
             frames_drawn: 4821,
+            poll_interval: Duration::from_secs(5),
         };
 
         assert_eq!(
             lines(&info),
-            vec!["render: 8.2 ms", "write: 15.7 ms", "frames: 4821"]
+            vec![
+                "render: 8.2 ms",
+                "write: 15.7 ms",
+                "frames: 4821",
+                "poll: 5 s"
+            ]
         );
+    }
+
+    #[test]
+    fn a_whole_number_of_seconds_is_shown_in_seconds() {
+        assert_eq!(interval_text(Duration::from_secs(5)), "5 s");
+        assert_eq!(interval_text(Duration::from_secs(60)), "60 s");
+    }
+
+    #[test]
+    fn an_interval_that_is_not_whole_seconds_is_shown_in_milliseconds() {
+        assert_eq!(interval_text(Duration::from_millis(500)), "500 ms");
+        assert_eq!(interval_text(Duration::from_millis(1500)), "1500 ms");
     }
 }

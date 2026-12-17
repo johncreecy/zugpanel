@@ -55,7 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut presses = Presses::default();
     let animating = Rc::new(Cell::new(false));
     let mouse_sender = events_sender;
-    let mut frame_stats = FrameStats::default();
+    let mut frame_stats = FrameStats::new(POLL_INTERVAL);
 
     zugpanel_mac::run(
         "zugpanel",

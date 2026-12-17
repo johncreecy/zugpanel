@@ -6,9 +6,18 @@ use crate::DebugInfo;
 #[derive(Default)]
 pub struct FrameStats {
     frames_drawn: u64,
+    poll_interval: Duration,
 }
 
 impl FrameStats {
+    /// `poll_interval` is how often the sources are asked for a value, the debug widget shows it
+    pub fn new(poll_interval: Duration) -> FrameStats {
+        FrameStats {
+            frames_drawn: 0,
+            poll_interval,
+        }
+    }
+
     /// Call this once after each frame is on the screen
     ///
     /// `render_time` is how long the drawing took
@@ -20,6 +29,7 @@ impl FrameStats {
             render_time,
             write_time: frame_time.saturating_sub(render_time),
             frames_drawn: self.frames_drawn,
+            poll_interval: self.poll_interval,
         }
     }
 }

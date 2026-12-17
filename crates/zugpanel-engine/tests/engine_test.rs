@@ -1,9 +1,10 @@
+use std::net::IpAddr;
 use std::time::Duration;
 
 use tiny_skia::Pixmap;
 use zugpanel_data::{Climate, Reading, TileRequest};
 use zugpanel_engine::{
-    DebugInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile, Widget, render,
+    DebugInfo, NetworkInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile, Widget, render,
     toggle_tile_at,
 };
 
@@ -1011,6 +1012,7 @@ fn debug_tile(render_micros: u64, write_micros: u64, frames_drawn: u64) -> Tile 
         render_time: Duration::from_micros(render_micros),
         write_time: Duration::from_micros(write_micros),
         frames_drawn,
+        poll_interval: Duration::from_secs(5),
     });
     tile
 }
@@ -1291,11 +1293,14 @@ fn a_tap_on_a_tile_past_the_last_row_finds_nothing() {
 fn system_tile(temperature: f32, memory_percent: f32) -> Tile {
     let mut tile = Tile::new(Widget::System);
     tile.set_system_info(SystemInfo {
+        cpu_used_percent: Some(23.0),
         cpu_temperature_celsius: Some(temperature),
         memory_used_percent: Some(memory_percent),
+        memory_total_kilobytes: Some(3_886_760),
         load_average: Some(0.45),
         uptime: Some(Duration::from_secs(3 * 3_600)),
         undervoltage: Some(false),
+        hostname: Some(String::from("panel")),
     });
     tile
 }
@@ -1343,4 +1348,65 @@ fn a_system_tile_does_not_draw_like_a_debug_tile() {
     let debug = drawn(&[Tile::new(Widget::Debug)]);
 
     assert_ne!(system.data(), debug.data());
+}
+
+// ---------------------------------------------------------------------------
+// network
+// ---------------------------------------------------------------------------
+
+// A network tile that has been given what the panel knows about its network
+fn network_tile(address: [u8; 4]) -> Tile {
+    let mut tile = Tile::new(Widget::Network);
+    tile.set_network_info(NetworkInfo {
+        interface: Some(String::from("eth0")),
+        address: Some(IpAddr::from(address)),
+        gateway: Some(IpAddr::from([192, 168, 1, 1])),
+        dns: Some(IpAddr::from([9, 9, 9, 9])),
+    });
+    tile
+}
+
+#[test]
+fn a_network_tile_draws_its_title_and_lines() {
+    let theme = Theme::dark();
+    let tiles = vec![network_tile([192, 168, 1, 20])];
+
+    let frame = drawn(&tiles);
+
+    // a title and four lines of white text
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_network_tile_that_knows_nothing_yet_still_draws_its_lines() {
+    let theme = Theme::dark();
+    let tiles = vec![Tile::new(Widget::Network)];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_new_address_changes_what_a_network_tile_draws() {
+    let before = drawn(&[network_tile([192, 168, 1, 20])]);
+    let after = drawn(&[network_tile([10, 0, 0, 7])]);
+
+    assert_ne!(before.data(), after.data());
+}
+
+#[test]
+fn the_same_network_draws_the_same_network_tile() {
+    let first = drawn(&[network_tile([192, 168, 1, 20])]);
+    let second = drawn(&[network_tile([192, 168, 1, 20])]);
+
+    assert_eq!(first.data(), second.data());
+}
+
+#[test]
+fn a_network_tile_does_not_draw_like_a_system_tile() {
+    let network = drawn(&[Tile::new(Widget::Network)]);
+    let system = drawn(&[Tile::new(Widget::System)]);
+
+    assert_ne!(network.data(), system.data());
 }

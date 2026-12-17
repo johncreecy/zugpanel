@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use zugpanel_data::{Climate, HistoryPoint, Reading};
 
-use crate::widgets::{Button, DebugInfo, SystemInfo};
+use crate::widgets::{Button, DebugInfo, NetworkInfo, SystemInfo};
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
 
 // targets are steps of a few tenths at most, a difference below this is no difference
@@ -34,6 +34,8 @@ pub struct Tile {
     pub(crate) debug_info: DebugInfo,
     // system info tile
     pub(crate) system_info: SystemInfo,
+    // what the network widget shows, the main loop sets it before a frame
+    pub(crate) network_info: NetworkInfo,
 }
 
 impl Tile {
@@ -51,6 +53,7 @@ impl Tile {
             target_requests: 0,
             debug_info: DebugInfo::default(),
             system_info: SystemInfo::default(),
+            network_info: NetworkInfo::default(),
         }
     }
 
@@ -67,6 +70,11 @@ impl Tile {
 
     pub fn set_system_info(&mut self, system_info: SystemInfo) {
         self.system_info = system_info;
+    }
+
+    /// Gives the network widget what the panel knows about its network
+    pub fn set_network_info(&mut self, network_info: NetworkInfo) {
+        self.network_info = network_info;
     }
 
     /// Stores a new result

@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 use zugpanel_linuxfb::{
-    parse_cpu_temperature, parse_load_average, parse_memory_used_percent, parse_undervoltage,
-    parse_uptime,
+    CpuTimes, cpu_used_percent, parse_cpu_temperature, parse_cpu_times, parse_hostname,
+    parse_load_average, parse_memory_total_kilobytes, parse_memory_used_percent,
+    parse_undervoltage, parse_uptime,
 };
 
 // the real text of the files on a Raspberry Pi 4
@@ -174,4 +175,159 @@ fn anything_else_is_not_known() {
     assert_eq!(parse_undervoltage("2"), None);
     assert_eq!(parse_undervoltage(""), None);
     assert_eq!(parse_undervoltage("yes"), None);
+}
+
+// memory total
+
+#[test]
+fn the_memory_total_is_in_kilobytes() {
+    assert_eq!(parse_memory_total_kilobytes(MEMINFO_FILE), Some(3_886_760));
+}
+
+#[test]
+fn memory_info_without_a_total_has_no_total() {
+    assert_eq!(parse_memory_total_kilobytes("MemFree: 500 kB\n"), None);
+    assert_eq!(parse_memory_total_kilobytes(""), None);
+}
+
+// hostname
+
+#[test]
+fn the_hostname_loses_its_newline() {
+    assert_eq!(
+        parse_hostname("zugpanel2\n"),
+        Some(String::from("zugpanel2"))
+    );
+}
+
+#[test]
+fn an_empty_hostname_is_not_known() {
+    assert_eq!(parse_hostname(""), None);
+    assert_eq!(parse_hostname("\n"), None);
+}
+
+// cpu times
+
+// the first line of /proc/stat on a Raspberry Pi 4, the lines of the single cores follow it
+const STAT_FILE: &str = "cpu  147708 26 19428 17715971 624 0 2688 0 0 0\n\
+cpu0 36000 6 4800 4428000 150 0 700 0 0 0\n\
+intr 12345\n";
+
+#[test]
+fn the_cpu_times_add_up_all_the_ticks_and_the_idle_ones() {
+    // total: 147708 + 26 + 19428 + 17715971 + 624 + 0 + 2688 + 0 = 17886445, idle: 17715971 + 624
+    assert_eq!(
+        parse_cpu_times(STAT_FILE),
+        Some(CpuTimes {
+            total: 17_886_445,
+            idle: 17_716_595
+        })
+    );
+}
+
+#[test]
+fn the_guest_ticks_are_not_counted_twice() {
+    // guest and guest_nice (the last two) are already inside user and nice
+    let with_guest = "cpu  100 0 100 700 100 0 0 0 500 500\n";
+
+    assert_eq!(
+        parse_cpu_times(with_guest),
+        Some(CpuTimes {
+            total: 1000,
+            idle: 800
+        })
+    );
+}
+
+#[test]
+fn an_older_kernel_with_fewer_columns_is_read_too() {
+    assert_eq!(
+        parse_cpu_times("cpu  10 0 10 70 10\n"),
+        Some(CpuTimes {
+            total: 100,
+            idle: 80
+        })
+    );
+}
+
+#[test]
+fn cpu_times_that_are_not_the_total_line_are_not_known() {
+    assert_eq!(parse_cpu_times("cpu0 1 2 3 4 5\n"), None);
+    assert_eq!(parse_cpu_times("intr 5\n"), None);
+    assert_eq!(parse_cpu_times(""), None);
+}
+
+#[test]
+fn cpu_times_with_too_few_or_broken_numbers_are_not_known() {
+    assert_eq!(parse_cpu_times("cpu  1 2 3\n"), None);
+    assert_eq!(parse_cpu_times("cpu  1 2 x 4 5\n"), None);
+}
+
+// cpu use
+
+#[test]
+fn a_cpu_that_was_busy_a_quarter_of_the_time_is_twenty_five_percent() {
+    let before = CpuTimes {
+        total: 1000,
+        idle: 800,
+    };
+    let after = CpuTimes {
+        total: 1400,
+        idle: 1100,
+    };
+
+    // 400 ticks passed, 300 of them idle
+    assert_close(cpu_used_percent(before, after).unwrap_or(f32::NAN), 25.0);
+}
+
+#[test]
+fn a_cpu_that_was_only_idle_is_zero_percent() {
+    let before = CpuTimes {
+        total: 1000,
+        idle: 800,
+    };
+    let after = CpuTimes {
+        total: 1100,
+        idle: 900,
+    };
+
+    assert_close(cpu_used_percent(before, after).unwrap_or(f32::NAN), 0.0);
+}
+
+#[test]
+fn a_cpu_that_was_never_idle_is_a_hundred_percent() {
+    let before = CpuTimes {
+        total: 1000,
+        idle: 800,
+    };
+    let after = CpuTimes {
+        total: 1100,
+        idle: 800,
+    };
+
+    assert_close(cpu_used_percent(before, after).unwrap_or(f32::NAN), 100.0);
+}
+
+#[test]
+fn no_time_between_two_readings_is_not_known() {
+    let times = CpuTimes {
+        total: 1000,
+        idle: 800,
+    };
+
+    assert_eq!(cpu_used_percent(times, times), None);
+}
+
+#[test]
+fn counters_that_went_backwards_are_not_known() {
+    let before = CpuTimes {
+        total: 1000,
+        idle: 800,
+    };
+    let after = CpuTimes {
+        total: 500,
+        idle: 400,
+    };
+
+    assert_eq!(cpu_used_percent(before, after), None);
 }

@@ -1,6 +1,7 @@
 mod climate;
 mod debug;
 mod graph;
+mod network;
 mod system;
 mod toggle;
 
@@ -14,6 +15,7 @@ use crate::{TextRenderer, Theme, Tile};
 pub(crate) use climate::{Button, button_at as climate_button_at};
 pub use debug::DebugInfo;
 pub use graph::{GraphOptions, History, Scale};
+pub use network::NetworkInfo;
 pub use system::SystemInfo;
 
 // layout of the text inside a tile
@@ -43,6 +45,8 @@ pub enum Widget {
     /// A debug widget with internal info about zugpanel, like render time
     Debug,
     System,
+    /// A network widget with the address of the panel, its gateway and its name server
+    Network,
 }
 
 impl Widget {
@@ -89,6 +93,10 @@ pub(crate) fn draw(
         }
         Widget::System => {
             system::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
+        Widget::Network => {
+            network::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
     }

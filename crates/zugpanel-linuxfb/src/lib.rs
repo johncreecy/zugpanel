@@ -1,13 +1,16 @@
 // Show one frame on Linux framebuffer
 
+mod network;
 mod screen;
 mod system;
 mod touch;
 
+pub use network::{DefaultRoute, parse_default_route, parse_first_name_server, read_network_info};
 pub use screen::Framebuffer;
 pub use system::{
-    parse_cpu_temperature, parse_load_average, parse_memory_used_percent, parse_undervoltage,
-    parse_uptime, read_system_info,
+    CpuMeter, CpuTimes, cpu_used_percent, parse_cpu_temperature, parse_cpu_times, parse_hostname,
+    parse_load_average, parse_memory_total_kilobytes, parse_memory_used_percent,
+    parse_undervoltage, parse_uptime, read_system_info,
 };
 pub use touch::{Touch, watch_touch};
 

@@ -1,0 +1,12 @@
+# A panel with the network tile next to the system tile, they need no other service
+# Run it on the Mac with: ZUGPANEL_CONFIG=config/test/network.yaml cargo run -p zugpanel-mac
+# A Mac shows n/a for the lines it cannot read, a Raspberry Pi shows real values
+
+layout:
+  columns: 2
+
+tiles:
+  - label: Network
+    widget: network
+  - label: System
+    widget: system

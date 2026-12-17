@@ -48,3 +48,21 @@ fn a_frame_that_seems_shorter_than_its_drawing_has_no_write_time() {
 
     assert_eq!(info.write_time, Duration::ZERO);
 }
+
+#[test]
+fn the_poll_interval_is_passed_on_to_the_numbers() {
+    let mut frame_stats = FrameStats::new(Duration::from_secs(5));
+
+    let info = frame_stats.finish_frame(Duration::from_millis(8), Duration::from_millis(20));
+
+    assert_eq!(info.poll_interval, Duration::from_secs(5));
+}
+
+#[test]
+fn a_frame_counter_made_with_new_starts_at_zero() {
+    let mut frame_stats = FrameStats::new(Duration::from_secs(5));
+
+    let info = frame_stats.finish_frame(Duration::from_millis(8), Duration::from_millis(20));
+
+    assert_eq!(info.frames_drawn, 1);
+}
