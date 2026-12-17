@@ -1,0 +1,12 @@
+# A panel with the system tile next to the debug tile, they need no other service
+# Run it on the Mac with: ZUGPANEL_CONFIG=config/test/system.yaml cargo run -p zugpanel-mac
+# A Mac shows n/a for every line of the system tile, a Raspberry Pi shows real numbers
+
+layout:
+  columns: 2
+
+tiles:
+  - label: System
+    widget: system
+  - label: Debug
+    widget: debug

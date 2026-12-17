@@ -11,7 +11,7 @@ pub use presses::Presses;
 pub use screen::Screen;
 pub use text::TextRenderer;
 pub use tile::Tile;
-pub use widgets::{DebugInfo, GraphOptions, History, Scale, Widget};
+pub use widgets::{DebugInfo, GraphOptions, History, Scale, SystemInfo, Widget};
 
 use screen::visible_tiles;
 use tiny_skia::{

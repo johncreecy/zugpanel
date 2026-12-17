@@ -1,9 +1,14 @@
 // Show one frame on Linux framebuffer
 
 mod screen;
+mod system;
 mod touch;
 
 pub use screen::Framebuffer;
+pub use system::{
+    parse_cpu_temperature, parse_load_average, parse_memory_used_percent, parse_undervoltage,
+    parse_uptime, read_system_info,
+};
 pub use touch::{Touch, watch_touch};
 
 use std::error::Error;

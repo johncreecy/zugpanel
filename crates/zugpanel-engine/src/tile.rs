@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use zugpanel_data::{Climate, HistoryPoint, Reading};
 
-use crate::widgets::{Button, DebugInfo};
+use crate::widgets::{Button, DebugInfo, SystemInfo};
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
 
 // targets are steps of a few tenths at most, a difference below this is no difference
@@ -32,6 +32,8 @@ pub struct Tile {
     pub(crate) target_requests: u32,
     // what the debug widget shows, the main loop sets it after each frame
     pub(crate) debug_info: DebugInfo,
+    // system info tile
+    pub(crate) system_info: SystemInfo,
 }
 
 impl Tile {
@@ -48,6 +50,7 @@ impl Tile {
             pending_target: None,
             target_requests: 0,
             debug_info: DebugInfo::default(),
+            system_info: SystemInfo::default(),
         }
     }
 
@@ -60,6 +63,10 @@ impl Tile {
     /// Gives the debug widget the numbers of the latest frame
     pub fn set_debug_info(&mut self, debug_info: DebugInfo) {
         self.debug_info = debug_info;
+    }
+
+    pub fn set_system_info(&mut self, system_info: SystemInfo) {
+        self.system_info = system_info;
     }
 
     /// Stores a new result

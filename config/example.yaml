@@ -89,6 +89,10 @@ tiles:
   # it has no source, and is redrawn each time the sources are asked, so its numbers are a few seconds old
   - label: Debug
     widget: debug
+  # the machine the panel runs on, its cpu temperature, memory in use, load, uptime and power supply
+  # it has no source either, and shows n/a for what the machine does not report, like everything on a Mac
+  - label: System
+    widget: system
 
 # or group the tiles into pages, with a nav bar across the top to switch between them
 # use either tiles or pages, not both, each page needs a name and at least one tile

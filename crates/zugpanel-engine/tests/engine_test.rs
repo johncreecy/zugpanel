@@ -3,7 +3,8 @@ use std::time::Duration;
 use tiny_skia::Pixmap;
 use zugpanel_data::{Climate, Reading, TileRequest};
 use zugpanel_engine::{
-    DebugInfo, Presses, Screen, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at,
+    DebugInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile, Widget, render,
+    toggle_tile_at,
 };
 
 // on a screen of 1024 by 768 the tiles start at 32 pixels and share the room, so they are 464 wide and 336 tall
@@ -1280,4 +1281,66 @@ fn a_tap_on_a_tile_past_the_last_row_finds_nothing() {
     let sent = tap_on_screen(&mut screen, &mut tiles, position);
 
     assert_eq!(sent, None);
+}
+
+// ---------------------------------------------------------------------------
+// system
+// ---------------------------------------------------------------------------
+
+// A system tile that has been given what the machine reports
+fn system_tile(temperature: f32, memory_percent: f32) -> Tile {
+    let mut tile = Tile::new(Widget::System);
+    tile.set_system_info(SystemInfo {
+        cpu_temperature_celsius: Some(temperature),
+        memory_used_percent: Some(memory_percent),
+        load_average: Some(0.45),
+        uptime: Some(Duration::from_secs(3 * 3_600)),
+        undervoltage: Some(false),
+    });
+    tile
+}
+
+#[test]
+fn a_system_tile_draws_its_title_and_numbers() {
+    let theme = Theme::dark();
+    let tiles = vec![system_tile(42.6, 13.0)];
+
+    let frame = drawn(&tiles);
+
+    // a title and five lines of white text
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_system_tile_that_knows_nothing_yet_still_draws_its_lines() {
+    let theme = Theme::dark();
+    let tiles = vec![Tile::new(Widget::System)];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn new_numbers_change_what_a_system_tile_draws() {
+    let before = drawn(&[system_tile(42.6, 13.0)]);
+    let after = drawn(&[system_tile(58.1, 13.0)]);
+
+    assert_ne!(before.data(), after.data());
+}
+
+#[test]
+fn the_same_numbers_draw_the_same_system_tile() {
+    let first = drawn(&[system_tile(42.6, 13.0)]);
+    let second = drawn(&[system_tile(42.6, 13.0)]);
+
+    assert_eq!(first.data(), second.data());
+}
+
+#[test]
+fn a_system_tile_does_not_draw_like_a_debug_tile() {
+    let system = drawn(&[Tile::new(Widget::System)]);
+    let debug = drawn(&[Tile::new(Widget::Debug)]);
+
+    assert_ne!(system.data(), debug.data());
 }

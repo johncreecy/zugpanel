@@ -329,6 +329,14 @@ fn build_widget(
 
             Ok(Widget::Debug)
         }
+        FileWidget::System => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::System)
+        }
     }
 }
 
@@ -363,14 +371,14 @@ fn build_action(
     Ok(Some(Box::new(HomeAssistantToggle::new(url, token, entity))))
 }
 
-// What a debug tile is given instead of a source
+// What a debug tile or a system tile is given instead of a source
 // The tile shows numbers of the panel itself and needs nothing from outside
 // The answer only makes the screen redraw each time the sources are asked, so the numbers stay fresh
-struct DebugSource {
+struct PanelSource {
     label: String,
 }
 
-impl CurrentValueSource for DebugSource {
+impl CurrentValueSource for PanelSource {
     fn current_value(&self) -> Result<Reading, String> {
         Ok(Reading {
             label: self.label.clone(),
@@ -381,9 +389,11 @@ impl CurrentValueSource for DebugSource {
     }
 }
 
-fn build_debug_source(
+// `kind` names the widget in the error, like "debug"
+fn build_panel_source(
     tile_name: &str,
     tile: &FileTile,
+    kind: &str,
 ) -> Result<Box<dyn CurrentValueSource>, String> {
     let settings_it_does_not_have = [
         ("source", !tile.source.trim().is_empty()),
@@ -395,12 +405,12 @@ fn build_debug_source(
 
     for (name, is_set) in settings_it_does_not_have {
         if is_set {
-            let message = format!("{tile_name}: a debug tile has no {name}, remove it");
+            let message = format!("{tile_name}: a {kind} tile has no {name}, remove it");
             return Err(message);
         }
     }
 
-    Ok(Box::new(DebugSource {
+    Ok(Box::new(PanelSource {
         label: tile.label.clone(),
     }))
 }
@@ -543,8 +553,10 @@ fn build_source(
 ) -> Result<Box<dyn CurrentValueSource>, String> {
     let tile_name = describe_tile(tile_number, tile);
 
-    if matches!(tile.widget, FileWidget::Debug) {
-        return build_debug_source(&tile_name, tile);
+    match tile.widget {
+        FileWidget::Debug => return build_panel_source(&tile_name, tile, "debug"),
+        FileWidget::System => return build_panel_source(&tile_name, tile, "system"),
+        _ => {}
     }
 
     if tile.source.trim().is_empty() {
@@ -683,7 +695,7 @@ struct FileConfig {
     layout: FileLayout,
     metrics: Option<FileMetrics>,
     display: Option<FileDisplay>,
-    // a config of only debug tiles needs none
+    // a config of only debug and system tiles needs none
     #[serde(default)]
     sources: BTreeMap<String, FileSource>,
     // a plain list of tiles, or pages that each have their own tiles, one of the two
@@ -736,6 +748,7 @@ enum FileWidget {
     Toggle,
     Climate,
     Debug,
+    System,
 }
 
 #[derive(Deserialize)]
@@ -765,7 +778,7 @@ enum FileScale {
 #[serde(deny_unknown_fields)]
 struct FileTile {
     label: String,
-    // a debug tile has no source, every other tile needs one
+    // a debug tile or a system tile has no source, every other tile needs one
     #[serde(default)]
     source: String,
     #[serde(default)]

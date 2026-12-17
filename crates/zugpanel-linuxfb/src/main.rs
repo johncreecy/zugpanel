@@ -36,6 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let tile_labels = config.tile_labels;
+    let has_system_tile = config.widgets.contains(&Widget::System);
     let history_requests = config.widgets.iter().map(Widget::history_request).collect();
     let mut tiles: Vec<Tile> = config
         .widgets
@@ -93,6 +94,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 render_duration = render_started.elapsed();
                 frame
             })?;
+
+            // system tile
+            if has_system_tile {
+                let system_info = zugpanel_linuxfb::read_system_info();
+                for tile in &mut tiles {
+                    tile.set_system_info(system_info);
+                }
+            }
 
             // the debug tiles show the numbers of this frame when they are next drawn
             let debug_info = frame_stats.finish_frame(render_duration, frame_started.elapsed());

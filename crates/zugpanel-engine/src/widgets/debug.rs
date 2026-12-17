@@ -6,7 +6,7 @@ use super::{LABEL_FONT_SIZE, TILE_PADDING};
 use crate::{TextRenderer, Theme, Tile};
 
 // the title of the tile
-const TITLE: &str = "Debug";
+const TITLE: &str = "Render info";
 
 // the lines of numbers, the first line is this far below the top of the tile
 const LINES_TOP_OFFSET: f32 = 88.0;

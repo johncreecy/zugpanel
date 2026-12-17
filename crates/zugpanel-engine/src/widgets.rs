@@ -1,6 +1,7 @@
 mod climate;
 mod debug;
 mod graph;
+mod system;
 mod toggle;
 
 use std::time::Duration;
@@ -13,6 +14,7 @@ use crate::{TextRenderer, Theme, Tile};
 pub(crate) use climate::{Button, button_at as climate_button_at};
 pub use debug::DebugInfo;
 pub use graph::{GraphOptions, History, Scale};
+pub use system::SystemInfo;
 
 // layout of the text inside a tile
 const TILE_PADDING: f32 = 32.0;
@@ -40,6 +42,7 @@ pub enum Widget {
     Climate,
     /// A debug widget with internal info about zugpanel, like render time
     Debug,
+    System,
 }
 
 impl Widget {
@@ -82,6 +85,10 @@ pub(crate) fn draw(
         Widget::Climate => climate::draw(pixmap, theme, text_renderer, rect, tile),
         Widget::Debug => {
             debug::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
+        Widget::System => {
+            system::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
     }

@@ -5,6 +5,7 @@ use zugpanel_engine::{GraphOptions, History, Widget};
 
 const TOKEN: Option<&str> = Some("test-token");
 
+const SYSTEM_TILE: &str = "  - label: machine\n    widget: system";
 const VALID_CONFIG: &str = r#"
 layout:
   columns: 3
@@ -1338,4 +1339,42 @@ fn another_tile_with_no_source_is_told_to_name_one() {
 
     assert!(message.contains("needs a source"), "got: {message}");
     assert!(message.contains("home"), "got: {message}");
+}
+
+#[test]
+fn a_system_tile_needs_no_source() {
+    let config = config_from(&config_with(HOME_SOURCE, SYSTEM_TILE), TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::System]);
+    assert_eq!(config.tile_labels, vec![String::from("machine")]);
+}
+
+#[test]
+fn a_config_of_only_system_tiles_needs_no_sources_at_all() {
+    let yaml_text = format!("tiles:\n{SYSTEM_TILE}\n");
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(config.widgets, vec![Widget::System]);
+    assert_eq!(config.sources.len(), 1);
+}
+
+#[test]
+fn a_system_tile_refuses_the_settings_it_cannot_use() {
+    for (setting, line) in [
+        ("source", "    source: home"),
+        ("entity", "    entity: sensor.example"),
+        ("query", "    query: up"),
+        ("history_query", "    history_query: select 1"),
+        ("unit", "    unit: ms"),
+    ] {
+        let tile = format!("{SYSTEM_TILE}\n{line}");
+
+        let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+        assert!(
+            message.contains(&format!("a system tile has no {setting}")),
+            "{setting}: got: {message}"
+        );
+    }
 }
