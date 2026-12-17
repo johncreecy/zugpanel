@@ -78,8 +78,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             animating.set(tiles.iter().any(Tile::is_animating));
 
-            // tabs that do not fit the window are made narrower
-            screen.set_width(width as f32);
+            // a window narrower than the layout shows it made smaller
+            screen.set_size(width as f32, height as f32);
 
             let render_started = Instant::now();
             let frame = render(width, height, &theme, &mut text_renderer, &screen, &tiles);

@@ -1049,3 +1049,139 @@ fn the_same_numbers_draw_the_same_debug_tile() {
 
     assert_eq!(first.data(), second.data());
 }
+
+// ---------------------------------------------------------------------------
+// screens narrower than the layout
+// ---------------------------------------------------------------------------
+
+// A screen of 800 by 480 shows the layout of 1024 made smaller, by 0.78125
+fn small_screen(page_names: Option<Vec<String>>) -> Screen {
+    let mut screen = Screen::new(2, page_names);
+    screen.set_size(800.0, 480.0);
+    screen
+}
+
+fn small_screen_frame(screen: &Screen, tiles: &[Tile]) -> Pixmap {
+    let theme = Theme::dark();
+    match render(800, 480, &theme, &mut TextRenderer::new(), screen, tiles) {
+        Some(pixmap) => pixmap,
+        None => panic!("the frame was not drawn"),
+    }
+}
+
+// The color of a pixel, as red, green and blue
+fn color_at(pixmap: &Pixmap, x: u32, y: u32) -> (u8, u8, u8) {
+    match pixmap.pixel(x, y) {
+        Some(pixel) => (pixel.red(), pixel.green(), pixel.blue()),
+        None => panic!("no pixel at {x}, {y}"),
+    }
+}
+
+const CARD: (u8, u8, u8) = (40, 40, 40);
+const BLACK: (u8, u8, u8) = (0, 0, 0);
+
+#[test]
+fn a_small_screen_is_drawn_at_the_size_of_the_screen() {
+    let screen = small_screen(None);
+    let tiles = [toggle_tile(1.0)];
+
+    let frame = small_screen_frame(&screen, &tiles);
+
+    assert_eq!((frame.width(), frame.height()), (800, 480));
+}
+
+#[test]
+fn a_small_screen_shows_both_columns_of_tiles() {
+    let screen = small_screen(None);
+    let tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+
+    let frame = small_screen_frame(&screen, &tiles);
+
+    // the top right corner of each tile, where there is no text, in the layout (460, 60) and (900, 60)
+    assert_eq!(color_at(&frame, 359, 47), CARD);
+    assert_eq!(color_at(&frame, 703, 47), CARD);
+}
+
+#[test]
+fn a_small_screen_leaves_the_margin_and_the_gap_black() {
+    let screen = small_screen(None);
+    let tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+
+    let frame = small_screen_frame(&screen, &tiles);
+
+    // the gap between the tiles is at 472 to 504 in the layout, the margin on the right is past 944
+    assert_eq!(color_at(&frame, 380, 100), BLACK);
+    assert_eq!(color_at(&frame, 770, 100), BLACK);
+}
+
+#[test]
+fn a_wide_screen_is_not_made_smaller() {
+    let theme = Theme::dark();
+    let mut screen = Screen::new(2, None);
+    screen.set_size(1024.0, 768.0);
+    let tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+
+    let frame = match render(1024, 768, &theme, &mut TextRenderer::new(), &screen, &tiles) {
+        Some(pixmap) => pixmap,
+        None => panic!("the frame was not drawn"),
+    };
+
+    // the second tile starts at 504 in the layout and on the screen
+    assert_eq!(color_at(&frame, 503, 100), BLACK);
+    assert_eq!(color_at(&frame, 505, 100), CARD);
+}
+
+#[test]
+fn a_tap_on_a_small_screen_finds_the_tile_under_it() {
+    let mut screen = small_screen(None);
+    let mut tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+    let mut presses = Presses::default();
+
+    // inside the second tile on the screen, the layout position is (900, 60)
+    presses.press(&mut screen, &mut tiles, 703.0, 47.0);
+    let sent = presses.release(&mut screen, &mut tiles, 703.0, 47.0);
+
+    assert_eq!(sent, Some(TileRequest::Toggle { tile_index: 1 }));
+}
+
+#[test]
+fn a_tap_on_a_small_screen_in_the_gap_finds_nothing() {
+    let mut screen = small_screen(None);
+    let mut tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+    let mut presses = Presses::default();
+
+    presses.press(&mut screen, &mut tiles, 380.0, 100.0);
+    let sent = presses.release(&mut screen, &mut tiles, 380.0, 100.0);
+
+    assert_eq!(sent, None);
+}
+
+#[test]
+fn a_tap_on_a_tab_of_a_small_screen_shows_that_page() {
+    let mut screen = small_screen(page_names(&["One", "Two", "Three"]));
+    let mut tiles: Vec<Tile> = Vec::new();
+    let mut presses = Presses::default();
+
+    // tabs are 220 wide in the layout, the second one is at 220 to 440, which is 172 to 344 on the screen
+    presses.press(&mut screen, &mut tiles, 250.0, 20.0);
+    presses.release(&mut screen, &mut tiles, 250.0, 20.0);
+
+    assert_eq!(screen.active_page(), 1);
+}
+
+#[test]
+fn a_thermostat_button_on_a_small_screen_can_be_tapped() {
+    let mut screen = small_screen(None);
+    let mut tiles = vec![thermostat(68.5, Some(70.0))];
+
+    // the plus of the first tile is at (408, 268) in the layout, that is (319, 209) on the screen
+    let sent = tap_thermostat(&mut screen, &mut tiles, (319.0, 209.0));
+
+    assert_eq!(
+        sent,
+        Some(TileRequest::SetTarget {
+            tile_index: 0,
+            target: 71.0
+        })
+    );
+}

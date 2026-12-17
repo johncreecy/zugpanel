@@ -248,6 +248,11 @@ impl Tile {
         }
     }
 
+    /// Whether the tile has a value from its source to show, and not an error or nothing yet
+    pub fn has_value(&self) -> bool {
+        matches!(self.latest, Some(Ok(_)))
+    }
+
     /// Whether the tile changes by itself over time, so the screen has to be redrawn often
     pub fn is_animating(&self) -> bool {
         self.toggle_started.is_some()

@@ -15,7 +15,8 @@ pub use widgets::{DebugInfo, GraphOptions, History, Scale, Widget};
 
 use screen::visible_tiles;
 use tiny_skia::{
-    Color, FillRule, Paint, Path, PathBuilder, Pixmap, PremultipliedColorU8, Rect, Transform,
+    Color, FillRule, FilterQuality, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
+    PremultipliedColorU8, Rect, Transform,
 };
 
 // a toggle reads as on when its value is at least this, off is 0 and on is 1
@@ -62,6 +63,7 @@ impl Theme {
 }
 
 /// The tile a tap landed on, if that tile is on the page that is shown and is a toggle
+/// The position is in the layout space of the screen, `Screen::to_layout` turns a position on the screen into one
 /// Gives the place of the tile in the list of all tiles
 pub fn toggle_tile_at(screen: &Screen, tiles: &[Tile], x: f32, y: f32) -> Option<usize> {
     for (tile_index, position, tile) in visible_tiles(tiles, screen.active_page()) {
@@ -134,6 +136,48 @@ pub(crate) fn climate_button_at(
 
 /// Draws the nav bar, if there is one, and the tiles of the page that is shown
 pub fn render(
+    width: u32,
+    height: u32,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    screen: &Screen,
+    tiles: &[Tile],
+) -> Option<Pixmap> {
+    let scale = screen.scale();
+    if scale >= 1.0 {
+        return draw_layout(width, height, theme, text_renderer, screen, tiles);
+    }
+
+    // a narrow screen: draw the whole layout at its own size, then make it smaller
+    let (layout_width, layout_height) = screen.layout_size();
+    let layout = draw_layout(
+        layout_width.ceil() as u32,
+        layout_height.ceil() as u32,
+        theme,
+        text_renderer,
+        screen,
+        tiles,
+    )?;
+
+    let mut pixmap = Pixmap::new(width, height)?;
+    pixmap.fill(theme.background);
+    pixmap.draw_pixmap(
+        0,
+        0,
+        layout.as_ref(),
+        &PixmapPaint {
+            quality: FilterQuality::Bilinear,
+            ..PixmapPaint::default()
+        },
+        Transform::from_scale(scale, scale),
+        None,
+    );
+
+    Some(pixmap)
+}
+
+// Draws the nav bar and the tiles of the page that is shown, at the size of the layout
+fn draw_layout(
     width: u32,
     height: u32,
     theme: &Theme,

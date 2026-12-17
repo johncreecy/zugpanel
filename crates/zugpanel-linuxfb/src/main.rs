@@ -73,40 +73,43 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let mut frame_stats = FrameStats::default();
-    //
+    // the first frame is always drawn, after that only when something on the screen changed
+    let mut needs_redraw = true;
     loop {
-        let mut render_duration = Duration::ZERO;
+        if needs_redraw {
+            let mut render_duration = Duration::ZERO;
 
-        let frame_started = Instant::now();
-        zugpanel_linuxfb::render(&framebuffer, |width, height| {
-            if let Some(metrics) = &metrics {
-                metrics.set_display_size(width, height);
+            let frame_started = Instant::now();
+            zugpanel_linuxfb::render(&framebuffer, |width, height| {
+                if let Some(metrics) = &metrics {
+                    metrics.set_display_size(width, height);
+                }
+
+                // a screen narrower than the layout shows it made smaller
+                screen.set_size(width as f32, height as f32);
+
+                let render_started = Instant::now();
+                let frame = render(width, height, &theme, &mut text_renderer, &screen, &tiles);
+                render_duration = render_started.elapsed();
+                frame
+            })?;
+
+            // the debug tiles show the numbers of this frame when they are next drawn
+            let debug_info = frame_stats.finish_frame(render_duration, frame_started.elapsed());
+            for tile in &mut tiles {
+                tile.set_debug_info(debug_info);
             }
 
-            // tabs that do not fit the screen are made narrower
-            screen.set_width(width as f32);
-
-            let render_started = Instant::now();
-            let frame = render(width, height, &theme, &mut text_renderer, &screen, &tiles);
-            render_duration = render_started.elapsed();
-            frame
-        })?;
-
-        // the debug tiles show the numbers of this frame when they are next drawn
-        let debug_info = frame_stats.finish_frame(render_duration, frame_started.elapsed());
-        for tile in &mut tiles {
-            tile.set_debug_info(debug_info);
+            if let Some(metrics) = &metrics {
+                metrics.record_render(render_duration);
+                // everything in the frame that was not drawing: reading the screen info, converting and writing
+                metrics.record_frame_write(frame_started.elapsed().saturating_sub(render_duration));
+            }
         }
 
-        if let Some(metrics) = &metrics {
-            metrics.record_render(render_duration);
-            // everything in the frame that was not drawing: reading the screen info, converting and writing
-            metrics.record_frame_write(frame_started.elapsed().saturating_sub(render_duration));
-        }
-
-        let animating = tiles.iter().any(Tile::is_animating);
-        if let Some(event) = wait_for_event(&events, animating)? {
-            handle_event(
+        let animating = screen.has_animation(&tiles);
+        needs_redraw = match wait_for_event(&events, animating)? {
+            Some(event) => handle_event(
                 event,
                 &mut tiles,
                 &mut screen,
@@ -114,8 +117,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &metrics,
                 &tile_labels,
                 &tile_requests,
-            );
-        }
+            ),
+            // the wait ran out, an animation is due its next frame
+            None => true,
+        };
     }
 }
 
@@ -143,7 +148,9 @@ fn handle_event(
     metrics: &Option<Metrics>,
     tile_labels: &[String],
     tile_requests: &Sender<TileRequest>,
-) {
+) -> bool {
+    // gives true when the screen has to be drawn again
+    // an answer for a tile on another page changes nothing that can be seen
     match event {
         PanelEvent::Source(SourceUpdate::Value {
             source_index,
@@ -158,9 +165,11 @@ fn handle_event(
                 fetch_duration,
                 result.is_ok(),
             );
-            if let Some(tile) = tiles.get_mut(source_index) {
-                tile.record(result);
-            }
+            let Some(tile) = tiles.get_mut(source_index) else {
+                return false;
+            };
+            tile.record(result);
+            screen.shows(tile)
         }
         PanelEvent::Source(SourceUpdate::History {
             source_index,
@@ -175,16 +184,22 @@ fn handle_event(
                 fetch_duration,
                 result.is_ok(),
             );
-            if let Some(tile) = tiles.get_mut(source_index) {
-                tile.set_history(result);
-            }
+            let Some(tile) = tiles.get_mut(source_index) else {
+                return false;
+            };
+            tile.set_history(result);
+            screen.shows(tile)
         }
-        PanelEvent::Press { x, y } => presses.press(screen, tiles, x, y),
+        PanelEvent::Press { x, y } => {
+            presses.press(screen, tiles, x, y);
+            true
+        }
         PanelEvent::Release { x, y } => {
             // a switch stays as it was and shows a spinner, until the answer comes back
             // a thermostat shows its new target at once, and the answer confirms it
+            // the page, a pressed tab or a pressed tile may have changed, so the screen is drawn again
             let Some(request) = presses.release(screen, tiles, x, y) else {
-                return;
+                return true;
             };
 
             // without this the tile would wait for an answer that can never come
@@ -203,21 +218,25 @@ fn handle_event(
                     }
                 }
             }
+            true
         }
         PanelEvent::TargetFinished { tile_index, result } => {
-            if let Some(tile) = tiles.get_mut(tile_index) {
-                tile.finish_target(result);
-            }
+            let Some(tile) = tiles.get_mut(tile_index) else {
+                return false;
+            };
+            tile.finish_target(result);
+            screen.shows(tile)
         }
         PanelEvent::ToggleFinished { tile_index, result } => {
             let Some(tile) = tiles.get_mut(tile_index) else {
-                return;
+                return false;
             };
 
             match result {
                 Ok(new_value) => tile.finish_toggle(new_value),
                 Err(message) => tile.show_toggle_error(&message),
             }
+            screen.shows(tile)
         }
     }
 }
@@ -242,5 +261,158 @@ fn read_board_model() -> String {
     match fs::read_to_string(DEVICE_TREE_MODEL_PATH) {
         Ok(model) => model.trim_end_matches('\0').trim().to_string(),
         Err(_) => String::from("unknown"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// TESTS
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zugpanel_data::Reading;
+
+    // two pages with one tile each, the first page is shown
+    struct Panel {
+        tiles: Vec<Tile>,
+        screen: Screen,
+        presses: Presses,
+        requests: Sender<TileRequest>,
+    }
+
+    fn panel() -> Panel {
+        let (requests, _incoming) = mpsc::channel();
+        let page_names = Some(vec![String::from("One"), String::from("Two")]);
+
+        Panel {
+            tiles: vec![
+                Tile::new(Widget::Value).with_page(0),
+                Tile::new(Widget::Toggle).with_page(1),
+            ],
+            screen: Screen::new(2, page_names),
+            presses: Presses::default(),
+            requests,
+        }
+    }
+
+    fn handle(panel: &mut Panel, event: PanelEvent) -> bool {
+        handle_event(
+            event,
+            &mut panel.tiles,
+            &mut panel.screen,
+            &mut panel.presses,
+            &None,
+            &[],
+            &panel.requests,
+        )
+    }
+
+    fn a_value_for(source_index: usize) -> PanelEvent {
+        PanelEvent::Source(SourceUpdate::Value {
+            source_index,
+            result: Ok(Reading {
+                label: String::from("tile"),
+                value: 1.0,
+                unit: None,
+                climate: None,
+            }),
+            fetch_duration: Duration::ZERO,
+        })
+    }
+
+    fn a_history_for(source_index: usize) -> PanelEvent {
+        PanelEvent::Source(SourceUpdate::History {
+            source_index,
+            result: Ok(Vec::new()),
+            fetch_duration: Duration::ZERO,
+        })
+    }
+
+    #[test]
+    fn a_value_for_a_tile_that_is_shown_redraws_the_screen() {
+        let mut panel = panel();
+
+        assert!(handle(&mut panel, a_value_for(0)));
+    }
+
+    #[test]
+    fn a_value_for_a_tile_on_another_page_does_not() {
+        let mut panel = panel();
+
+        assert!(!handle(&mut panel, a_value_for(1)));
+    }
+
+    #[test]
+    fn the_value_for_a_tile_on_another_page_is_still_kept() {
+        let mut panel = panel();
+
+        handle(&mut panel, a_value_for(1));
+
+        assert!(panel.tiles[1].has_value());
+    }
+
+    #[test]
+    fn a_value_for_a_tile_that_is_not_there_changes_nothing() {
+        let mut panel = panel();
+
+        assert!(!handle(&mut panel, a_value_for(7)));
+    }
+
+    #[test]
+    fn history_follows_the_same_rule() {
+        let mut panel = panel();
+
+        assert!(handle(&mut panel, a_history_for(0)));
+        assert!(!handle(&mut panel, a_history_for(1)));
+    }
+
+    #[test]
+    fn a_tap_always_redraws_the_screen() {
+        let mut panel = panel();
+
+        assert!(handle(&mut panel, PanelEvent::Press { x: 10.0, y: 10.0 }));
+        assert!(handle(&mut panel, PanelEvent::Release { x: 10.0, y: 10.0 }));
+    }
+
+    #[test]
+    fn a_tap_on_a_tab_shows_the_page_and_the_values_for_it_then_redraw() {
+        let mut panel = panel();
+
+        // the second tab is at 220 to 440
+        handle(&mut panel, PanelEvent::Press { x: 300.0, y: 10.0 });
+        handle(&mut panel, PanelEvent::Release { x: 300.0, y: 10.0 });
+
+        assert_eq!(panel.screen.active_page(), 1);
+        assert!(handle(&mut panel, a_value_for(1)));
+        assert!(!handle(&mut panel, a_value_for(0)));
+    }
+
+    #[test]
+    fn a_finished_toggle_redraws_only_when_its_tile_is_shown() {
+        let mut panel = panel();
+        let finished = |tile_index| PanelEvent::ToggleFinished {
+            tile_index,
+            result: Ok(Some(1.0)),
+        };
+
+        assert!(!handle(&mut panel, finished(1)));
+
+        panel.screen.show_page(1);
+
+        assert!(handle(&mut panel, finished(1)));
+        assert!(!handle(&mut panel, finished(0)));
+    }
+
+    #[test]
+    fn a_finished_target_redraws_only_when_its_tile_is_shown() {
+        let mut panel = panel();
+        let finished = |tile_index| PanelEvent::TargetFinished {
+            tile_index,
+            result: Ok(Some(21.0)),
+        };
+
+        assert!(handle(&mut panel, finished(0)));
+        assert!(!handle(&mut panel, finished(1)));
     }
 }

@@ -27,6 +27,7 @@ impl Presses {
     /// A finger went down, a tab, toggle or button under it is drawn pressed
     pub fn press(&mut self, screen: &mut Screen, tiles: &mut [Tile], x: f32, y: f32) {
         self.clear_pressed(screen, tiles);
+        let (x, y) = screen.to_layout(x, y);
 
         if let Some(tab) = screen.tab_at(x, y) {
             screen.set_pressed_tab(Some(tab));
@@ -65,6 +66,7 @@ impl Presses {
     ) -> Option<TileRequest> {
         let target = self.target;
         self.clear_pressed(screen, tiles);
+        let (x, y) = screen.to_layout(x, y);
 
         match target? {
             Target::Tab(tab) => {

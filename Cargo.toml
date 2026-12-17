@@ -10,3 +10,8 @@ license = "Apache-2.0"
 [workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
+
+# the release build is the one that runs on the Pis, a slower build makes the app faster
+[profile.release]
+lto = "fat"
+codegen-units = 1

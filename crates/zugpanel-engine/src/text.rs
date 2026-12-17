@@ -1,5 +1,5 @@
 use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping, SwashCache, fontdb};
-use tiny_skia::{Color, Paint, Pixmap, Rect, Transform};
+use tiny_skia::{Color, Pixmap, PremultipliedColorU8};
 
 const INTER_REGULAR: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
 
@@ -64,26 +64,75 @@ impl TextRenderer {
             &mut self.glyph_cache,
             text_color,
             |glyph_x, glyph_y, width, height, pixel_color| {
-                let Some(rect) = Rect::from_xywh(
-                    left + glyph_x as f32,
-                    top + glyph_y as f32,
-                    width as f32,
-                    height as f32,
-                ) else {
-                    return;
-                };
+                // glyphs sit on whole pixels, so the position is rounded to the nearest one
+                let area_left = (left + glyph_x as f32).round() as i32;
+                let area_top = (top + glyph_y as f32).round() as i32;
 
-                let mut paint = Paint::default();
-                paint.set_color_rgba8(
-                    pixel_color.r(),
-                    pixel_color.g(),
-                    pixel_color.b(),
-                    pixel_color.a(),
-                );
-                pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+                blend_area(pixmap, area_left, area_top, width, height, pixel_color);
             },
         );
     }
+}
+
+// Mixes a color over an area of the pixmap, the more opaque the color the more of it shows
+// This writes the pixels itself, asking tiny-skia to fill a rectangle for every pixel of every glyph was far too slow
+// Parts of the area outside the pixmap are left out
+fn blend_area(
+    pixmap: &mut Pixmap,
+    area_left: i32,
+    area_top: i32,
+    area_width: u32,
+    area_height: u32,
+    color: cosmic_text::Color,
+) {
+    let opacity = u32::from(color.a());
+    if opacity == 0 {
+        return;
+    }
+
+    let pixmap_width = pixmap.width() as i64;
+    let pixmap_height = pixmap.height() as i64;
+
+    let first_column = i64::from(area_left).max(0);
+    let end_column = (i64::from(area_left) + i64::from(area_width)).min(pixmap_width);
+    let first_row = i64::from(area_top).max(0);
+    let end_row = (i64::from(area_top) + i64::from(area_height)).min(pixmap_height);
+
+    // what the color adds to every pixel it covers, the pixmap holds colors already multiplied by their opacity
+    let added_red = divide_by_255(u32::from(color.r()) * opacity);
+    let added_green = divide_by_255(u32::from(color.g()) * opacity);
+    let added_blue = divide_by_255(u32::from(color.b()) * opacity);
+    let still_showing = 255 - opacity;
+
+    let pixels = pixmap.pixels_mut();
+
+    for row in first_row..end_row {
+        for column in first_column..end_column {
+            let index = (row * pixmap_width + column) as usize;
+            let Some(below) = pixels.get_mut(index) else {
+                continue;
+            };
+
+            let alpha = opacity + divide_by_255(u32::from(below.alpha()) * still_showing);
+            let red =
+                (added_red + divide_by_255(u32::from(below.red()) * still_showing)).min(alpha);
+            let green =
+                (added_green + divide_by_255(u32::from(below.green()) * still_showing)).min(alpha);
+            let blue =
+                (added_blue + divide_by_255(u32::from(below.blue()) * still_showing)).min(alpha);
+
+            if let Some(mixed) =
+                PremultipliedColorU8::from_rgba(red as u8, green as u8, blue as u8, alpha as u8)
+            {
+                *below = mixed;
+            }
+        }
+    }
+}
+
+// a number divided by 255 and rounded, for mixing channels that go from 0 to 255
+fn divide_by_255(value: u32) -> u32 {
+    (value + 127) / 255
 }
 
 impl Default for TextRenderer {

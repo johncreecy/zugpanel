@@ -12,15 +12,22 @@ const TILE_HEIGHT: f32 = 300.0;
 pub(crate) const NAV_BAR_HEIGHT: f32 = 72.0;
 // the width of a tab, tabs share the width of the screen when there are too many to fit at this width
 pub(crate) const TAB_WIDTH: f32 = 220.0;
-// the width of the screen until it is known, a tap can come before the first frame
-const DEFAULT_SCREEN_WIDTH: f32 = 1024.0;
+// the layout is made for a screen this wide, a narrower screen shows the same layout made smaller
+const DESIGN_WIDTH: f32 = 1024.0;
+// the size of the screen until it is known, a tap can come before the first frame
+const DEFAULT_SCREEN_HEIGHT: f32 = 768.0;
 
 /// What is on the screen: the tiles in rows, and a nav bar across the top when there are pages
 ///
-/// The tiles keep their size whatever the size of the screen is, only the tabs are spread over its width
+/// The tiles are laid out in a space that is at least 1024 pixels wide, the layout space
+/// A screen that is 1024 pixels wide or more shows it as it is
+/// A narrower screen shows the layout space made smaller, so everything keeps its shape and fits across
+/// Positions on the screen are turned into positions in the layout space by `to_layout`
 pub struct Screen {
     columns: usize,
+    // the size of the real screen in pixels
     width: f32,
+    height: f32,
     page_names: Option<Vec<String>>,
     active_page: usize,
     pressed_tab: Option<usize>,
@@ -32,29 +39,65 @@ impl Screen {
     pub fn new(columns: usize, page_names: Option<Vec<String>>) -> Self {
         Self {
             columns: columns.max(1),
-            width: DEFAULT_SCREEN_WIDTH,
+            width: DESIGN_WIDTH,
+            height: DEFAULT_SCREEN_HEIGHT,
             page_names,
             active_page: 0,
             pressed_tab: None,
         }
     }
 
-    /// Tells the screen how wide it is, tabs that would not fit are made narrower
-    /// Does nothing for a width that is not a real width
-    pub fn set_width(&mut self, width: f32) {
-        if width.is_finite() && width > 0.0 {
+    /// Tells the screen how big it is in pixels
+    /// Does nothing for a size that is not a real size
+    pub fn set_size(&mut self, width: f32, height: f32) {
+        let is_real = |size: f32| size.is_finite() && size > 0.0;
+
+        if is_real(width) && is_real(height) {
             self.width = width;
+            self.height = height;
         }
     }
 
-    /// How wide each tab is, the usual width unless that would take more than the screen
+    /// How much the layout is made smaller to fit the screen, 1.0 when the screen is wide enough
+    pub fn scale(&self) -> f32 {
+        (self.width / DESIGN_WIDTH).min(1.0)
+    }
+
+    /// The size of the layout space in pixels, the screen divided by the scale
+    pub fn layout_size(&self) -> (f32, f32) {
+        let scale = self.scale();
+
+        (self.width / scale, self.height / scale)
+    }
+
+    /// Turns a position on the screen into a position in the layout space
+    pub fn to_layout(&self, x: f32, y: f32) -> (f32, f32) {
+        let scale = self.scale();
+
+        (x / scale, y / scale)
+    }
+
+    /// How wide each tab is, the usual width unless that would take more than the layout is wide
     pub(crate) fn tab_width(&self) -> f32 {
         let tab_count = self.page_names.as_ref().map_or(0, Vec::len);
         if tab_count == 0 {
             return TAB_WIDTH;
         }
 
-        TAB_WIDTH.min(self.width / tab_count as f32)
+        let (layout_width, _) = self.layout_size();
+
+        TAB_WIDTH.min(layout_width / tab_count as f32)
+    }
+
+    /// Whether the tile is on the page that is shown
+    pub fn shows(&self, tile: &Tile) -> bool {
+        tile.page == self.active_page
+    }
+
+    /// Whether a tile that is shown is animating, so the screen has to be redrawn often
+    /// A tile on another page animates out of sight, and does not count
+    pub fn has_animation(&self, tiles: &[Tile]) -> bool {
+        visible_tiles(tiles, self.active_page).any(|(_, _, tile)| tile.is_animating())
     }
 
     /// The names of the pages, `None` when there is no nav bar
@@ -154,6 +197,15 @@ mod tests {
     use super::*;
     use crate::Widget;
 
+    fn a_reading() -> zugpanel_data::Reading {
+        zugpanel_data::Reading {
+            label: String::from("light"),
+            value: 1.0,
+            unit: None,
+            climate: None,
+        }
+    }
+
     fn names(names: &[&str]) -> Option<Vec<String>> {
         Some(names.iter().map(|name| name.to_string()).collect())
     }
@@ -248,7 +300,7 @@ mod tests {
     #[test]
     fn tabs_keep_their_width_while_they_fit_the_screen() {
         let mut screen = Screen::new(2, names(&["1", "2", "3", "4"]));
-        screen.set_width(1024.0);
+        screen.set_size(1024.0, 768.0);
 
         assert_eq!(
             screen.tab_rect(3).map(|rect| rect.right()),
@@ -259,45 +311,163 @@ mod tests {
     #[test]
     fn tabs_that_would_not_fit_share_the_width_of_the_screen() {
         let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6"]));
-        screen.set_width(1020.0);
+        screen.set_size(1020.0, 768.0);
 
         let last = screen.tab_rect(5);
 
-        assert_eq!(last.map(|rect| rect.width()), Some(170.0));
-        assert_eq!(last.map(|rect| rect.right()), Some(1020.0));
+        // a screen of 1020 shows the layout of 1024 a little smaller
+        assert_eq!(last.map(|rect| rect.right()), Some(1024.0));
+        assert_eq!(last.map(|rect| rect.width().round()), Some(171.0));
     }
 
     #[test]
     fn a_tap_finds_the_narrower_tabs() {
         let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6"]));
-        screen.set_width(1020.0);
+        screen.set_size(1024.0, 768.0);
 
         assert_eq!(screen.tab_at(10.0, 10.0), Some(0));
         assert_eq!(screen.tab_at(175.0, 10.0), Some(1));
         assert_eq!(screen.tab_at(1010.0, 10.0), Some(5));
-        // the screen ends here, so does the last tab
+        // the layout ends here, so does the last tab
         assert_eq!(screen.tab_at(1030.0, 10.0), None);
     }
 
     #[test]
-    fn a_narrower_screen_makes_the_tabs_narrower_still() {
-        let mut screen = Screen::new(2, names(&["1", "2", "3"]));
-        screen.set_width(300.0);
+    fn a_wider_screen_spreads_the_tabs_over_its_width() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6", "7", "8"]));
+        screen.set_size(1920.0, 1080.0);
 
-        assert_eq!(screen.tab_rect(0).map(|rect| rect.width()), Some(100.0));
+        assert_eq!(screen.tab_rect(0).map(|rect| rect.width()), Some(220.0));
+        // eight tabs of 220 are 1760, they fit
+        assert_eq!(screen.tab_rect(7).map(|rect| rect.right()), Some(1760.0));
     }
 
     #[test]
-    fn a_width_that_is_not_real_is_ignored() {
-        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6"]));
-        screen.set_width(1020.0);
+    fn a_wide_screen_is_not_made_smaller() {
+        let mut screen = Screen::new(2, None);
 
-        screen.set_width(0.0);
-        screen.set_width(-5.0);
-        screen.set_width(f32::NAN);
-        screen.set_width(f32::INFINITY);
+        for width in [1024.0, 1280.0, 1920.0] {
+            screen.set_size(width, 800.0);
 
-        assert_eq!(screen.tab_rect(0).map(|rect| rect.width()), Some(170.0));
+            assert_eq!(screen.scale(), 1.0, "width {width}");
+            assert_eq!(screen.layout_size(), (width, 800.0), "width {width}");
+        }
+    }
+
+    #[test]
+    fn a_narrow_screen_shows_the_layout_made_smaller() {
+        let mut screen = Screen::new(2, None);
+        screen.set_size(800.0, 480.0);
+
+        assert_eq!(screen.scale(), 0.78125);
+        assert_eq!(screen.layout_size(), (1024.0, 614.4));
+    }
+
+    #[test]
+    fn a_position_on_a_narrow_screen_is_turned_into_a_layout_position() {
+        let mut screen = Screen::new(2, None);
+        screen.set_size(512.0, 384.0);
+
+        assert_eq!(screen.to_layout(100.0, 50.0), (200.0, 100.0));
+    }
+
+    #[test]
+    fn a_position_on_a_wide_screen_is_the_layout_position() {
+        let mut screen = Screen::new(2, None);
+        screen.set_size(1920.0, 1080.0);
+
+        assert_eq!(screen.to_layout(100.0, 50.0), (100.0, 50.0));
+    }
+
+    #[test]
+    fn a_narrow_screen_keeps_the_tabs_at_their_width() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4"]));
+        screen.set_size(800.0, 480.0);
+
+        // four tabs of 220 fit the layout of 1024, the whole layout is made smaller
+        assert_eq!(screen.tab_rect(3).map(|rect| rect.right()), Some(880.0));
+    }
+
+    #[test]
+    fn a_narrow_screen_shares_the_layout_width_when_the_tabs_do_not_fit() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6", "7"]));
+        screen.set_size(800.0, 480.0);
+
+        let last = screen.tab_rect(6);
+
+        // seven tabs of a seventh each, give or take the last bit of a float
+        assert_eq!(last.map(|rect| rect.right().round()), Some(1024.0));
+    }
+
+    #[test]
+    fn a_size_that_is_not_real_is_ignored() {
+        let mut screen = Screen::new(2, None);
+        screen.set_size(800.0, 480.0);
+
+        screen.set_size(0.0, 480.0);
+        screen.set_size(800.0, 0.0);
+        screen.set_size(-5.0, 480.0);
+        screen.set_size(f32::NAN, 480.0);
+        screen.set_size(800.0, f32::INFINITY);
+
+        assert_eq!(screen.scale(), 0.78125);
+        assert_eq!(screen.layout_size(), (1024.0, 614.4));
+    }
+
+    #[test]
+    fn a_screen_whose_size_is_not_known_yet_is_not_made_smaller() {
+        let screen = Screen::new(2, None);
+
+        assert_eq!(screen.scale(), 1.0);
+        assert_eq!(screen.to_layout(10.0, 20.0), (10.0, 20.0));
+    }
+
+    #[test]
+    fn a_tile_is_shown_when_its_page_is() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+        let on_first_page = Tile::new(Widget::Value);
+        let on_second_page = Tile::new(Widget::Value).with_page(1);
+
+        assert!(screen.shows(&on_first_page));
+        assert!(!screen.shows(&on_second_page));
+
+        screen.show_page(1);
+
+        assert!(!screen.shows(&on_first_page));
+        assert!(screen.shows(&on_second_page));
+    }
+
+    #[test]
+    fn nothing_is_animating_when_no_tile_waits() {
+        let screen = Screen::new(2, None);
+        let tiles = [Tile::new(Widget::Toggle), Tile::new(Widget::Value)];
+
+        assert!(!screen.has_animation(&tiles));
+    }
+
+    #[test]
+    fn a_waiting_toggle_that_is_shown_animates() {
+        let screen = Screen::new(2, None);
+        let mut toggle = Tile::new(Widget::Toggle);
+        toggle.record(Ok(a_reading()));
+        toggle.start_toggle();
+
+        assert!(screen.has_animation(&[toggle]));
+    }
+
+    #[test]
+    fn a_waiting_toggle_on_another_page_does_not_animate_the_screen() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+        let mut toggle = Tile::new(Widget::Toggle).with_page(1);
+        toggle.record(Ok(a_reading()));
+        toggle.start_toggle();
+        let tiles = [toggle];
+
+        assert!(!screen.has_animation(&tiles));
+
+        screen.show_page(1);
+
+        assert!(screen.has_animation(&tiles));
     }
 
     #[test]
