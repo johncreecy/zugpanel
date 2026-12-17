@@ -64,12 +64,12 @@ const METRICS_SOURCE: &str = "  metrics:\n    kind: prometheus\n    url: http://
 fn valid_config_builds_one_source_per_tile() {
     let config = config_from(VALID_CONFIG, TOKEN);
 
-    assert_eq!(config.columns, 3);
+    assert_eq!(config.columns, Some(3));
     assert_eq!(config.sources.len(), 2);
 }
 
 #[test]
-fn columns_default_to_two_when_layout_is_left_out() {
+fn columns_and_rows_are_left_to_the_screen_when_layout_is_left_out() {
     let yaml_text = config_with(
         METRICS_SOURCE,
         "  - label: cpu\n    source: metrics\n    query: cpu_temperature",
@@ -77,7 +77,60 @@ fn columns_default_to_two_when_layout_is_left_out() {
 
     let config = config_from(&yaml_text, None);
 
-    assert_eq!(config.columns, 2);
+    assert_eq!(config.columns, None);
+    assert_eq!(config.rows, None);
+}
+
+#[test]
+fn rows_are_read_next_to_columns() {
+    let tiles_and_sources = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    query: q",
+    );
+    let yaml_text = format!("layout:\n  columns: 3\n  rows: 2\n{tiles_and_sources}");
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!((config.columns, config.rows), (Some(3), Some(2)));
+}
+
+#[test]
+fn rows_can_be_given_without_columns() {
+    let tiles_and_sources = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    query: q",
+    );
+    let yaml_text = format!("layout:\n  rows: 3\n{tiles_and_sources}");
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!((config.columns, config.rows), (None, Some(3)));
+}
+
+#[test]
+fn an_empty_layout_leaves_both_to_the_screen() {
+    let tiles_and_sources = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    query: q",
+    );
+    let yaml_text = format!("layout: {{}}\n{tiles_and_sources}");
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!((config.columns, config.rows), (None, None));
+}
+
+#[test]
+fn zero_rows_is_rejected() {
+    let tiles_and_sources = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    query: q",
+    );
+    let yaml_text = format!("layout:\n  rows: 0\n{tiles_and_sources}");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("rows"), "got: {message}");
 }
 
 #[test]

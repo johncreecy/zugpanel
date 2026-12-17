@@ -6,10 +6,11 @@ use zugpanel_engine::{
     DebugInfo, Presses, Screen, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at,
 };
 
-// the tiles start at 32 pixels and are 440 wide and 300 tall, with 32 between them
+// on a screen of 1024 by 768 the tiles start at 32 pixels and share the room, so they are 464 wide and 336 tall
+// with 32 between them, the first is at 32 to 496 and the second at 528 to 992
 const INSIDE_FIRST_TILE: (f32, f32) = (100.0, 100.0);
 const INSIDE_SECOND_TILE: (f32, f32) = (600.0, 100.0);
-const IN_THE_GAP_BETWEEN: (f32, f32) = (490.0, 100.0);
+const IN_THE_GAP_BETWEEN: (f32, f32) = (512.0, 100.0);
 const IN_THE_MARGIN: (f32, f32) = (10.0, 10.0);
 const BELOW_THE_TILES: (f32, f32) = (100.0, 500.0);
 
@@ -672,7 +673,7 @@ fn a_third_tile_wraps_to_a_second_row() {
 
 // Counts the pixels in the gap between the first two tiles that are not the background
 fn pixels_in_the_gap(pixmap: &Pixmap) -> usize {
-    let gap_left = 32 + 440;
+    let gap_left = 32 + 464;
     let gap_right = gap_left + 32;
     let mut found = 0;
 
@@ -731,12 +732,12 @@ fn thermostat(current: f64, target: Option<f64>) -> Tile {
     tile
 }
 
-// The first tile is at 32, 32 and is 440 by 300, its buttons are 64 square on the row 204 down
+// The first tile is at 32, 32 and is 464 wide, its buttons are 64 square on the row 204 down
 const MINUS_OF_FIRST: (f32, f32) = (96.0, 268.0);
-const PLUS_OF_FIRST: (f32, f32) = (408.0, 268.0);
-// the second tile starts at 504
-const MINUS_OF_SECOND: (f32, f32) = (568.0, 268.0);
-const PLUS_OF_SECOND: (f32, f32) = (880.0, 268.0);
+const PLUS_OF_FIRST: (f32, f32) = (432.0, 268.0);
+// the second tile starts at 528
+const MINUS_OF_SECOND: (f32, f32) = (592.0, 268.0);
+const PLUS_OF_SECOND: (f32, f32) = (928.0, 268.0);
 const TEMPERATURE_OF_FIRST: (f32, f32) = (120.0, 120.0);
 
 // Taps a spot, down and up
@@ -1051,22 +1052,43 @@ fn the_same_numbers_draw_the_same_debug_tile() {
 }
 
 // ---------------------------------------------------------------------------
-// screens narrower than the layout
+// screens of other sizes than the layout
 // ---------------------------------------------------------------------------
 
-// A screen of 800 by 480 shows the layout of 1024 made smaller, by 0.78125
+// A screen of 800 by 480 shows a grid of 2 by 2 made smaller, by 0.625 when there is a nav bar
 fn small_screen(page_names: Option<Vec<String>>) -> Screen {
-    let mut screen = Screen::new(2, page_names);
+    let mut screen = Screen::with_grid(None, None, page_names);
     screen.set_size(800.0, 480.0);
     screen
 }
 
-fn small_screen_frame(screen: &Screen, tiles: &[Tile]) -> Pixmap {
+fn frame_of(screen: &Screen, width: u32, height: u32, tiles: &[Tile]) -> Pixmap {
     let theme = Theme::dark();
-    match render(800, 480, &theme, &mut TextRenderer::new(), screen, tiles) {
+    match render(
+        width,
+        height,
+        &theme,
+        &mut TextRenderer::new(),
+        screen,
+        tiles,
+    ) {
         Some(pixmap) => pixmap,
         None => panic!("the frame was not drawn"),
     }
+}
+
+fn small_screen_frame(screen: &Screen, tiles: &[Tile]) -> Pixmap {
+    frame_of(screen, 800, 480, tiles)
+}
+
+// Where a position of the layout is on the screen, rounded to a pixel
+fn on_screen(screen: &Screen, layout_x: f32, layout_y: f32) -> (u32, u32) {
+    let scale = screen.scale();
+
+    (
+        (layout_x * scale).round() as u32,
+        (layout_y * scale).round() as u32,
+    )
 }
 
 // The color of a pixel, as red, green and blue
@@ -1077,15 +1099,28 @@ fn color_at(pixmap: &Pixmap, x: u32, y: u32) -> (u8, u8, u8) {
     }
 }
 
+// The color of the pixel a position of the layout lands on
+fn color_at_layout(pixmap: &Pixmap, screen: &Screen, layout_x: f32, layout_y: f32) -> (u8, u8, u8) {
+    let (x, y) = on_screen(screen, layout_x, layout_y);
+    color_at(pixmap, x, y)
+}
+
 const CARD: (u8, u8, u8) = (40, 40, 40);
 const BLACK: (u8, u8, u8) = (0, 0, 0);
+
+// on the small screen without a nav bar the layout is 1160 by 696 and the tiles share it, 532 wide
+// the first is at 32 to 564 and the second at 596, so the gap between the columns is from 564 to 596
+const GAP_BETWEEN_COLUMNS: f32 = 580.0;
+
+fn value_tiles(count: usize) -> Vec<Tile> {
+    (0..count).map(|_| toggle_tile(1.0)).collect()
+}
 
 #[test]
 fn a_small_screen_is_drawn_at_the_size_of_the_screen() {
     let screen = small_screen(None);
-    let tiles = [toggle_tile(1.0)];
 
-    let frame = small_screen_frame(&screen, &tiles);
+    let frame = small_screen_frame(&screen, &value_tiles(1));
 
     assert_eq!((frame.width(), frame.height()), (800, 480));
 }
@@ -1093,53 +1128,103 @@ fn a_small_screen_is_drawn_at_the_size_of_the_screen() {
 #[test]
 fn a_small_screen_shows_both_columns_of_tiles() {
     let screen = small_screen(None);
-    let tiles = [toggle_tile(1.0), toggle_tile(0.0)];
 
-    let frame = small_screen_frame(&screen, &tiles);
+    let frame = small_screen_frame(&screen, &value_tiles(2));
 
-    // the top right corner of each tile, where there is no text, in the layout (460, 60) and (900, 60)
-    assert_eq!(color_at(&frame, 359, 47), CARD);
-    assert_eq!(color_at(&frame, 703, 47), CARD);
+    // the top right corner of each tile has no text
+    assert_eq!(color_at_layout(&frame, &screen, 540.0, 60.0), CARD);
+    assert_eq!(color_at_layout(&frame, &screen, 1100.0, 60.0), CARD);
 }
 
 #[test]
 fn a_small_screen_leaves_the_margin_and_the_gap_black() {
     let screen = small_screen(None);
-    let tiles = [toggle_tile(1.0), toggle_tile(0.0)];
+
+    let frame = small_screen_frame(&screen, &value_tiles(2));
+
+    assert_eq!(
+        color_at_layout(&frame, &screen, GAP_BETWEEN_COLUMNS, 100.0),
+        BLACK
+    );
+    assert_eq!(color_at_layout(&frame, &screen, 10.0, 100.0), BLACK);
+}
+
+#[test]
+fn a_small_screen_with_a_nav_bar_shows_the_second_row_too() {
+    let screen = small_screen(page_names(&["One", "Two"]));
+    let tiles = value_tiles(4);
 
     let frame = small_screen_frame(&screen, &tiles);
 
-    // the gap between the tiles is at 472 to 504 in the layout, the margin on the right is past 944
-    assert_eq!(color_at(&frame, 380, 100), BLACK);
-    assert_eq!(color_at(&frame, 770, 100), BLACK);
+    // the second row is at 436 to 736 in the layout, and the whole screen is 768 high in it
+    assert_eq!(color_at_layout(&frame, &screen, 540.0, 520.0), CARD);
+    assert_eq!(color_at_layout(&frame, &screen, 1100.0, 520.0), CARD);
+    // the bottom of the second row is on the screen, it is not cut off
+    assert_eq!(color_at_layout(&frame, &screen, 540.0, 725.0), CARD);
+}
+
+#[test]
+fn a_full_hd_screen_shows_four_columns_and_three_rows() {
+    let mut screen = Screen::with_grid(None, None, page_names(&["One", "Two"]));
+    screen.set_size(1920.0, 1080.0);
+    let tiles = value_tiles(12);
+
+    let frame = frame_of(&screen, 1920, 1080, &tiles);
+
+    // the layout is 1955 wide on this screen, so the tiles are 449 wide and the fourth is at 1475 to 1924
+    // this is near the top right corner of the fourth tile in the third row, which is at 768 down
+    let (corner_x, corner_y) = (1895.0, 790.0);
+    assert_eq!(color_at_layout(&frame, &screen, corner_x, corner_y), CARD);
+}
+
+#[test]
+fn a_tile_past_the_last_row_is_not_drawn() {
+    let screen = small_screen(None);
+
+    let with_four = small_screen_frame(&screen, &value_tiles(4));
+    let with_six = small_screen_frame(&screen, &value_tiles(6));
+
+    // a grid of 2 by 2 holds four, the fifth and sixth tiles would be in a third row
+    assert_eq!(with_four.data(), with_six.data());
 }
 
 #[test]
 fn a_wide_screen_is_not_made_smaller() {
-    let theme = Theme::dark();
     let mut screen = Screen::new(2, None);
     screen.set_size(1024.0, 768.0);
-    let tiles = [toggle_tile(1.0), toggle_tile(0.0)];
 
-    let frame = match render(1024, 768, &theme, &mut TextRenderer::new(), &screen, &tiles) {
-        Some(pixmap) => pixmap,
-        None => panic!("the frame was not drawn"),
-    };
+    let frame = frame_of(&screen, 1024, 768, &value_tiles(2));
 
-    // the second tile starts at 504 in the layout and on the screen
-    assert_eq!(color_at(&frame, 503, 100), BLACK);
-    assert_eq!(color_at(&frame, 505, 100), CARD);
+    // the second tile starts at 528 in the layout and on the screen
+    assert_eq!(color_at(&frame, 527, 100), BLACK);
+    assert_eq!(color_at(&frame, 529, 100), CARD);
+}
+
+fn tap_on_screen(
+    screen: &mut Screen,
+    tiles: &mut [Tile],
+    position: (f32, f32),
+) -> Option<TileRequest> {
+    let mut presses = Presses::default();
+
+    presses.press(screen, tiles, position.0, position.1);
+    presses.release(screen, tiles, position.0, position.1)
+}
+
+fn screen_position(screen: &Screen, layout_x: f32, layout_y: f32) -> (f32, f32) {
+    let scale = screen.scale();
+
+    (layout_x * scale, layout_y * scale)
 }
 
 #[test]
 fn a_tap_on_a_small_screen_finds_the_tile_under_it() {
     let mut screen = small_screen(None);
-    let mut tiles = [toggle_tile(1.0), toggle_tile(0.0)];
-    let mut presses = Presses::default();
+    let mut tiles = vec![toggle_tile(1.0), toggle_tile(0.0)];
 
-    // inside the second tile on the screen, the layout position is (900, 60)
-    presses.press(&mut screen, &mut tiles, 703.0, 47.0);
-    let sent = presses.release(&mut screen, &mut tiles, 703.0, 47.0);
+    // inside the second tile
+    let position = screen_position(&screen, 700.0, 100.0);
+    let sent = tap_on_screen(&mut screen, &mut tiles, position);
 
     assert_eq!(sent, Some(TileRequest::Toggle { tile_index: 1 }));
 }
@@ -1147,11 +1232,10 @@ fn a_tap_on_a_small_screen_finds_the_tile_under_it() {
 #[test]
 fn a_tap_on_a_small_screen_in_the_gap_finds_nothing() {
     let mut screen = small_screen(None);
-    let mut tiles = [toggle_tile(1.0), toggle_tile(0.0)];
-    let mut presses = Presses::default();
+    let mut tiles = vec![toggle_tile(1.0), toggle_tile(0.0)];
 
-    presses.press(&mut screen, &mut tiles, 380.0, 100.0);
-    let sent = presses.release(&mut screen, &mut tiles, 380.0, 100.0);
+    let position = screen_position(&screen, GAP_BETWEEN_COLUMNS, 100.0);
+    let sent = tap_on_screen(&mut screen, &mut tiles, position);
 
     assert_eq!(sent, None);
 }
@@ -1160,11 +1244,10 @@ fn a_tap_on_a_small_screen_in_the_gap_finds_nothing() {
 fn a_tap_on_a_tab_of_a_small_screen_shows_that_page() {
     let mut screen = small_screen(page_names(&["One", "Two", "Three"]));
     let mut tiles: Vec<Tile> = Vec::new();
-    let mut presses = Presses::default();
 
-    // tabs are 220 wide in the layout, the second one is at 220 to 440, which is 172 to 344 on the screen
-    presses.press(&mut screen, &mut tiles, 250.0, 20.0);
-    presses.release(&mut screen, &mut tiles, 250.0, 20.0);
+    // tabs are 220 wide in the layout, the second one is at 220 to 440
+    let position = screen_position(&screen, 330.0, 30.0);
+    tap_on_screen(&mut screen, &mut tiles, position);
 
     assert_eq!(screen.active_page(), 1);
 }
@@ -1174,8 +1257,9 @@ fn a_thermostat_button_on_a_small_screen_can_be_tapped() {
     let mut screen = small_screen(None);
     let mut tiles = vec![thermostat(68.5, Some(70.0))];
 
-    // the plus of the first tile is at (408, 268) in the layout, that is (319, 209) on the screen
-    let sent = tap_thermostat(&mut screen, &mut tiles, (319.0, 209.0));
+    // the first tile ends at 564, and its plus is 64 in from there
+    let position = screen_position(&screen, 500.0, PLUS_OF_FIRST.1);
+    let sent = tap_on_screen(&mut screen, &mut tiles, position);
 
     assert_eq!(
         sent,
@@ -1184,4 +1268,16 @@ fn a_thermostat_button_on_a_small_screen_can_be_tapped() {
             target: 71.0
         })
     );
+}
+
+#[test]
+fn a_tap_on_a_tile_past_the_last_row_finds_nothing() {
+    let mut screen = small_screen(None);
+    let mut tiles = value_tiles(6);
+
+    // where the fifth tile would be, in the third row
+    let position = screen_position(&screen, 100.0, 32.0 + 2.0 * 332.0 + 20.0);
+    let sent = tap_on_screen(&mut screen, &mut tiles, position);
+
+    assert_eq!(sent, None);
 }

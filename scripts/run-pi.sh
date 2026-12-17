@@ -30,6 +30,7 @@ print_usage() {
   echo "  scripts/run-pi.sh all                   # all pis in known_pis_as_text"
   echo "  scripts/run-pi.sh --no-run zugpanel2    # copy only"
   echo "  scripts/run-pi.sh --service zugpanel2   # copy, then install and (re)start the systemd service, asks for sudo on the pi"
+  echo "  a pi with a config/<its name>.local.yaml gets that file, the others get config/local.yaml"
 }
 
 read_pis_from_arguments() {
@@ -122,18 +123,26 @@ copy_env_file_to_pi() {
 copy_config_file_to_pi() {
   local pi_name=$1
 
-  if [ ! -f "$local_config_path" ]; then
-    echo "    no $local_config_path, copy config/example.yaml to it and fill in your values" >&2
+  # a pi with a config of its own gets that one, the others get config/local.yaml
+  local config_path=$local_config_path
+  local own_config_path="config/$pi_name.local.yaml"
+  if [ -f "$own_config_path" ]; then
+    config_path=$own_config_path
+  fi
+
+  if [ ! -f "$config_path" ]; then
+    echo "    no $config_path, copy config/example.yaml to it and fill in your values" >&2
     return 1
   fi
+  echo "    config: $config_path"
 
   if ! ssh "$pi_name" "mkdir -p ~/$pi_folder/config"; then
     echo "    could not make the config folder on $pi_name" >&2
     return 1
   fi
 
-  if ! rsync -t "$local_config_path" "$pi_name:$pi_config_path"; then
-    echo "    could not copy $local_config_path to $pi_name" >&2
+  if ! rsync -t "$config_path" "$pi_name:$pi_config_path"; then
+    echo "    could not copy $config_path to $pi_name" >&2
     return 1
   fi
 }

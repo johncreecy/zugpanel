@@ -14,7 +14,6 @@ const CONFIG_PATH_VARIABLE: &str = "ZUGPANEL_CONFIG";
 const DEFAULT_CONFIG_PATH: &str = "config/local.yaml";
 const HOME_ASSISTANT_TOKEN_VARIABLE: &str = "HA_TOKEN";
 const POSTGRES_PASSWORD_VARIABLE: &str = "POSTGRES_PASSWORD";
-const DEFAULT_COLUMNS: usize = 2;
 const DEFAULT_DEVICE_NAME: &str = "zugpanel";
 
 /// Where and how this panel shares its own metrics
@@ -37,7 +36,10 @@ pub struct DisplayConfig {
 /// `tile_labels`, `widgets`, `sources`, `actions`, `target_actions` and `tile_pages` have one entry per tile
 /// The tiles of all pages are in one list, in the order of the file, first page first
 pub struct Config {
-    pub columns: usize,
+    /// How many tiles go side by side, `None` leaves it to the screen to pick what fits
+    pub columns: Option<usize>,
+    /// How many rows of tiles are shown, `None` leaves it to the screen to pick what fits
+    pub rows: Option<usize>,
     /// The names of the pages, in order, which are the tabs of the nav bar
     pub pages: Option<Vec<String>>,
     /// The page each tile is on
@@ -85,8 +87,11 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     let file_config: FileConfig =
         serde_saphyr::from_str(yaml_text).map_err(|error| format!("invalid yaml: {error}"))?;
 
-    if file_config.layout.columns == 0 {
+    if file_config.layout.columns == Some(0) {
         return Err(String::from("layout columns must be at least 1"));
+    }
+    if file_config.layout.rows == Some(0) {
+        return Err(String::from("layout rows must be at least 1"));
     }
 
     let FlatTiles { page_names, tiles } = flatten_tiles(&file_config)?;
@@ -161,6 +166,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
 
     Ok(Config {
         columns: file_config.layout.columns,
+        rows: file_config.layout.rows,
         pages: page_names,
         tile_pages,
         metrics,
@@ -705,18 +711,12 @@ struct FileMetrics {
     device: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct FileLayout {
-    columns: usize,
-}
-
-impl Default for FileLayout {
-    fn default() -> Self {
-        Self {
-            columns: DEFAULT_COLUMNS,
-        }
-    }
+    // what is left out is picked by the screen, from what fits its size
+    columns: Option<usize>,
+    rows: Option<usize>,
 }
 
 #[derive(Deserialize)]

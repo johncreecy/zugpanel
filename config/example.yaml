@@ -1,8 +1,13 @@
 # Copy to config/local.yaml and fill in your values
 
-layout:
-  # how many tiles go side by side before wrapping to a new row
-  columns: 2
+# The tiles are laid out in a grid, and the whole layout is scaled to fit the screen
+# Leave columns and rows out and the screen picks the grid that fits: 2 by 2 on a 7 inch 800x480 screen, 4 by 3 on a full HD screen
+# Give one or both to choose yourself, a grid too big for the screen is shown with smaller tiles
+# layout:
+#   # how many tiles go side by side before wrapping to a new row
+#   columns: 2
+#   # how many rows of tiles are shown, tiles past the last row are not shown
+#   rows: 2
 
 # Currently this is designed for a console OS with no desktop, like Raspberry Pi OS Lite
 # if your OS runs X11 or a Wayland compositor, the desktop owns the screen and /dev/fb0 isn't shown

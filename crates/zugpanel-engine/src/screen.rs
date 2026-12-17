@@ -5,6 +5,7 @@ use crate::{Tile, View};
 // layout of the tiles on the screen
 const SCREEN_MARGIN: f32 = 32.0;
 const TILE_GAP: f32 = 32.0;
+// the size a tile is made for, a grid is shown as small as this needs and its tiles are stretched to the room there is
 const TILE_WIDTH: f32 = 440.0;
 const TILE_HEIGHT: f32 = 300.0;
 
@@ -12,19 +13,44 @@ const TILE_HEIGHT: f32 = 300.0;
 pub(crate) const NAV_BAR_HEIGHT: f32 = 72.0;
 // the width of a tab, tabs share the width of the screen when there are too many to fit at this width
 pub(crate) const TAB_WIDTH: f32 = 220.0;
-// the layout is made for a screen this wide, a narrower screen shows the same layout made smaller
-const DESIGN_WIDTH: f32 = 1024.0;
 // the size of the screen until it is known, a tap can come before the first frame
+const DEFAULT_SCREEN_WIDTH: f32 = 1024.0;
 const DEFAULT_SCREEN_HEIGHT: f32 = 768.0;
 
-/// What is on the screen: the tiles in rows, and a nav bar across the top when there are pages
-///
-/// The tiles are laid out in a space that is at least 1024 pixels wide, the layout space
-/// A screen that is 1024 pixels wide or more shows it as it is
-/// A narrower screen shows the layout space made smaller, so everything keeps its shape and fits across
-/// Positions on the screen are turned into positions in the layout space by `to_layout`
-pub struct Screen {
+// when the layout leaves the columns or the rows open the screen picks them
+// it starts from a grid of 2 by 2, which every screen should be able to show, and looks for a bigger one
+const REFERENCE_COLUMNS: usize = 2;
+const REFERENCE_ROWS: usize = 2;
+const MOST_PICKED_COLUMNS: usize = 8;
+const MOST_PICKED_ROWS: usize = 6;
+// a bigger grid is only picked when its tiles are not made smaller than this, 1.0 is the full size
+// a screen that has to make the reference grid smaller than this is not asked to make it any smaller
+const COMFORTABLE_SCALE: f32 = 0.9;
+// two scales this close are the same, so a grid that fits exactly is not turned down by a rounding
+const SCALE_TOLERANCE: f32 = 0.0001;
+
+/// How many tiles are shown, and how much the layout is made smaller to fit them
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Grid {
     columns: usize,
+    rows: usize,
+    scale: f32,
+}
+
+/// What is on the screen: the tiles in a grid, and a nav bar across the top when there are pages
+///
+/// The tiles are laid out in the layout space, where a tile is made for 440 by 300
+/// A screen that fits the grid at that size shows the layout space as it is
+/// A smaller screen shows the layout space made smaller, so everything keeps its shape and fits
+/// The tiles share all the room that is left, so a screen that is wider than the grid needs has wider tiles
+/// Positions on the screen are turned into positions in the layout space by `to_layout`
+///
+/// The grid is the columns and the rows of tiles, what the layout leaves open is picked to fit the screen
+pub struct Screen {
+    // what the layout asked for, `None` is left to the screen
+    columns_setting: Option<usize>,
+    rows_setting: Option<usize>,
+    grid: Grid,
     // the size of the real screen in pixels
     width: f32,
     height: f32,
@@ -34,17 +60,36 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// `columns` is how many tiles go side by side before a new row starts
+    /// `columns` is how many tiles go side by side before a new row starts, the rows are picked to fit
     /// `page_names` are the tabs of the nav bar, `None` for no pages and no nav bar
     pub fn new(columns: usize, page_names: Option<Vec<String>>) -> Self {
-        Self {
-            columns: columns.max(1),
-            width: DESIGN_WIDTH,
+        Self::with_grid(Some(columns), None, page_names)
+    }
+
+    /// Like `new`, with the rows as well, and `None` for the screen to pick
+    /// A number of 0 is taken as 1
+    pub fn with_grid(
+        columns: Option<usize>,
+        rows: Option<usize>,
+        page_names: Option<Vec<String>>,
+    ) -> Self {
+        let mut screen = Self {
+            columns_setting: columns.map(|columns| columns.max(1)),
+            rows_setting: rows.map(|rows| rows.max(1)),
+            grid: Grid {
+                columns: 1,
+                rows: 1,
+                scale: 1.0,
+            },
+            width: DEFAULT_SCREEN_WIDTH,
             height: DEFAULT_SCREEN_HEIGHT,
             page_names,
             active_page: 0,
             pressed_tab: None,
-        }
+        };
+        screen.arrange();
+
+        screen
     }
 
     /// Tells the screen how big it is in pixels
@@ -55,12 +100,31 @@ impl Screen {
         if is_real(width) && is_real(height) {
             self.width = width;
             self.height = height;
+            self.arrange();
         }
     }
 
-    /// How much the layout is made smaller to fit the screen, 1.0 when the screen is wide enough
+    // picks the grid for the size of the screen
+    fn arrange(&mut self) {
+        let top_of_tiles = self.top_of_tiles();
+        let screen_size = (self.width, self.height);
+
+        self.grid = pick_grid(
+            screen_size,
+            top_of_tiles,
+            self.columns_setting,
+            self.rows_setting,
+        );
+    }
+
+    /// How many columns and rows of tiles are shown
+    pub fn grid(&self) -> (usize, usize) {
+        (self.grid.columns, self.grid.rows)
+    }
+
+    /// How much the layout is made smaller to fit the screen, 1.0 when the screen is big enough
     pub fn scale(&self) -> f32 {
-        (self.width / DESIGN_WIDTH).min(1.0)
+        self.grid.scale
     }
 
     /// The size of the layout space in pixels, the screen divided by the scale
@@ -138,16 +202,40 @@ impl Screen {
 
     /// Where a tile is, counting from the first tile of the page that is shown
     /// Tiles fill a row from the left, then continue on the next row
+    /// Gives `None` for a tile that is past the last row, it is not shown
     pub(crate) fn tile_view(&self, position: usize) -> Option<View> {
-        let column = position % self.columns;
-        let row = position / self.columns;
+        if position >= self.grid.columns * self.grid.rows {
+            return None;
+        }
 
-        let left = SCREEN_MARGIN + column as f32 * (TILE_WIDTH + TILE_GAP);
-        let top = self.top_of_tiles() + row as f32 * (TILE_HEIGHT + TILE_GAP);
+        let column = position % self.grid.columns;
+        let row = position / self.grid.columns;
+
+        let (tile_width, tile_height) = self.tile_size();
+        let left = SCREEN_MARGIN + column as f32 * (tile_width + TILE_GAP);
+        let top = self.top_of_tiles() + row as f32 * (tile_height + TILE_GAP);
 
         Some(View {
-            background: Rect::from_xywh(left, top, TILE_WIDTH, TILE_HEIGHT)?,
+            background: Rect::from_xywh(left, top, tile_width, tile_height)?,
         })
+    }
+
+    // How big a tile is, the tiles of the grid share the room the layout has
+    // The scale is picked so that this is at least the size the tiles are made for
+    fn tile_size(&self) -> (f32, f32) {
+        let (layout_width, layout_height) = self.layout_size();
+        let columns = self.grid.columns as f32;
+        let rows = self.grid.rows as f32;
+
+        let room_for_columns = layout_width - 2.0 * SCREEN_MARGIN - (columns - 1.0) * TILE_GAP;
+        let room_for_rows =
+            layout_height - self.top_of_tiles() - SCREEN_MARGIN - (rows - 1.0) * TILE_GAP;
+
+        // a screen that is far too small gets tiles that are tiny, not tiles that are not there
+        (
+            (room_for_columns / columns).max(1.0),
+            (room_for_rows / rows).max(1.0),
+        )
     }
 
     /// Where a tab of the nav bar is
@@ -173,6 +261,86 @@ impl Screen {
         let tab = (x / self.tab_width()) as usize;
         (tab < tab_count).then_some(tab)
     }
+}
+
+// The size the layout needs for a grid, with the nav bar above it when there is one
+fn size_of_grid(top_of_tiles: f32, columns: usize, rows: usize) -> (f32, f32) {
+    let width = 2.0 * SCREEN_MARGIN + columns as f32 * TILE_WIDTH + (columns - 1) as f32 * TILE_GAP;
+    let height =
+        top_of_tiles + rows as f32 * TILE_HEIGHT + (rows - 1) as f32 * TILE_GAP + SCREEN_MARGIN;
+
+    (width, height)
+}
+
+// How much a grid has to be made smaller to fit the screen, never bigger than it is
+fn scale_for(screen_size: (f32, f32), top_of_tiles: f32, columns: usize, rows: usize) -> f32 {
+    let (screen_width, screen_height) = screen_size;
+    let (needed_width, needed_height) = size_of_grid(top_of_tiles, columns, rows);
+
+    (screen_width / needed_width)
+        .min(screen_height / needed_height)
+        .min(1.0)
+}
+
+// Picks the grid for a screen
+// With both given there is nothing to pick, the grid is made smaller if it does not fit
+// Otherwise the grid with the most tiles wins, as long as its tiles are not made smaller than they are for the reference grid
+// or than the comfortable scale, whichever is smaller. Of grids with as many tiles the one with the bigger tiles wins
+fn pick_grid(
+    screen_size: (f32, f32),
+    top_of_tiles: f32,
+    columns_setting: Option<usize>,
+    rows_setting: Option<usize>,
+) -> Grid {
+    if let (Some(columns), Some(rows)) = (columns_setting, rows_setting) {
+        let scale = scale_for(screen_size, top_of_tiles, columns, rows);
+        return Grid {
+            columns,
+            rows,
+            scale,
+        };
+    }
+
+    let reference_columns = columns_setting.unwrap_or(REFERENCE_COLUMNS);
+    let reference_rows = rows_setting.unwrap_or(REFERENCE_ROWS);
+    let reference_scale = scale_for(screen_size, top_of_tiles, reference_columns, reference_rows);
+    let lowest_scale = reference_scale.min(COMFORTABLE_SCALE) - SCALE_TOLERANCE;
+
+    let mut best = Grid {
+        columns: reference_columns,
+        rows: reference_rows,
+        scale: reference_scale,
+    };
+
+    let columns_to_try: Vec<usize> = match columns_setting {
+        Some(columns) => vec![columns],
+        None => (1..=MOST_PICKED_COLUMNS).collect(),
+    };
+    let rows_to_try: Vec<usize> = match rows_setting {
+        Some(rows) => vec![rows],
+        None => (1..=MOST_PICKED_ROWS).collect(),
+    };
+
+    for &columns in &columns_to_try {
+        for &rows in &rows_to_try {
+            let scale = scale_for(screen_size, top_of_tiles, columns, rows);
+            if scale < lowest_scale {
+                continue;
+            }
+
+            let tiles = columns * rows;
+            let best_tiles = best.columns * best.rows;
+            if tiles > best_tiles || (tiles == best_tiles && scale > best.scale) {
+                best = Grid {
+                    columns,
+                    rows,
+                    scale,
+                };
+            }
+        }
+    }
+
+    best
 }
 
 /// The tiles on a page, each with its place in the list of all tiles and its position on the page
@@ -204,6 +372,20 @@ mod tests {
             unit: None,
             climate: None,
         }
+    }
+
+    // the scale is a division, so it is compared to a small difference
+    fn assert_close(actual: f32, expected: f32) {
+        assert!(
+            (actual - expected).abs() < 0.001,
+            "{actual} is not {expected}"
+        );
+    }
+
+    fn screen_of(columns: Option<usize>, rows: Option<usize>, width: f32, height: f32) -> Screen {
+        let mut screen = Screen::with_grid(columns, rows, names(&["One", "Two"]));
+        screen.set_size(width, height);
+        screen
     }
 
     fn names(names: &[&str]) -> Option<Vec<String>> {
@@ -244,9 +426,70 @@ mod tests {
         let third = view_of(&screen, 2);
 
         assert_eq!(second.top(), first.top());
-        assert_eq!(second.left(), first.left() + TILE_WIDTH + TILE_GAP);
+        assert_eq!(second.left(), first.left() + first.width() + TILE_GAP);
         assert_eq!(third.left(), first.left());
-        assert_eq!(third.top(), first.top() + TILE_HEIGHT + TILE_GAP);
+        assert_eq!(third.top(), first.top() + first.height() + TILE_GAP);
+    }
+
+    #[test]
+    fn the_tiles_share_the_whole_width_between_the_margins() {
+        for (width, height) in [(1024.0, 768.0), (800.0, 480.0), (1920.0, 1080.0)] {
+            let screen = screen_of(None, None, width, height);
+            let (layout_width, _) = screen.layout_size();
+            let (columns, _) = screen.grid();
+
+            let last_in_the_row = view_of(&screen, columns - 1);
+
+            assert_close(last_in_the_row.right(), layout_width - SCREEN_MARGIN);
+        }
+    }
+
+    #[test]
+    fn the_tiles_share_the_whole_height_between_the_margins() {
+        for (width, height) in [(1024.0, 768.0), (800.0, 480.0), (1920.0, 1080.0)] {
+            let screen = screen_of(None, None, width, height);
+            let (_, layout_height) = screen.layout_size();
+            let (columns, rows) = screen.grid();
+
+            let last_in_the_column = view_of(&screen, columns * (rows - 1));
+
+            assert_close(last_in_the_column.bottom(), layout_height - SCREEN_MARGIN);
+        }
+    }
+
+    #[test]
+    fn a_wider_screen_than_the_grid_needs_has_wider_tiles_not_a_blank_side() {
+        // 800 by 480 is limited by its height, so the width left over goes to the tiles
+        let screen = screen_of(None, None, 800.0, 480.0);
+
+        let tile = view_of(&screen, 0);
+
+        assert!(
+            tile.width() > TILE_WIDTH + 100.0,
+            "width was {}",
+            tile.width()
+        );
+        assert_close(tile.height(), TILE_HEIGHT);
+    }
+
+    #[test]
+    fn a_screen_that_fits_the_grid_exactly_has_tiles_of_the_size_they_are_made_for() {
+        let screen = screen_of(Some(2), Some(2), 976.0, 768.0);
+
+        let tile = view_of(&screen, 0);
+
+        assert_close(tile.width(), TILE_WIDTH);
+        assert_close(tile.height(), TILE_HEIGHT);
+    }
+
+    #[test]
+    fn tiles_are_never_smaller_than_the_size_they_are_made_for_when_the_grid_is_made_smaller() {
+        let screen = screen_of(Some(3), Some(2), 800.0, 480.0);
+
+        let tile = view_of(&screen, 0);
+
+        assert!(tile.width() >= TILE_WIDTH - 0.01);
+        assert!(tile.height() >= TILE_HEIGHT - 0.01);
     }
 
     #[test]
@@ -315,9 +558,8 @@ mod tests {
 
         let last = screen.tab_rect(5);
 
-        // a screen of 1020 shows the layout of 1024 a little smaller
-        assert_eq!(last.map(|rect| rect.right()), Some(1024.0));
-        assert_eq!(last.map(|rect| rect.width().round()), Some(171.0));
+        assert_eq!(last.map(|rect| rect.width()), Some(170.0));
+        assert_eq!(last.map(|rect| rect.right()), Some(1020.0));
     }
 
     #[test]
@@ -355,18 +597,22 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_screen_shows_the_layout_made_smaller() {
+    fn a_small_screen_shows_the_layout_made_smaller_to_fit_two_rows() {
         let mut screen = Screen::new(2, None);
         screen.set_size(800.0, 480.0);
 
-        assert_eq!(screen.scale(), 0.78125);
-        assert_eq!(screen.layout_size(), (1024.0, 614.4));
+        // two rows of tiles need 696 in height, the screen has 480
+        assert_eq!(screen.grid(), (2, 2));
+        assert_close(screen.scale(), 480.0 / 696.0);
+        assert_close(screen.layout_size().0, 1160.0);
+        assert_close(screen.layout_size().1, 696.0);
     }
 
     #[test]
-    fn a_position_on_a_narrow_screen_is_turned_into_a_layout_position() {
+    fn a_position_on_a_small_screen_is_turned_into_a_layout_position() {
         let mut screen = Screen::new(2, None);
-        screen.set_size(512.0, 384.0);
+        // half of what a grid of 2 by 2 needs
+        screen.set_size(488.0, 348.0);
 
         assert_eq!(screen.to_layout(100.0, 50.0), (200.0, 100.0));
     }
@@ -384,7 +630,7 @@ mod tests {
         let mut screen = Screen::new(2, names(&["1", "2", "3", "4"]));
         screen.set_size(800.0, 480.0);
 
-        // four tabs of 220 fit the layout of 1024, the whole layout is made smaller
+        // four tabs of 220 fit the width of the layout, which is made smaller as a whole
         assert_eq!(screen.tab_rect(3).map(|rect| rect.right()), Some(880.0));
     }
 
@@ -395,8 +641,9 @@ mod tests {
 
         let last = screen.tab_rect(6);
 
-        // seven tabs of a seventh each, give or take the last bit of a float
-        assert_eq!(last.map(|rect| rect.right().round()), Some(1024.0));
+        // seven tabs of 220 are more than that, so they share it
+        // the layout is 1280 wide on this screen
+        assert_eq!(last.map(|rect| rect.right().round()), Some(1280.0));
     }
 
     #[test]
@@ -410,8 +657,8 @@ mod tests {
         screen.set_size(f32::NAN, 480.0);
         screen.set_size(800.0, f32::INFINITY);
 
-        assert_eq!(screen.scale(), 0.78125);
-        assert_eq!(screen.layout_size(), (1024.0, 614.4));
+        assert_close(screen.scale(), 480.0 / 696.0);
+        assert_eq!(screen.grid(), (2, 2));
     }
 
     #[test]
@@ -468,6 +715,154 @@ mod tests {
         screen.show_page(1);
 
         assert!(screen.has_animation(&tiles));
+    }
+
+    // -----------------------------------------------------------------
+    // the grid
+    // -----------------------------------------------------------------
+
+    #[test]
+    fn a_7_inch_screen_shows_two_columns_and_two_rows() {
+        let screen = screen_of(None, None, 800.0, 480.0);
+
+        assert_eq!(screen.grid(), (2, 2));
+        assert_close(screen.scale(), 0.625);
+    }
+
+    #[test]
+    fn a_1024_by_768_screen_shows_two_columns_and_two_rows_as_they_are() {
+        let screen = screen_of(None, None, 1024.0, 768.0);
+
+        assert_eq!(screen.grid(), (2, 2));
+        assert_eq!(screen.scale(), 1.0);
+    }
+
+    #[test]
+    fn a_full_hd_screen_shows_four_columns_and_three_rows() {
+        let screen = screen_of(None, None, 1920.0, 1080.0);
+
+        assert_eq!(screen.grid(), (4, 3));
+        // three rows need 1100 in height, the screen has 1080
+        assert_close(screen.scale(), 1080.0 / 1100.0);
+    }
+
+    #[test]
+    fn a_1366_by_768_screen_shows_three_columns_and_two_rows() {
+        let screen = screen_of(None, None, 1366.0, 768.0);
+
+        assert_eq!(screen.grid(), (3, 2));
+    }
+
+    #[test]
+    fn a_1024_by_600_screen_keeps_two_columns_and_two_rows_a_bit_smaller() {
+        let screen = screen_of(None, None, 1024.0, 600.0);
+
+        assert_eq!(screen.grid(), (2, 2));
+        assert_close(screen.scale(), 600.0 / 768.0);
+    }
+
+    #[test]
+    fn a_grid_is_not_picked_when_it_would_make_the_tiles_smaller_than_the_reference_grid() {
+        // 2 by 2 is made smaller by 0.625 here, 3 by 2 would be 0.55
+        let screen = screen_of(None, None, 800.0, 480.0);
+
+        assert_eq!(screen.grid(), (2, 2));
+    }
+
+    #[test]
+    fn a_tiny_screen_still_gets_the_reference_grid() {
+        let screen = screen_of(None, None, 320.0, 240.0);
+
+        assert_eq!(screen.grid(), (2, 2));
+        assert!(screen.scale() > 0.0);
+    }
+
+    #[test]
+    fn the_columns_of_the_layout_are_kept_and_the_rows_picked() {
+        let on_the_7_inch = screen_of(Some(2), None, 800.0, 480.0);
+        let on_full_hd = screen_of(Some(2), None, 1920.0, 1080.0);
+
+        assert_eq!(on_the_7_inch.grid(), (2, 2));
+        assert_eq!(on_full_hd.grid(), (2, 3));
+    }
+
+    #[test]
+    fn the_rows_of_the_layout_are_kept_and_the_columns_picked() {
+        let on_full_hd = screen_of(None, Some(2), 1920.0, 1080.0);
+        let on_the_7_inch = screen_of(None, Some(2), 800.0, 480.0);
+
+        assert_eq!(on_full_hd.grid(), (4, 2));
+        assert_eq!(on_the_7_inch.grid(), (2, 2));
+    }
+
+    #[test]
+    fn a_grid_given_in_full_is_used_and_made_smaller_to_fit() {
+        let screen = screen_of(Some(4), Some(3), 800.0, 480.0);
+
+        assert_eq!(screen.grid(), (4, 3));
+        // 4 by 3 needs 1920 by 1100, the width is what does not fit
+        assert_close(screen.scale(), 800.0 / 1920.0);
+    }
+
+    #[test]
+    fn a_grid_given_in_full_is_not_made_bigger_than_it_is() {
+        let screen = screen_of(Some(1), Some(1), 1920.0, 1080.0);
+
+        assert_eq!(screen.grid(), (1, 1));
+        assert_eq!(screen.scale(), 1.0);
+    }
+
+    #[test]
+    fn zero_columns_or_rows_count_as_one() {
+        let screen = screen_of(Some(0), Some(0), 1920.0, 1080.0);
+
+        assert_eq!(screen.grid(), (1, 1));
+    }
+
+    #[test]
+    fn the_nav_bar_takes_room_from_the_tiles() {
+        let mut with_nav_bar = Screen::with_grid(None, None, names(&["One"]));
+        with_nav_bar.set_size(1920.0, 1080.0);
+        let mut without_nav_bar = Screen::with_grid(None, None, None);
+        without_nav_bar.set_size(1920.0, 1080.0);
+
+        assert_eq!(with_nav_bar.grid(), (4, 3));
+        // without it the same grid fits at full size
+        assert_eq!(without_nav_bar.grid(), (4, 3));
+        assert_eq!(without_nav_bar.scale(), 1.0);
+        assert!(with_nav_bar.scale() < 1.0);
+    }
+
+    #[test]
+    fn the_grid_follows_the_size_when_it_changes() {
+        let mut screen = Screen::with_grid(None, None, names(&["One", "Two"]));
+
+        screen.set_size(800.0, 480.0);
+        assert_eq!(screen.grid(), (2, 2));
+
+        screen.set_size(1920.0, 1080.0);
+        assert_eq!(screen.grid(), (4, 3));
+    }
+
+    #[test]
+    fn tiles_fill_the_rows_of_the_grid_that_was_picked() {
+        let screen = screen_of(None, None, 1920.0, 1080.0);
+
+        // four columns, so the fifth tile is the first of the second row
+        let fifth = view_of(&screen, 4);
+        let first = view_of(&screen, 0);
+
+        assert_eq!(fifth.left(), first.left());
+        assert_eq!(fifth.top(), first.top() + TILE_HEIGHT + TILE_GAP);
+    }
+
+    #[test]
+    fn a_tile_past_the_last_row_is_not_shown() {
+        let screen = screen_of(None, None, 800.0, 480.0);
+
+        // 2 by 2 holds four tiles
+        assert!(screen.tile_view(3).is_some());
+        assert!(screen.tile_view(4).is_none());
     }
 
     #[test]

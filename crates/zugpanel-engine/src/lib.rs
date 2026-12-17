@@ -191,7 +191,10 @@ fn draw_layout(
     nav::draw(&mut pixmap, theme, text_renderer, screen)?;
 
     for (_, position, tile) in visible_tiles(tiles, screen.active_page()) {
-        let view = screen.tile_view(position)?;
+        // a tile past the last row is not shown
+        let Some(view) = screen.tile_view(position) else {
+            continue;
+        };
         draw_tile(&mut pixmap, theme, text_renderer, &view, tile)?;
     }
 

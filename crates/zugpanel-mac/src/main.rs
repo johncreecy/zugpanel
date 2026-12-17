@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .map(|(widget, page)| Tile::new(widget).with_page(page))
         .collect();
     // which page is shown, and the nav bar when the config has pages
-    let mut screen = Screen::new(config.columns, config.pages);
+    let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);
 
     // everything that happens arrives here: source answers, taps and finished toggles
     let (events_sender, events) = mpsc::channel();
