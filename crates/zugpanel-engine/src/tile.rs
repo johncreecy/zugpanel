@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use zugpanel_data::{Climate, HistoryPoint, LogEntry, Reading};
 
-use crate::widgets::{Button, DebugInfo, NetworkInfo, SystemInfo};
+use crate::widgets::{Button, DebugInfo, HardwareInfo, NetworkInfo, SystemInfo};
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
 
 // targets are steps of a few tenths at most, a difference below this is no difference
@@ -36,6 +36,8 @@ pub struct Tile {
     pub(crate) system_info: SystemInfo,
     // what the network widget shows, the main loop sets it before a frame
     pub(crate) network_info: NetworkInfo,
+    // what the hardware widget shows, the main loop sets it before a frame
+    pub(crate) hardware_info: HardwareInfo,
     // what the log widget shows, the newest problem first, the main loop sets it before a frame
     pub(crate) log_entries: Vec<LogEntry>,
 }
@@ -56,6 +58,7 @@ impl Tile {
             debug_info: DebugInfo::default(),
             system_info: SystemInfo::default(),
             network_info: NetworkInfo::default(),
+            hardware_info: HardwareInfo::default(),
             log_entries: Vec::new(),
         }
     }
@@ -73,6 +76,11 @@ impl Tile {
 
     pub fn set_system_info(&mut self, system_info: SystemInfo) {
         self.system_info = system_info;
+    }
+
+    /// Gives the hardware widget what the panel knows about the board it runs on
+    pub fn set_hardware_info(&mut self, hardware_info: HardwareInfo) {
+        self.hardware_info = hardware_info;
     }
 
     /// Gives the log widget the most recent problems, the newest first

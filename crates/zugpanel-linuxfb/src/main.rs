@@ -44,6 +44,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let has_system_tile = config.widgets.contains(&Widget::System);
     let has_network_tile = config.widgets.contains(&Widget::Network);
     let has_log_tile = config.widgets.contains(&Widget::Log);
+    let has_hardware_tile = config.widgets.contains(&Widget::Hardware);
 
     // the problems of the panel, for the log tile and for the journal
     let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels);
@@ -106,6 +107,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let network_info = zugpanel_linuxfb::read_network_info();
                 for tile in &mut tiles {
                     tile.set_network_info(network_info.clone());
+                }
+            }
+
+            if has_hardware_tile {
+                let hardware_info = zugpanel_linuxfb::read_hardware_info();
+                for tile in &mut tiles {
+                    tile.set_hardware_info(hardware_info.clone());
                 }
             }
 

@@ -4,8 +4,8 @@ use std::time::Duration;
 use tiny_skia::Pixmap;
 use zugpanel_data::{Climate, LogEntry, Reading, TileRequest};
 use zugpanel_engine::{
-    DebugInfo, NetworkInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile, Widget, render,
-    toggle_tile_at,
+    DebugInfo, HardwareInfo, NetworkInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile,
+    Widget, render, toggle_tile_at,
 };
 
 // on a screen of 1024 by 768 the tiles start at 32 pixels and share the room, so they are 464 wide and 336 tall
@@ -1519,4 +1519,79 @@ fn a_log_tile_after_a_toggle_leaves_the_rest_of_the_first_row_empty() {
 
     assert_eq!(toggle_tile_at(&screen, &tiles, 100.0, 100.0), Some(0));
     assert_eq!(toggle_tile_at(&screen, &tiles, 900.0, 100.0), None);
+}
+
+// ---------------------------------------------------------------------------
+// hardware
+// ---------------------------------------------------------------------------
+
+// A hardware tile that has been given what the panel knows about its board
+fn hardware_tile(clock_kilohertz: u64) -> Tile {
+    let mut tile = Tile::new(Widget::Hardware);
+    tile.set_hardware_info(HardwareInfo {
+        model: Some(String::from("Raspberry Pi 5 Model B Rev 1.0")),
+        cpu_name: Some(String::from("Cortex-A76")),
+        core_count: Some(4),
+        clock_kilohertz: Some(clock_kilohertz),
+        max_clock_kilohertz: Some(2_400_000),
+        architecture: Some(String::from("aarch64")),
+    });
+    tile
+}
+
+#[test]
+fn a_hardware_tile_draws_its_title_and_lines() {
+    let theme = Theme::dark();
+    let tiles = vec![hardware_tile(2_400_000)];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_hardware_tile_that_knows_nothing_yet_still_draws_its_lines() {
+    let theme = Theme::dark();
+    let tiles = vec![Tile::new(Widget::Hardware)];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_new_clock_changes_what_a_hardware_tile_draws() {
+    let before = drawn(&[hardware_tile(2_400_000)]);
+    let after = drawn(&[hardware_tile(1_500_000)]);
+
+    assert_ne!(before.data(), after.data());
+}
+
+#[test]
+fn the_same_hardware_draws_the_same_hardware_tile() {
+    let first = drawn(&[hardware_tile(2_400_000)]);
+    let second = drawn(&[hardware_tile(2_400_000)]);
+
+    assert_eq!(first.data(), second.data());
+}
+
+#[test]
+fn a_board_with_a_very_long_name_does_not_make_the_frame_fail() {
+    let mut tile = Tile::new(Widget::Hardware);
+    tile.set_hardware_info(HardwareInfo {
+        model: Some("A board with a name that goes on and on ".repeat(20)),
+        ..HardwareInfo::default()
+    });
+
+    let frame = drawn(&[tile]);
+
+    assert!(pixels_with_color(&frame, Theme::dark().text) > 500);
+}
+
+#[test]
+fn a_hardware_tile_does_not_draw_like_a_network_tile() {
+    let hardware = drawn(&[Tile::new(Widget::Hardware)]);
+    let network = drawn(&[Tile::new(Widget::Network)]);
+
+    assert_ne!(hardware.data(), network.data());
 }

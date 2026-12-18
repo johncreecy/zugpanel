@@ -85,8 +85,8 @@ tiles:
     source: homeassistant
     widget: toggle
     entity: light.your_light
-  # the panel itself, how long the last frame took to draw and to write to the screen, how many were drawn,
-  # and how often the sources are asked for a value
+  # numbers of the panel itself for working on zugpanel: how long the last frame took to draw and to write to the screen,
+  # how many were drawn, how often the sources are asked for a value, and which build this is
   # it has no source, and is redrawn each time the sources are asked, so its numbers are a few seconds old
   - label: Debug
     widget: debug
@@ -94,6 +94,10 @@ tiles:
   # it has no source either, and shows n/a for what the machine does not report, like everything on a Mac
   - label: System
     widget: system
+  # the board the panel runs on, its model, cpu cores, clock speed and architecture
+  # it has no source either, and shows n/a for what the machine does not report
+  - label: Hardware
+    widget: hardware
   # the network of the panel, its interface, address, gateway and name server
   # it has no source either, a Mac only knows the name server and shows n/a for the rest
   - label: Network

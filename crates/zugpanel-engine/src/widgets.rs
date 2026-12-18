@@ -2,6 +2,7 @@ mod climate;
 mod debug;
 mod fit;
 mod graph;
+mod hardware;
 mod log;
 mod network;
 mod system;
@@ -17,6 +18,7 @@ use crate::{TextRenderer, Theme, Tile};
 pub(crate) use climate::{Button, button_at as climate_button_at};
 pub use debug::DebugInfo;
 pub use graph::{GraphOptions, History, Scale};
+pub use hardware::HardwareInfo;
 pub use log::LINES_SHOWN as LOG_LINES_SHOWN;
 pub use network::NetworkInfo;
 pub use system::SystemInfo;
@@ -52,6 +54,8 @@ pub enum Widget {
     Network,
     /// A log widget with the most recent problems of the panel, it is as wide as the screen
     Log,
+    /// A hardware widget with the board, its cpu and how fast it runs
+    Hardware,
 }
 
 impl Widget {
@@ -106,6 +110,10 @@ pub(crate) fn draw(
         }
         Widget::Log => {
             log::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
+        Widget::Hardware => {
+            hardware::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
     }

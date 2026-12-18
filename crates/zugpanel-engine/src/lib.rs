@@ -1,3 +1,4 @@
+mod build_id;
 mod frame_stats;
 mod nav;
 mod presses;
@@ -6,13 +7,15 @@ mod text;
 mod tile;
 mod widgets;
 
+pub use build_id::{BUILD_DATE, BUILD_ID};
 pub use frame_stats::FrameStats;
 pub use presses::Presses;
 pub use screen::Screen;
 pub use text::TextRenderer;
 pub use tile::Tile;
 pub use widgets::{
-    DebugInfo, GraphOptions, History, LOG_LINES_SHOWN, NetworkInfo, Scale, SystemInfo, Widget,
+    DebugInfo, GraphOptions, HardwareInfo, History, LOG_LINES_SHOWN, NetworkInfo, Scale,
+    SystemInfo, Widget,
 };
 
 use tiny_skia::{

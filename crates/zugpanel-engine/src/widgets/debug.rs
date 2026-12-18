@@ -3,15 +3,15 @@ use std::time::Duration;
 use tiny_skia::{Pixmap, Rect};
 
 use super::{LABEL_FONT_SIZE, TILE_PADDING};
-use crate::{TextRenderer, Theme, Tile};
+use crate::{BUILD_DATE, BUILD_ID, TextRenderer, Theme, Tile};
 
 // the title of the tile
 const TITLE: &str = "Engine info";
 
 // the lines of numbers, the first line is this far below the top of the tile
-const LINES_TOP_OFFSET: f32 = 88.0;
+const LINES_TOP_OFFSET: f32 = 80.0;
 const LINE_FONT_SIZE: f32 = 28.0;
-const LINE_HEIGHT: f32 = 42.0;
+const LINE_HEIGHT: f32 = 36.0;
 
 /// What the debug widget shows, the main loop fills it in after each frame
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -66,6 +66,8 @@ fn lines(info: &DebugInfo) -> Vec<String> {
         format!("write: {}", milliseconds_text(info.write_time)),
         format!("frames: {}", info.frames_drawn),
         format!("poll: {}", interval_text(info.poll_interval)),
+        format!("build: {BUILD_ID}"),
+        format!("built: {BUILD_DATE}"),
     ]
 }
 
@@ -117,7 +119,14 @@ mod tests {
     fn nothing_drawn_yet_shows_zeros() {
         assert_eq!(
             lines(&DebugInfo::default()),
-            vec!["render: 0.0 ms", "write: 0.0 ms", "frames: 0", "poll: 0 s"]
+            vec![
+                "render: 0.0 ms".to_string(),
+                "write: 0.0 ms".to_string(),
+                "frames: 0".to_string(),
+                "poll: 0 s".to_string(),
+                format!("build: {BUILD_ID}"),
+                format!("built: {BUILD_DATE}"),
+            ]
         );
     }
 
@@ -133,12 +142,22 @@ mod tests {
         assert_eq!(
             lines(&info),
             vec![
-                "render: 8.2 ms",
-                "write: 15.7 ms",
-                "frames: 4821",
-                "poll: 5 s"
+                "render: 8.2 ms".to_string(),
+                "write: 15.7 ms".to_string(),
+                "frames: 4821".to_string(),
+                "poll: 5 s".to_string(),
+                format!("build: {BUILD_ID}"),
+                format!("built: {BUILD_DATE}"),
             ]
         );
+    }
+
+    #[test]
+    fn the_last_two_lines_say_which_build_this_is() {
+        let lines = lines(&DebugInfo::default());
+
+        assert!(lines[4].starts_with("build: "));
+        assert!(lines[5].starts_with("built: "));
     }
 
     #[test]

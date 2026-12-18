@@ -353,6 +353,14 @@ fn build_widget(
 
             Ok(Widget::Log)
         }
+        FileWidget::Hardware => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Hardware)
+        }
     }
 }
 
@@ -387,7 +395,7 @@ fn build_action(
     Ok(Some(Box::new(HomeAssistantToggle::new(url, token, entity))))
 }
 
-// What a debug, system, network or log tile is given instead of a source
+// What a debug, system, network, hardware or log tile is given instead of a source
 // The tile shows numbers of the panel itself and needs nothing from outside
 // The answer only makes the screen redraw each time the sources are asked, so the numbers stay fresh
 struct PanelSource {
@@ -574,6 +582,7 @@ fn build_source(
         FileWidget::System => return build_panel_source(&tile_name, tile, "system"),
         FileWidget::Network => return build_panel_source(&tile_name, tile, "network"),
         FileWidget::Log => return build_panel_source(&tile_name, tile, "log"),
+        FileWidget::Hardware => return build_panel_source(&tile_name, tile, "hardware"),
         _ => {}
     }
 
@@ -713,7 +722,7 @@ struct FileConfig {
     layout: FileLayout,
     metrics: Option<FileMetrics>,
     display: Option<FileDisplay>,
-    // a config of only debug, system, network and log tiles needs none
+    // a config of only debug, system, network, hardware and log tiles needs none
     #[serde(default)]
     sources: BTreeMap<String, FileSource>,
     // a plain list of tiles, or pages that each have their own tiles, one of the two
@@ -769,6 +778,7 @@ enum FileWidget {
     System,
     Network,
     Log,
+    Hardware,
 }
 
 #[derive(Deserialize)]
@@ -798,7 +808,7 @@ enum FileScale {
 #[serde(deny_unknown_fields)]
 struct FileTile {
     label: String,
-    // a debug, system, network or log tile has no source, every other tile needs one
+    // a debug, system, network, hardware or log tile has no source, every other tile needs one
     #[serde(default)]
     source: String,
     #[serde(default)]

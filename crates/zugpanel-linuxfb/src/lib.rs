@@ -1,10 +1,14 @@
 // Show one frame on Linux framebuffer
 
+mod hardware;
 mod network;
 mod screen;
 mod system;
 mod touch;
 
+pub use hardware::{
+    parse_board_model, parse_core_count, parse_cpu_name, parse_kilohertz, read_hardware_info,
+};
 pub use network::{DefaultRoute, parse_default_route, parse_first_name_server, read_network_info};
 pub use screen::Framebuffer;
 pub use system::{
