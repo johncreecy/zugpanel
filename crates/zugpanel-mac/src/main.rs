@@ -9,7 +9,8 @@ use zugpanel_data::{
     FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
 };
 use zugpanel_engine::{
-    FrameStats, LOG_LINES_SHOWN, Presses, Screen, TextRenderer, Theme, Tile, Widget, render,
+    FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer, Theme, Tile, Widget,
+    render,
 };
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::{FetchKind, Metrics};
@@ -62,6 +63,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let tile_requests =
         run_tile_actions(config.actions, config.target_actions, events_sender.clone());
     let mut presses = Presses::default();
+    // the window is drawn every second, so that is how exactly a page flips
+    let mut rotation = PageRotation::new(config.rotate_every, Instant::now());
     let animating = Rc::new(Cell::new(false));
     let mouse_sender = events_sender;
     let mut frame_stats = FrameStats::new(POLL_INTERVAL);
@@ -75,6 +78,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         move |width, height| {
             // hand everything that happened since the last frame to its tile
             while let Ok(event) = events.try_recv() {
+                // someone is using the window, the page they are on stays for a whole page time again
+                if matches!(event, PanelEvent::Press { .. } | PanelEvent::Release { .. }) {
+                    rotation.restart(Instant::now());
+                }
+
                 handle_event(
                     event,
                     &mut tiles,
@@ -85,6 +93,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                     &mut failures,
                 );
             }
+
+            rotation.flip_if_due(&mut screen, Instant::now());
 
             // the log tile shows the problems up to now
             if has_log_tile {
@@ -97,6 +107,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
             // a window narrower than the layout shows it made smaller
             screen.set_size(width as f32, height as f32);
+            // the nav bar counts down to the next page, as of the moment of this frame
+            screen.set_next_page_in(rotation.time_left(Instant::now()));
 
             let render_started = Instant::now();
             let frame = render(width, height, &theme, &mut text_renderer, &screen, &tiles);

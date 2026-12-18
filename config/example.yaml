@@ -8,6 +8,10 @@
 #   columns: 2
 #   # how many rows of tiles are shown, tiles past the last row are not shown
 #   rows: 2
+#   # for a screen that nobody touches, show the pages one after the other
+#   # this is how many seconds each page is shown, the first page follows the last
+#   # touching the screen gives the page it is on a whole time again, and needs at least two pages
+#   rotate_seconds: 20
 
 # Currently this is designed for a console OS with no desktop, like Raspberry Pi OS Lite
 # if your OS runs X11 or a Wayland compositor, the desktop owns the screen and /dev/fb0 isn't shown

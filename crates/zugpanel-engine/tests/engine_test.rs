@@ -1595,3 +1595,97 @@ fn a_hardware_tile_does_not_draw_like_a_network_tile() {
 
     assert_ne!(hardware.data(), network.data());
 }
+
+// ---------------------------------------------------------------------------
+// the countdown to the next page
+// ---------------------------------------------------------------------------
+
+// Two pages with one tile each, and the time until the next page, `None` for pages that do not rotate
+fn drawn_with_countdown(time_left: Option<Duration>) -> Pixmap {
+    let page_names = vec![String::from("One"), String::from("Two")];
+    let mut screen = Screen::with_grid(Some(2), Some(1), Some(page_names));
+    screen.set_size(1024.0, 700.0);
+    screen.set_next_page_in(time_left);
+
+    let tiles = vec![
+        Tile::new(Widget::Value),
+        Tile::new(Widget::Value).with_page(1),
+    ];
+
+    drawn_with(&screen, &tiles)
+}
+
+// How many pixels in the top right corner of the frame have the muted text color
+// that is where the nav bar has the arrow and the seconds, and no tab gets that far on this screen
+fn muted_pixels_in_the_corner(frame: &Pixmap) -> usize {
+    let wanted = Theme::dark().text_muted.to_color_u8();
+    let width = frame.width() as usize;
+    let first_column = width - 100;
+
+    frame
+        .pixels()
+        .iter()
+        .enumerate()
+        .filter(|(index, pixel)| {
+            let (column, row) = (index % width, index / width);
+
+            column >= first_column
+                && row < 60
+                && pixel.red() == wanted.red()
+                && pixel.green() == wanted.green()
+                && pixel.blue() == wanted.blue()
+        })
+        .count()
+}
+
+#[test]
+fn pages_that_do_not_rotate_have_no_arrow_in_the_corner() {
+    let frame = drawn_with_countdown(None);
+
+    assert_eq!(muted_pixels_in_the_corner(&frame), 0);
+}
+
+#[test]
+fn pages_that_rotate_have_an_arrow_and_a_number_in_the_corner() {
+    let frame = drawn_with_countdown(Some(Duration::from_secs(12)));
+
+    assert!(muted_pixels_in_the_corner(&frame) > 100);
+}
+
+#[test]
+fn a_different_number_of_seconds_is_drawn_differently() {
+    let twelve = drawn_with_countdown(Some(Duration::from_secs(12)));
+    let eleven = drawn_with_countdown(Some(Duration::from_secs(11)));
+
+    assert_ne!(twelve.data(), eleven.data());
+}
+
+#[test]
+fn a_part_of_a_second_is_drawn_as_the_second_it_is_counted_as() {
+    let early = drawn_with_countdown(Some(Duration::from_millis(11_100)));
+    let late = drawn_with_countdown(Some(Duration::from_millis(11_900)));
+
+    assert_eq!(early.data(), late.data());
+}
+
+#[test]
+fn a_number_with_more_digits_is_drawn_too() {
+    let two_digits = drawn_with_countdown(Some(Duration::from_secs(20)));
+    let three_digits = drawn_with_countdown(Some(Duration::from_secs(120)));
+
+    assert!(muted_pixels_in_the_corner(&three_digits) > 100);
+    assert_ne!(two_digits.data(), three_digits.data());
+}
+
+#[test]
+fn the_countdown_does_not_change_the_tiles() {
+    let with_countdown = drawn_with_countdown(Some(Duration::from_secs(12)));
+    let without = drawn_with_countdown(None);
+    let width = with_countdown.width() as usize;
+    let below_the_nav_bar = 100 * width;
+
+    let with_pixels = &with_countdown.data()[below_the_nav_bar * 4..];
+    let without_pixels = &without.data()[below_the_nav_bar * 4..];
+
+    assert_eq!(with_pixels, without_pixels);
+}

@@ -1639,3 +1639,98 @@ fn a_system_tile_refuses_the_settings_it_cannot_use() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// rotating the pages
+// ---------------------------------------------------------------------------
+
+// Two pages, with the layout block in front of them
+fn config_with_layout_and_two_pages(layout_block: &str) -> String {
+    let first = sensor_tile("first");
+    let second = sensor_tile("second");
+
+    format!(
+        "{layout_block}sources:\n{HOME_SOURCE}\npages:\n  - name: One\n    tiles:\n{first}\n  - name: Two\n    tiles:\n{second}\n"
+    )
+}
+
+#[test]
+fn pages_do_not_rotate_unless_asked() {
+    let config = config_from(&config_with_layout_and_two_pages(""), TOKEN);
+
+    assert_eq!(config.rotate_every, None);
+}
+
+#[test]
+fn rotate_seconds_is_how_long_each_page_is_shown() {
+    let layout = "layout:\n  rotate_seconds: 20\n";
+
+    let config = config_from(&config_with_layout_and_two_pages(layout), TOKEN);
+
+    assert_eq!(
+        config.rotate_every,
+        Some(std::time::Duration::from_secs(20))
+    );
+}
+
+#[test]
+fn rotate_seconds_goes_with_the_columns_and_rows() {
+    let layout = "layout:\n  columns: 3\n  rows: 2\n  rotate_seconds: 8\n";
+
+    let config = config_from(&config_with_layout_and_two_pages(layout), TOKEN);
+
+    assert_eq!(config.columns, Some(3));
+    assert_eq!(config.rotate_every, Some(std::time::Duration::from_secs(8)));
+}
+
+#[test]
+fn rotating_every_zero_seconds_is_rejected() {
+    let layout = "layout:\n  rotate_seconds: 0\n";
+
+    let message = error_from(&config_with_layout_and_two_pages(layout), TOKEN);
+
+    assert!(message.contains("rotate_seconds"), "got: {message}");
+}
+
+#[test]
+fn rotating_a_negative_number_of_seconds_is_rejected() {
+    let layout = "layout:\n  rotate_seconds: -5\n";
+
+    let message = error_from(&config_with_layout_and_two_pages(layout), TOKEN);
+
+    assert!(message.contains("invalid yaml"), "got: {message}");
+}
+
+#[test]
+fn rotating_seconds_that_are_not_a_number_is_rejected() {
+    let layout = "layout:\n  rotate_seconds: soon\n";
+
+    let message = error_from(&config_with_layout_and_two_pages(layout), TOKEN);
+
+    assert!(message.contains("invalid yaml"), "got: {message}");
+}
+
+#[test]
+fn rotating_a_list_of_tiles_with_no_pages_is_rejected() {
+    let tiles_and_sources = config_with(
+        METRICS_SOURCE,
+        "  - label: x\n    source: metrics\n    query: q",
+    );
+    let yaml_text = format!("layout:\n  rotate_seconds: 10\n{tiles_and_sources}");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("two pages"), "got: {message}");
+}
+
+#[test]
+fn rotating_one_page_is_rejected() {
+    let tile = sensor_tile("only");
+    let yaml_text = format!(
+        "layout:\n  rotate_seconds: 10\nsources:\n{HOME_SOURCE}\npages:\n  - name: One\n    tiles:\n{tile}\n"
+    );
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("two pages"), "got: {message}");
+}

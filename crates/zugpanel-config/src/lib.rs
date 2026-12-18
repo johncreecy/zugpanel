@@ -42,6 +42,8 @@ pub struct Config {
     pub rows: Option<usize>,
     /// The names of the pages, in order, which are the tabs of the nav bar
     pub pages: Option<Vec<String>>,
+    /// How long each page is shown before the next one, `None` when the pages only change by touch
+    pub rotate_every: Option<Duration>,
     /// The page each tile is on
     pub tile_pages: Vec<usize>,
     /// `None` when the file has no metrics block
@@ -95,6 +97,8 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     }
 
     let FlatTiles { page_names, tiles } = flatten_tiles(&file_config)?;
+
+    let rotate_every = build_rotate_every(file_config.layout.rotate_seconds, &page_names)?;
 
     let metrics = build_metrics(file_config.metrics.as_ref())?;
     let display = build_display(file_config.display.as_ref())?;
@@ -168,6 +172,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         columns: file_config.layout.columns,
         rows: file_config.layout.rows,
         pages: page_names,
+        rotate_every,
         tile_pages,
         metrics,
         display,
@@ -187,6 +192,29 @@ struct FlatTiles<'a> {
 }
 
 // A plain tiles list gives no pages, and every tile is on page 0
+// The time each page is shown, rotating needs more than one page to rotate through
+fn build_rotate_every(
+    rotate_seconds: Option<u64>,
+    page_names: &Option<Vec<String>>,
+) -> Result<Option<Duration>, String> {
+    let Some(seconds) = rotate_seconds else {
+        return Ok(None);
+    };
+
+    if seconds == 0 {
+        return Err(String::from("layout rotate_seconds must be at least 1"));
+    }
+
+    let page_count = page_names.as_ref().map_or(0, Vec::len);
+    if page_count < 2 {
+        return Err(String::from(
+            "layout rotate_seconds needs at least two pages to rotate through",
+        ));
+    }
+
+    Ok(Some(Duration::from_secs(seconds)))
+}
+
 fn flatten_tiles(file_config: &FileConfig) -> Result<FlatTiles<'_>, String> {
     match (&file_config.tiles, &file_config.pages) {
         (Some(_), Some(_)) => Err(String::from(
@@ -756,6 +784,8 @@ struct FileLayout {
     // what is left out is picked by the screen, from what fits its size
     columns: Option<usize>,
     rows: Option<usize>,
+    // how many seconds each page is shown before the next one, left out for no rotation
+    rotate_seconds: Option<u64>,
 }
 
 #[derive(Deserialize)]

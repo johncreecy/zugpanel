@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use tiny_skia::Rect;
 
 use crate::{Tile, View};
@@ -13,6 +15,8 @@ const TILE_HEIGHT: f32 = 300.0;
 pub(crate) const NAV_BAR_HEIGHT: f32 = 72.0;
 // the width of a tab, tabs share the width of the screen when there are too many to fit at this width
 pub(crate) const TAB_WIDTH: f32 = 220.0;
+// the room at the right end of the nav bar for the arrow that counts down to the next page
+const NEXT_PAGE_INDICATOR_WIDTH: f32 = 110.0;
 // the size of the screen until it is known, a tap can come before the first frame
 const DEFAULT_SCREEN_WIDTH: f32 = 1024.0;
 const DEFAULT_SCREEN_HEIGHT: f32 = 768.0;
@@ -57,6 +61,8 @@ pub struct Screen {
     page_names: Option<Vec<String>>,
     active_page: usize,
     pressed_tab: Option<usize>,
+    // how long until the next page is shown, `None` when the pages do not rotate
+    next_page_in: Option<Duration>,
 }
 
 impl Screen {
@@ -86,6 +92,7 @@ impl Screen {
             page_names,
             active_page: 0,
             pressed_tab: None,
+            next_page_in: None,
         };
         screen.arrange();
 
@@ -149,8 +156,49 @@ impl Screen {
         }
 
         let (layout_width, _) = self.layout_size();
+        let room_for_tabs = layout_width - self.indicator_width();
 
-        TAB_WIDTH.min(layout_width / tab_count as f32)
+        TAB_WIDTH.min(room_for_tabs / tab_count as f32)
+    }
+
+    /// Tells the screen how long it is until the next page is shown, `None` when the pages do not rotate
+    /// While there is a time, the nav bar has an arrow with the seconds at its right end, and the tabs leave room for it
+    pub fn set_next_page_in(&mut self, time_left: Option<Duration>) {
+        self.next_page_in = time_left;
+    }
+
+    // The whole seconds until the next page, a part of a second counts as a second
+    // so the number is never 0 before the page has changed
+    pub(crate) fn seconds_to_next_page(&self) -> Option<u64> {
+        let time_left = self.next_page_in?;
+        let part_of_a_second = u64::from(time_left.subsec_nanos() > 0);
+
+        Some(time_left.as_secs() + part_of_a_second)
+    }
+
+    // How much of the nav bar the indicator takes, nothing when it is not shown
+    fn indicator_width(&self) -> f32 {
+        if self.next_page_in.is_some() {
+            NEXT_PAGE_INDICATOR_WIDTH
+        } else {
+            0.0
+        }
+    }
+
+    /// Where the arrow with the seconds is, at the right end of the nav bar
+    /// There is none for a screen with no nav bar or with pages that do not rotate
+    pub(crate) fn next_page_indicator_rect(&self) -> Option<Rect> {
+        self.page_names.as_ref()?;
+        self.next_page_in?;
+
+        let (layout_width, _) = self.layout_size();
+
+        Rect::from_xywh(
+            layout_width - NEXT_PAGE_INDICATOR_WIDTH,
+            0.0,
+            NEXT_PAGE_INDICATOR_WIDTH,
+            NAV_BAR_HEIGHT,
+        )
     }
 
     /// Whether the tile is on the page that is shown
@@ -186,6 +234,14 @@ impl Screen {
         if page < page_count {
             self.active_page = page;
         }
+    }
+
+    /// Shows the page after the one that is shown, the first page comes after the last
+    /// A screen with no pages stays as it is
+    pub fn show_next_page(&mut self) {
+        let page_count = self.page_names.as_ref().map_or(1, Vec::len);
+
+        self.active_page = (self.active_page + 1) % page_count;
     }
 
     pub(crate) fn pressed_tab(&self) -> Option<usize> {
@@ -700,6 +756,107 @@ mod tests {
     }
 
     #[test]
+    fn pages_that_do_not_rotate_have_no_indicator() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+        screen.set_size(1920.0, 1080.0);
+
+        assert_eq!(screen.next_page_indicator_rect(), None);
+        assert_eq!(screen.seconds_to_next_page(), None);
+    }
+
+    #[test]
+    fn the_indicator_is_at_the_right_end_of_the_nav_bar() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+        screen.set_size(1920.0, 1080.0);
+        screen.set_next_page_in(Some(Duration::from_secs(12)));
+
+        let (layout_width, _) = screen.layout_size();
+        let indicator = screen.next_page_indicator_rect();
+
+        assert_eq!(indicator.map(|rect| rect.right()), Some(layout_width));
+        assert_eq!(indicator.map(|rect| rect.top()), Some(0.0));
+        assert_eq!(indicator.map(|rect| rect.height()), Some(NAV_BAR_HEIGHT));
+    }
+
+    #[test]
+    fn a_screen_with_no_nav_bar_has_no_indicator() {
+        let mut screen = Screen::new(2, None);
+        screen.set_next_page_in(Some(Duration::from_secs(12)));
+
+        assert_eq!(screen.next_page_indicator_rect(), None);
+    }
+
+    #[test]
+    fn the_indicator_goes_away_when_the_time_is_taken_back() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+        screen.set_next_page_in(Some(Duration::from_secs(12)));
+
+        screen.set_next_page_in(None);
+
+        assert_eq!(screen.next_page_indicator_rect(), None);
+    }
+
+    #[test]
+    fn a_part_of_a_second_counts_as_a_second() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+        let seconds_for = |time_left: Duration, screen: &mut Screen| {
+            screen.set_next_page_in(Some(time_left));
+            screen.seconds_to_next_page()
+        };
+
+        assert_eq!(seconds_for(Duration::from_secs(12), &mut screen), Some(12));
+        assert_eq!(
+            seconds_for(Duration::from_millis(11_200), &mut screen),
+            Some(12)
+        );
+        assert_eq!(
+            seconds_for(Duration::from_millis(300), &mut screen),
+            Some(1)
+        );
+        assert_eq!(seconds_for(Duration::ZERO, &mut screen), Some(0));
+    }
+
+    #[test]
+    fn tabs_that_fit_keep_their_width_next_to_the_indicator() {
+        let mut screen = Screen::new(2, names(&["One", "Two", "Three"]));
+        screen.set_size(1920.0, 1080.0);
+        let without = screen.tab_rect(2);
+
+        screen.set_next_page_in(Some(Duration::from_secs(5)));
+
+        assert_eq!(screen.tab_rect(2), without);
+    }
+
+    #[test]
+    fn tabs_that_do_not_fit_leave_room_for_the_indicator() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6", "7"]));
+        screen.set_size(800.0, 480.0);
+        screen.set_next_page_in(Some(Duration::from_secs(5)));
+
+        let last_tab = screen.tab_rect(6);
+        let indicator = screen.next_page_indicator_rect();
+
+        let (Some(last_tab), Some(indicator)) = (last_tab, indicator) else {
+            panic!("the last tab and the indicator should both be there");
+        };
+        assert!(last_tab.right() <= indicator.left() + 0.01);
+    }
+
+    #[test]
+    fn a_tap_on_the_indicator_is_not_a_tap_on_a_tab() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6", "7"]));
+        screen.set_size(800.0, 480.0);
+        screen.set_next_page_in(Some(Duration::from_secs(5)));
+
+        let Some(indicator) = screen.next_page_indicator_rect() else {
+            panic!("there should be an indicator");
+        };
+        let inside = indicator.left() + indicator.width() / 2.0;
+
+        assert_eq!(screen.tab_at(inside, 10.0), None);
+    }
+
+    #[test]
     fn a_size_that_is_not_real_is_ignored() {
         let mut screen = Screen::new(2, None);
         screen.set_size(800.0, 480.0);
@@ -720,6 +877,28 @@ mod tests {
 
         assert_eq!(screen.scale(), 1.0);
         assert_eq!(screen.to_layout(10.0, 20.0), (10.0, 20.0));
+    }
+
+    #[test]
+    fn the_next_page_follows_and_the_first_follows_the_last() {
+        let mut screen = Screen::new(2, names(&["One", "Two", "Three"]));
+        let mut shown = vec![screen.active_page()];
+
+        for _ in 0..4 {
+            screen.show_next_page();
+            shown.push(screen.active_page());
+        }
+
+        assert_eq!(shown, vec![0, 1, 2, 0, 1]);
+    }
+
+    #[test]
+    fn a_screen_with_no_pages_has_no_next_page() {
+        let mut screen = Screen::new(2, None);
+
+        screen.show_next_page();
+
+        assert_eq!(screen.active_page(), 0);
     }
 
     #[test]

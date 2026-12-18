@@ -8,7 +8,8 @@ use zugpanel_data::{
     FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
 };
 use zugpanel_engine::{
-    FrameStats, LOG_LINES_SHOWN, Presses, Screen, TextRenderer, Theme, Tile, Widget, render,
+    FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer, Theme, Tile, Widget,
+    render,
 };
 use zugpanel_linuxfb::{CpuMeter, Framebuffer, Touch};
 use zugpanel_metrics::{FetchKind, Metrics};
@@ -57,6 +58,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect();
     // which page is shown, and the nav bar when the config has pages
     let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);
+    // a panel that nobody touches can show its pages one after the other
+    let mut rotation = PageRotation::new(config.rotate_every, Instant::now());
 
     // everything that happens arrives here: source answers, taps and finished toggles
     let (events_sender, events) = mpsc::channel();
@@ -134,6 +137,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
                 // a screen narrower than the layout shows it made smaller
                 screen.set_size(width as f32, height as f32);
+                // the nav bar counts down to the next page, as of the moment of this frame
+                screen.set_next_page_in(rotation.time_left(Instant::now()));
 
                 let render_started = Instant::now();
                 let frame = render(width, height, &theme, &mut text_renderer, &screen, &tiles);
@@ -155,32 +160,59 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
 
         let animating = screen.has_animation(&tiles);
-        needs_redraw = match wait_for_event(&events, animating)? {
-            Some(event) => handle_event(
-                event,
-                &mut tiles,
-                &mut screen,
-                &mut presses,
-                &metrics,
-                &tile_requests,
-                &mut failures,
-            ),
-            // the wait ran out, an animation is due its next frame
+        let wait_limit = longest_wait(animating, rotation.time_left(Instant::now()));
+        let event_needs_redraw = match wait_for_event(&events, wait_limit)? {
+            Some(event) => {
+                // someone is using the screen, the page they are on stays for a whole page time again
+                if matches!(event, PanelEvent::Press { .. } | PanelEvent::Release { .. }) {
+                    rotation.restart(Instant::now());
+                }
+
+                handle_event(
+                    event,
+                    &mut tiles,
+                    &mut screen,
+                    &mut presses,
+                    &metrics,
+                    &tile_requests,
+                    &mut failures,
+                )
+            }
+            // the wait ran out, an animation is due its next frame or the next page is due
             None => true,
         };
+
+        // the next page is checked after every wait, not only after one that ran out
+        // a panel that is slow to draw always has an answer waiting, so its wait never runs out
+        let page_changed = rotation.flip_if_due(&mut screen, Instant::now());
+
+        needs_redraw = event_needs_redraw || page_changed;
+    }
+}
+
+// How long the loop may wait for an event, None is for as long as it takes
+// an animation is due its next frame soon, and a rotating page is due when its time is up
+fn longest_wait(animating: bool, time_until_next_page: Option<Duration>) -> Option<Duration> {
+    let until_next_frame = animating.then_some(ANIMATION_FRAME);
+
+    match (until_next_frame, time_until_next_page) {
+        (Some(frame), Some(page)) => Some(frame.min(page)),
+        (Some(wait), None) | (None, Some(wait)) => Some(wait),
+        (None, None) => None,
     }
 }
 
 // wait here until a source answers, the screen is touched or a toggle finishes
+// or until the longest wait is over
 fn wait_for_event(
     events: &Receiver<PanelEvent>,
-    animating: bool,
+    longest_wait: Option<Duration>,
 ) -> Result<Option<PanelEvent>, Box<dyn Error>> {
-    if !animating {
+    let Some(longest_wait) = longest_wait else {
         return Ok(Some(events.recv()?));
-    }
+    };
 
-    match events.recv_timeout(ANIMATION_FRAME) {
+    match events.recv_timeout(longest_wait) {
         Ok(event) => Ok(Some(event)),
         Err(RecvTimeoutError::Timeout) => Ok(None),
         Err(error @ RecvTimeoutError::Disconnected) => Err(error.into()),
@@ -323,6 +355,41 @@ fn read_board_model() -> String {
 mod tests {
     use super::*;
     use zugpanel_data::Reading;
+
+    #[test]
+    fn an_idle_panel_that_does_not_rotate_waits_for_as_long_as_it_takes() {
+        assert_eq!(longest_wait(false, None), None);
+    }
+
+    #[test]
+    fn an_animation_waits_for_its_next_frame() {
+        assert_eq!(longest_wait(true, None), Some(ANIMATION_FRAME));
+    }
+
+    #[test]
+    fn a_rotating_panel_waits_for_its_next_page() {
+        let until_next_page = Duration::from_secs(12);
+
+        assert_eq!(
+            longest_wait(false, Some(until_next_page)),
+            Some(until_next_page)
+        );
+    }
+
+    #[test]
+    fn an_animation_that_is_due_before_the_next_page_wins() {
+        assert_eq!(
+            longest_wait(true, Some(Duration::from_secs(12))),
+            Some(ANIMATION_FRAME)
+        );
+    }
+
+    #[test]
+    fn a_page_that_is_due_before_the_next_frame_wins() {
+        let almost_due = Duration::from_millis(50);
+
+        assert_eq!(longest_wait(true, Some(almost_due)), Some(almost_due));
+    }
 
     // two pages with one tile each, the first page is shown
     struct Panel {
