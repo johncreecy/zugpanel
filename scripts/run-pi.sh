@@ -2,7 +2,8 @@
 
 set -euo pipefail
 
-known_pis_as_text="${ZUGPANEL_PIS:-zugpanel zugpanel2}"
+# the pis that "all" means, set ZUGPANEL_PIS in your shell, like ZUGPANEL_PIS="zugpanel1 zugpanel2"
+known_pis_as_text="${ZUGPANEL_PIS:-}"
 read -ra known_pis <<< "$known_pis_as_text"
 
 export PACKAGE="${PACKAGE:-zugpanel-linuxfb}"
@@ -27,7 +28,7 @@ print_usage() {
   echo "Usage:"
   echo "  scripts/run-pi.sh zugpanel2             # single pi"
   echo "  scripts/run-pi.sh zugpanel zugpanel2    # multi pi"
-  echo "  scripts/run-pi.sh all                   # all pis in known_pis_as_text"
+  echo "  scripts/run-pi.sh all                   # all pis in ZUGPANEL_PIS"
   echo "  scripts/run-pi.sh --no-run zugpanel2    # copy only"
   echo "  scripts/run-pi.sh --service zugpanel2   # copy, then install and (re)start the systemd service, asks for sudo on the pi"
   echo "  a pi with a config/<its name>.local.yaml gets that file, the others get config/local.yaml"
@@ -55,6 +56,10 @@ read_pis_from_arguments() {
         run_after_copy=false
         ;;
       all)
+        if [ "${#known_pis[@]}" -eq 0 ]; then
+          echo "all needs the names of your pis, set ZUGPANEL_PIS, like ZUGPANEL_PIS=\"zugpanel1 zugpanel2\"" >&2
+          exit 1
+        fi
         pis_to_deploy+=("${known_pis[@]}")
         ;;
       *)

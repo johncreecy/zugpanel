@@ -4,7 +4,7 @@ use tiny_skia::{Pixmap, Rect};
 
 use super::fit::fit_text;
 use super::{LABEL_FONT_SIZE, TILE_PADDING};
-use crate::{BUILD_DATE, BUILD_ID, TextRenderer, Theme, Tile};
+use crate::{BUILD_ID, BUILD_TIME, TextRenderer, Theme, Tile};
 
 // the title of the tile
 const TITLE: &str = "Engine info";
@@ -19,10 +19,10 @@ const LINE_HEIGHT: f32 = 36.0;
 pub struct DebugInfo {
     /// How long drawing the last frame took
     pub render_time: Duration,
-    /// How long converting and writing the last frame to the screen took
-    pub write_time: Duration,
     /// How many frames have been drawn since the panel started
     pub frames_drawn: u64,
+    /// How long the panel has been running
+    pub uptime: Duration,
     /// How often the sources are asked for a value, one entry for each source
     /// The widget shows each different interval once
     pub poll_intervals: Vec<Duration>,
@@ -69,11 +69,11 @@ pub(super) fn draw(
 fn lines(info: &DebugInfo) -> Vec<String> {
     vec![
         format!("render: {}", milliseconds_text(info.render_time)),
-        format!("write: {}", milliseconds_text(info.write_time)),
         format!("frames: {}", info.frames_drawn),
+        format!("uptime: {}s", info.uptime.as_secs()),
         format!("poll: {}", intervals_text(&info.poll_intervals)),
         format!("build: {BUILD_ID}"),
-        format!("built: {BUILD_DATE}"),
+        format!("built: {BUILD_TIME}"),
     ]
 }
 
@@ -174,11 +174,11 @@ mod tests {
             lines(&DebugInfo::default()),
             vec![
                 "render: 0.0 ms".to_string(),
-                "write: 0.0 ms".to_string(),
                 "frames: 0".to_string(),
+                "uptime: 0s".to_string(),
                 "poll: n/a".to_string(),
                 format!("build: {BUILD_ID}"),
-                format!("built: {BUILD_DATE}"),
+                format!("built: {BUILD_TIME}"),
             ]
         );
     }
@@ -187,8 +187,8 @@ mod tests {
     fn each_number_has_its_own_line() {
         let info = DebugInfo {
             render_time: Duration::from_micros(8_200),
-            write_time: Duration::from_micros(15_700),
             frames_drawn: 4821,
+            uptime: Duration::from_millis(4_521_900),
             poll_intervals: vec![Duration::from_secs(5)],
         };
 
@@ -196,12 +196,55 @@ mod tests {
             lines(&info),
             vec![
                 "render: 8.2 ms".to_string(),
-                "write: 15.7 ms".to_string(),
                 "frames: 4821".to_string(),
+                "uptime: 4521s".to_string(),
                 "poll: 5s".to_string(),
                 format!("build: {BUILD_ID}"),
-                format!("built: {BUILD_DATE}"),
+                format!("built: {BUILD_TIME}"),
             ]
+        );
+    }
+
+    #[test]
+    fn the_uptime_is_in_whole_seconds() {
+        let info = DebugInfo {
+            uptime: Duration::from_millis(59_999),
+            ..DebugInfo::default()
+        };
+
+        assert_eq!(lines(&info)[2], "uptime: 59s");
+    }
+
+    #[test]
+    fn every_line_fits_the_width_of_a_tile() {
+        let mut text_renderer = TextRenderer::new();
+        // the most a line can say, a build id with a tag and a commit and a long uptime
+        let info = DebugInfo {
+            render_time: Duration::from_millis(2_273),
+            frames_drawn: 9_999_999,
+            uptime: Duration::from_secs(99_999_999),
+            poll_intervals: vec![Duration::from_secs(5), Duration::from_secs(15)],
+        };
+        // a tile is 440 wide, less the padding on both sides
+        let room = 440.0 - 2.0 * TILE_PADDING;
+
+        for line in lines(&info) {
+            let width = text_renderer.measure(&line, LINE_FONT_SIZE);
+
+            assert!(width <= room, "\"{line}\" is {width} wide, room is {room}");
+        }
+    }
+
+    #[test]
+    fn all_the_lines_fit_the_height_of_a_tile() {
+        let lines_count = lines(&DebugInfo::default()).len() as f32;
+        // a tile is 300 high
+        let bottom_of_last_line =
+            LINES_TOP_OFFSET + (lines_count - 1.0) * LINE_HEIGHT + LINE_FONT_SIZE;
+
+        assert!(
+            bottom_of_last_line <= 300.0 - 8.0,
+            "the last line ends at {bottom_of_last_line}"
         );
     }
 

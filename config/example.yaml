@@ -32,7 +32,7 @@
 # leave it out to turn it off
 # metrics:
 #   listen: 0.0.0.0:8082
-#   device: kitchen # names this panel in its metrics, defaults to zugpanel
+#   device: kitchen # names this panel in its metrics, defaults to the hostname of the machine
 
 # the datasource backends, tiles pick one by name
 sources:

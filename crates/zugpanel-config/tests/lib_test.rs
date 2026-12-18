@@ -1,5 +1,5 @@
 use std::time::Duration;
-use zugpanel_config::{Config, Secrets, parse_config};
+use zugpanel_config::{Config, Secrets, metrics_device_name, parse_config};
 
 use zugpanel_engine::{GraphOptions, History, Widget};
 
@@ -564,11 +564,11 @@ fn metrics_reads_the_address_and_device_name() {
         panic!("expected metrics settings");
     };
     assert_eq!(metrics.listen, "0.0.0.0:8082");
-    assert_eq!(metrics.device, "kitchen");
+    assert_eq!(metrics.device, Some(String::from("kitchen")));
 }
 
 #[test]
-fn metrics_device_defaults_to_zugpanel() {
+fn metrics_device_is_not_set_when_the_config_has_no_name() {
     let yaml_text = config_with_metrics("metrics:\n  listen: 0.0.0.0:8082");
 
     let config = config_from(&yaml_text, TOKEN);
@@ -576,7 +576,25 @@ fn metrics_device_defaults_to_zugpanel() {
     let Some(metrics) = config.metrics else {
         panic!("expected metrics settings");
     };
-    assert_eq!(metrics.device, "zugpanel");
+    assert_eq!(metrics.device, None);
+}
+
+#[test]
+fn a_device_name_in_the_config_is_used() {
+    assert_eq!(
+        metrics_device_name(Some("kitchen"), Some("zugpanel3")),
+        "kitchen"
+    );
+}
+
+#[test]
+fn with_no_name_in_the_config_the_panel_is_named_after_its_machine() {
+    assert_eq!(metrics_device_name(None, Some("zugpanel3")), "zugpanel3");
+}
+
+#[test]
+fn with_no_name_at_all_the_panel_is_called_zugpanel() {
+    assert_eq!(metrics_device_name(None, None), "zugpanel");
 }
 
 #[test]

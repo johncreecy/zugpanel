@@ -55,7 +55,7 @@ pub fn read_system_info(cpu_meter: &mut CpuMeter) -> SystemInfo {
     let memory_text = read_text(MEMORY_PATH);
 
     SystemInfo {
-        hostname: read_text(HOSTNAME_PATH).and_then(|text| parse_hostname(&text)),
+        hostname: read_hostname(),
         cpu_used_percent: cpu_meter.read(),
         cpu_temperature_celsius: read_text(TEMPERATURE_PATH)
             .and_then(|text| parse_cpu_temperature(&text)),
@@ -134,6 +134,11 @@ pub fn parse_memory_used_percent(text: &str) -> Option<f32> {
 /// The memory of the machine in kilobytes, from the text of /proc/meminfo
 pub fn parse_memory_total_kilobytes(text: &str) -> Option<u64> {
     find_kilobytes(text, "MemTotal:")
+}
+
+/// The name of this machine, `None` when it cannot be read
+pub fn read_hostname() -> Option<String> {
+    read_text(HOSTNAME_PATH).and_then(|text| parse_hostname(&text))
 }
 
 /// The name of the machine, from the text of /proc/sys/kernel/hostname

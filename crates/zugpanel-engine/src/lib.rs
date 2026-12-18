@@ -8,7 +8,7 @@ mod text;
 mod tile;
 mod widgets;
 
-pub use build_id::{BUILD_DATE, BUILD_ID};
+pub use build_id::{BUILD_ID, BUILD_TIME};
 pub use frame_stats::FrameStats;
 pub use presses::Presses;
 pub use rotation::PageRotation;

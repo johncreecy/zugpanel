@@ -4,13 +4,13 @@ use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
-use zugpanel_config::load;
+use zugpanel_config::{load, metrics_device_name};
 use zugpanel_data::{
     FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
 };
 use zugpanel_engine::{
-    FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer, Theme, Tile, Widget,
-    render,
+    BUILD_ID, BUILD_TIME, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer,
+    Theme, Tile, Widget, render,
 };
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::{FetchKind, Metrics};
@@ -29,7 +29,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let metrics = match &config.metrics {
         Some(settings) => {
-            let metrics = Metrics::new(&settings.device, BOARD_MODEL);
+            let device = metrics_device_name(settings.device.as_deref(), None);
+            let metrics = Metrics::new(&device, BOARD_MODEL, BUILD_ID, BUILD_TIME);
             metrics.serve(&settings.listen)?;
             Some(metrics)
         }
@@ -118,8 +119,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
 
             // the window copies the frame after this returns, so only the drawing is timed here
-            let debug_info =
-                frame_stats.finish_frame(render_started.elapsed(), render_started.elapsed());
+            let debug_info = frame_stats.finish_frame(render_started.elapsed());
             for tile in &mut tiles {
                 tile.set_debug_info(debug_info.clone());
             }

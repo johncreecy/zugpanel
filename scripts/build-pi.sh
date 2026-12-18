@@ -16,7 +16,8 @@ OUT="target/pi/$ARCH"
 # the container only sees the files, not git, so the name of the build is worked out here
 # a release tag, or the commit, with -devbuild when there are changes that are not committed
 BUILD_ID="${ZUGPANEL_BUILD_ID:-$(git describe --tags --always --dirty=-devbuild 2>/dev/null || echo unknown)}"
-BUILD_DATE="${ZUGPANEL_BUILD_DATE:-$(date -u +%Y-%m-%d)}"
+# Eastern Time, whatever time zone this machine is set to
+BUILD_TIME="${ZUGPANEL_BUILD_TIME:-$(TZ=America/New_York date "+%Y-%m-%d %H:%M %Z")}"
 
 case "$ARCH" in
   aarch64)
@@ -59,7 +60,7 @@ docker run --rm --platform linux/arm64 \
   -e CARGO_TARGET_DIR=/target \
   -e PACKAGE="$PACKAGE" \
   -e ZUGPANEL_BUILD_ID="$BUILD_ID" \
-  -e ZUGPANEL_BUILD_DATE="$BUILD_DATE" \
+  -e ZUGPANEL_BUILD_TIME="$BUILD_TIME" \
   "${CROSS_SETTINGS[@]}" \
   -w /src "$IMAGE" bash -c "$BUILD_COMMAND"
 echo "==> $OUT/$PACKAGE ($(du -h "$OUT/$PACKAGE" | cut -f1))"

@@ -1006,12 +1006,12 @@ fn a_thermostat_that_has_not_answered_is_drawn_like_any_tile_waiting() {
 // ---------------------------------------------------------------------------
 
 // A debug tile that has been given numbers
-fn debug_tile(render_micros: u64, write_micros: u64, frames_drawn: u64) -> Tile {
+fn debug_tile(render_micros: u64, frames_drawn: u64) -> Tile {
     let mut tile = Tile::new(Widget::Debug);
     tile.set_debug_info(DebugInfo {
         render_time: Duration::from_micros(render_micros),
-        write_time: Duration::from_micros(write_micros),
         frames_drawn,
+        uptime: Duration::from_secs(3_600),
         poll_intervals: vec![Duration::from_secs(5)],
     });
     tile
@@ -1020,7 +1020,7 @@ fn debug_tile(render_micros: u64, write_micros: u64, frames_drawn: u64) -> Tile 
 #[test]
 fn a_debug_tile_draws_its_title_and_numbers() {
     let theme = Theme::dark();
-    let tiles = vec![debug_tile(8_200, 15_700, 4821)];
+    let tiles = vec![debug_tile(8_200, 4821)];
 
     let frame = drawn(&tiles);
 
@@ -1040,16 +1040,16 @@ fn a_debug_tile_with_no_numbers_yet_still_draws_its_zeros() {
 
 #[test]
 fn new_numbers_change_what_a_debug_tile_draws() {
-    let before = drawn(&[debug_tile(8_200, 15_700, 4821)]);
-    let after = drawn(&[debug_tile(9_900, 15_700, 4822)]);
+    let before = drawn(&[debug_tile(8_200, 4821)]);
+    let after = drawn(&[debug_tile(9_900, 4822)]);
 
     assert_ne!(before.data(), after.data());
 }
 
 #[test]
 fn the_same_numbers_draw_the_same_debug_tile() {
-    let first = drawn(&[debug_tile(8_200, 15_700, 4821)]);
-    let second = drawn(&[debug_tile(8_200, 15_700, 4821)]);
+    let first = drawn(&[debug_tile(8_200, 4821)]);
+    let second = drawn(&[debug_tile(8_200, 4821)]);
 
     assert_eq!(first.data(), second.data());
 }

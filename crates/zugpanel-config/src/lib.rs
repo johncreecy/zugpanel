@@ -16,14 +16,26 @@ const CONFIG_PATH_VARIABLE: &str = "ZUGPANEL_CONFIG";
 const DEFAULT_CONFIG_PATH: &str = "config/local.yaml";
 const HOME_ASSISTANT_TOKEN_VARIABLE: &str = "HA_TOKEN";
 const POSTGRES_PASSWORD_VARIABLE: &str = "POSTGRES_PASSWORD";
-const DEFAULT_DEVICE_NAME: &str = "zugpanel";
+/// The name a panel gives itself in its metrics when the config has none and the machine has no name
+pub const DEFAULT_DEVICE_NAME: &str = "zugpanel";
 
 /// Where and how this panel shares its own metrics
 pub struct MetricsConfig {
     /// The address to listen on, like 0.0.0.0:8082
     pub listen: String,
     /// Names this panel in its metrics so several panels can be told apart
-    pub device: String,
+    /// `None` when the config has no name, `metrics_device_name` then picks one
+    pub device: Option<String>,
+}
+
+/// The name this panel gives itself in its metrics
+/// The name from the config when there is one, else the name of the machine, else "zugpanel"
+/// So a new panel shows up under its own name with nothing to configure
+pub fn metrics_device_name(configured: Option<&str>, hostname: Option<&str>) -> String {
+    configured
+        .or(hostname)
+        .unwrap_or(DEFAULT_DEVICE_NAME)
+        .to_string()
 }
 
 /// Which screen a panel draws on, only used by the linux framebuffer panel
@@ -353,8 +365,8 @@ fn build_metrics(file_metrics: Option<&FileMetrics>) -> Result<Option<MetricsCon
         Some(device) if device.trim().is_empty() => {
             return Err(String::from("metrics device name must not be empty"));
         }
-        Some(device) => device.clone(),
-        None => String::from(DEFAULT_DEVICE_NAME),
+        Some(device) => Some(device.clone()),
+        None => None,
     };
 
     Ok(Some(MetricsConfig {

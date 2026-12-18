@@ -3,7 +3,7 @@ use std::time::Duration;
 use zugpanel_metrics::{FetchKind, Metrics};
 
 fn metrics() -> Metrics {
-    Metrics::new("kitchen", "Test Board")
+    Metrics::new("kitchen", "Test Board", "159b61f", "2026-12-18 08:16 EST")
 }
 
 #[test]
@@ -28,6 +28,17 @@ fn build_info_has_the_version_system_and_model() {
     assert!(text.contains(r#"os=""#), "got: {text}");
     assert!(text.contains(r#"arch=""#), "got: {text}");
     assert!(text.contains(r#"version=""#), "got: {text}");
+}
+
+#[test]
+fn build_info_says_which_build_this_is_and_when_it_was_made() {
+    let text = metrics().encode();
+
+    assert!(text.contains(r#"build="159b61f""#), "got: {text}");
+    assert!(
+        text.contains(r#"built="2026-12-18 08:16 EST""#),
+        "got: {text}"
+    );
 }
 
 #[test]

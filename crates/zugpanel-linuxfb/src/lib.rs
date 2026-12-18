@@ -14,7 +14,7 @@ pub use screen::Framebuffer;
 pub use system::{
     CpuMeter, CpuTimes, cpu_used_percent, parse_cpu_temperature, parse_cpu_times, parse_hostname,
     parse_load_average, parse_memory_total_kilobytes, parse_memory_used_percent,
-    parse_undervoltage, parse_uptime, read_system_info,
+    parse_undervoltage, parse_uptime, read_hostname, read_system_info,
 };
 pub use touch::{Touch, watch_touch};
 

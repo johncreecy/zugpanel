@@ -3,15 +3,15 @@ use std::fs;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use zugpanel_config::load;
+use zugpanel_config::{load, metrics_device_name};
 use zugpanel_data::{
     FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
 };
 use zugpanel_engine::{
-    FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer, Theme, Tile, Widget,
-    render,
+    BUILD_ID, BUILD_TIME, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer,
+    Theme, Tile, Widget, render,
 };
-use zugpanel_linuxfb::{CpuMeter, Framebuffer, Touch};
+use zugpanel_linuxfb::{CpuMeter, Framebuffer, Touch, read_hostname};
 use zugpanel_metrics::{FetchKind, Metrics};
 
 const ANIMATION_FRAME: Duration = Duration::from_millis(200); // entire screen redraws on each animation frame update
@@ -28,7 +28,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     // optional prom metrics server, start if configured
     let metrics = match &config.metrics {
         Some(settings) => {
-            let metrics = Metrics::new(&settings.device, &read_board_model());
+            let device =
+                metrics_device_name(settings.device.as_deref(), read_hostname().as_deref());
+            let metrics = Metrics::new(&device, &read_board_model(), BUILD_ID, BUILD_TIME);
             metrics.serve(&settings.listen)?;
             Some(metrics)
         }
@@ -151,7 +153,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             })?;
 
             // the debug tiles show the numbers of this frame when they are next drawn
-            let debug_info = frame_stats.finish_frame(render_duration, frame_started.elapsed());
+            let debug_info = frame_stats.finish_frame(render_duration);
             for tile in &mut tiles {
                 tile.set_debug_info(debug_info.clone());
             }

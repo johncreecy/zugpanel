@@ -76,7 +76,8 @@ impl Metrics {
     ///
     /// `device` is added to every metric as a label so several panels can be told apart
     /// `model` is what the hardware is, like a Raspberry Pi model
-    pub fn new(device: &str, model: &str) -> Self {
+    /// `build` is the name of the build, like a git commit, and `built` is when it was made
+    pub fn new(device: &str, model: &str, build: &str, built: &str) -> Self {
         let device_labels = [(Cow::Borrowed("device"), Cow::Owned(device.to_string()))];
         let mut registry =
             Registry::with_prefix_and_labels(METRIC_PREFIX, device_labels.into_iter());
@@ -101,8 +102,14 @@ impl Metrics {
             (String::from("os"), String::from(std::env::consts::OS)),
             (String::from("arch"), String::from(std::env::consts::ARCH)),
             (String::from("model"), model.to_string()),
+            (String::from("build"), build.to_string()),
+            (String::from("built"), built.to_string()),
         ]);
-        registry.register("build", "Version and hardware of this panel", build_info);
+        registry.register(
+            "build",
+            "Version, build and hardware of this panel",
+            build_info,
+        );
 
         let start_time: Gauge = Gauge::default();
         start_time.set(unix_seconds());
