@@ -1012,7 +1012,7 @@ fn debug_tile(render_micros: u64, write_micros: u64, frames_drawn: u64) -> Tile 
         render_time: Duration::from_micros(render_micros),
         write_time: Duration::from_micros(write_micros),
         frames_drawn,
-        poll_interval: Duration::from_secs(5),
+        poll_intervals: vec![Duration::from_secs(5)],
     });
     tile
 }

@@ -14,8 +14,8 @@ use zugpanel_engine::{
 use zugpanel_linuxfb::{CpuMeter, Framebuffer, Touch};
 use zugpanel_metrics::{FetchKind, Metrics};
 
-const POLL_INTERVAL: Duration = Duration::from_secs(5); // how often each source is asked for a value
 const ANIMATION_FRAME: Duration = Duration::from_millis(200); // entire screen redraws on each animation frame update
+const DATA_SETTLE_TIME: Duration = Duration::from_secs(1); // new data waits this long for the other sources, then they are drawn as one frame
 const LOG_CAPACITY: usize = 50; // how many problems the log keeps, the log tile shows the latest few
 const DEVICE_TREE_MODEL_PATH: &str = "/sys/firmware/devicetree/base/model"; // the board name on a pi
 
@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     poll_data_sources(
         config.sources,
         history_requests,
-        POLL_INTERVAL,
+        config.poll_intervals.clone(),
         events_sender.clone(),
     );
     let tile_requests =
@@ -87,17 +87,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("touch input is off: {message}");
     }
 
-    let mut frame_stats = FrameStats::new(POLL_INTERVAL);
+    let mut frame_stats = FrameStats::new(config.poll_intervals);
 
     // the cpu use is the change between two readings, so the first reading is taken here
     let mut cpu_meter = CpuMeter::default();
     if has_system_tile {
         cpu_meter.read();
     }
-    // the first frame is always drawn, after that only when something on the screen changed
-    let mut needs_redraw = true;
+    // when the next frame is drawn, None when the screen is as it should be
+    // the first frame is drawn right away, after that only when something on the screen changed
+    let mut next_frame_at = Some(Instant::now());
     loop {
-        if needs_redraw {
+        if next_frame_at.is_some_and(|due| due <= Instant::now()) {
+            // this frame has everything that came so far
+            next_frame_at = None;
+
             // these tiles show how things are right now, so they are given their numbers before the frame is drawn
             if has_system_tile {
                 let system_info = zugpanel_linuxfb::read_system_info(&mut cpu_meter);
@@ -149,7 +153,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             // the debug tiles show the numbers of this frame when they are next drawn
             let debug_info = frame_stats.finish_frame(render_duration, frame_started.elapsed());
             for tile in &mut tiles {
-                tile.set_debug_info(debug_info);
+                tile.set_debug_info(debug_info.clone());
             }
 
             if let Some(metrics) = &metrics {
@@ -160,46 +164,88 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
 
         let animating = screen.has_animation(&tiles);
-        let wait_limit = longest_wait(animating, rotation.time_left(Instant::now()));
-        let event_needs_redraw = match wait_for_event(&events, wait_limit)? {
-            Some(event) => {
-                // someone is using the screen, the page they are on stays for a whole page time again
-                if matches!(event, PanelEvent::Press { .. } | PanelEvent::Release { .. }) {
-                    rotation.restart(Instant::now());
-                }
+        let now = Instant::now();
+        let until_next_frame = next_frame_at.map(|due| due.saturating_duration_since(now));
+        let wait_limit = longest_wait(animating, rotation.time_left(now), until_next_frame);
 
-                handle_event(
-                    event,
-                    &mut tiles,
-                    &mut screen,
-                    &mut presses,
-                    &metrics,
-                    &tile_requests,
-                    &mut failures,
-                )
+        // the event that ended the wait, and everything else that is already waiting
+        // all of it is handled before the next frame, so a burst of answers is drawn once
+        let mut arrived = Vec::new();
+        match wait_for_event(&events, wait_limit)? {
+            Some(first_event) => {
+                arrived.push(first_event);
+                while let Ok(event) = events.try_recv() {
+                    arrived.push(event);
+                }
             }
-            // the wait ran out, an animation is due its next frame or the next page is due
-            None => true,
-        };
+            // the wait ran out, an animation is due its next frame
+            None => {
+                if animating {
+                    want_frame_by(&mut next_frame_at, Instant::now());
+                }
+            }
+        }
+
+        for event in arrived {
+            let from_a_source = matches!(event, PanelEvent::Source(_));
+
+            // someone is using the screen, the page they are on stays for a whole page time again
+            if matches!(event, PanelEvent::Press { .. } | PanelEvent::Release { .. }) {
+                rotation.restart(Instant::now());
+            }
+
+            let changed_the_screen = handle_event(
+                event,
+                &mut tiles,
+                &mut screen,
+                &mut presses,
+                &metrics,
+                &tile_requests,
+                &mut failures,
+            );
+
+            if changed_the_screen {
+                // new data waits for the other sources, a touch or a finished toggle is drawn right away
+                let due = if from_a_source {
+                    Instant::now() + DATA_SETTLE_TIME
+                } else {
+                    Instant::now()
+                };
+                want_frame_by(&mut next_frame_at, due);
+            }
+        }
 
         // the next page is checked after every wait, not only after one that ran out
         // a panel that is slow to draw always has an answer waiting, so its wait never runs out
-        let page_changed = rotation.flip_if_due(&mut screen, Instant::now());
-
-        needs_redraw = event_needs_redraw || page_changed;
+        if rotation.flip_if_due(&mut screen, Instant::now()) {
+            want_frame_by(&mut next_frame_at, Instant::now());
+        }
     }
 }
 
-// How long the loop may wait for an event, None is for as long as it takes
-// an animation is due its next frame soon, and a rotating page is due when its time is up
-fn longest_wait(animating: bool, time_until_next_page: Option<Duration>) -> Option<Duration> {
-    let until_next_frame = animating.then_some(ANIMATION_FRAME);
+// Makes sure a frame is drawn by this time, a frame that is already due sooner stays due then
+// so the answers of a burst, which each ask for a frame a second from now, are drawn as one frame
+fn want_frame_by(next_frame_at: &mut Option<Instant>, due: Instant) {
+    let sooner = next_frame_at.map_or(due, |already_due| already_due.min(due));
 
-    match (until_next_frame, time_until_next_page) {
-        (Some(frame), Some(page)) => Some(frame.min(page)),
-        (Some(wait), None) | (None, Some(wait)) => Some(wait),
-        (None, None) => None,
-    }
+    *next_frame_at = Some(sooner);
+}
+
+// How long the loop may wait for an event, None is for as long as it takes
+// it waits for the soonest of: the next frame of an animation, the next page, and a frame that is due
+fn longest_wait(
+    animating: bool,
+    time_until_next_page: Option<Duration>,
+    time_until_frame_is_due: Option<Duration>,
+) -> Option<Duration> {
+    [
+        animating.then_some(ANIMATION_FRAME),
+        time_until_next_page,
+        time_until_frame_is_due,
+    ]
+    .into_iter()
+    .flatten()
+    .min()
 }
 
 // wait here until a source answers, the screen is touched or a toggle finishes
@@ -357,13 +403,47 @@ mod tests {
     use zugpanel_data::Reading;
 
     #[test]
+    fn a_frame_that_nobody_asked_for_is_asked_for_by_the_first_time() {
+        let mut next_frame_at = None;
+        let due = Instant::now() + Duration::from_secs(1);
+
+        want_frame_by(&mut next_frame_at, due);
+
+        assert_eq!(next_frame_at, Some(due));
+    }
+
+    #[test]
+    fn a_burst_of_answers_is_drawn_when_the_first_of_them_is_due() {
+        let start = Instant::now();
+        let first = start + Duration::from_secs(1);
+        let mut next_frame_at = None;
+
+        want_frame_by(&mut next_frame_at, first);
+        want_frame_by(&mut next_frame_at, start + Duration::from_millis(1_300));
+        want_frame_by(&mut next_frame_at, start + Duration::from_millis(1_900));
+
+        assert_eq!(next_frame_at, Some(first));
+    }
+
+    #[test]
+    fn a_touch_is_drawn_before_data_that_is_waiting_for_the_others() {
+        let start = Instant::now();
+        let mut next_frame_at = None;
+        want_frame_by(&mut next_frame_at, start + Duration::from_secs(1));
+
+        want_frame_by(&mut next_frame_at, start + Duration::from_millis(100));
+
+        assert_eq!(next_frame_at, Some(start + Duration::from_millis(100)));
+    }
+
+    #[test]
     fn an_idle_panel_that_does_not_rotate_waits_for_as_long_as_it_takes() {
-        assert_eq!(longest_wait(false, None), None);
+        assert_eq!(longest_wait(false, None, None), None);
     }
 
     #[test]
     fn an_animation_waits_for_its_next_frame() {
-        assert_eq!(longest_wait(true, None), Some(ANIMATION_FRAME));
+        assert_eq!(longest_wait(true, None, None), Some(ANIMATION_FRAME));
     }
 
     #[test]
@@ -371,7 +451,7 @@ mod tests {
         let until_next_page = Duration::from_secs(12);
 
         assert_eq!(
-            longest_wait(false, Some(until_next_page)),
+            longest_wait(false, Some(until_next_page), None),
             Some(until_next_page)
         );
     }
@@ -379,7 +459,7 @@ mod tests {
     #[test]
     fn an_animation_that_is_due_before_the_next_page_wins() {
         assert_eq!(
-            longest_wait(true, Some(Duration::from_secs(12))),
+            longest_wait(true, Some(Duration::from_secs(12)), None),
             Some(ANIMATION_FRAME)
         );
     }
@@ -388,7 +468,34 @@ mod tests {
     fn a_page_that_is_due_before_the_next_frame_wins() {
         let almost_due = Duration::from_millis(50);
 
-        assert_eq!(longest_wait(true, Some(almost_due)), Some(almost_due));
+        assert_eq!(longest_wait(true, Some(almost_due), None), Some(almost_due));
+    }
+
+    #[test]
+    fn a_panel_with_new_data_waits_for_the_frame_that_is_due() {
+        let until_frame = Duration::from_millis(700);
+
+        assert_eq!(
+            longest_wait(false, None, Some(until_frame)),
+            Some(until_frame)
+        );
+    }
+
+    #[test]
+    fn the_frame_that_is_due_soonest_wins() {
+        let soon = Duration::from_millis(300);
+        let later = Duration::from_secs(12);
+
+        assert_eq!(longest_wait(false, Some(later), Some(soon)), Some(soon));
+        assert_eq!(longest_wait(false, Some(soon), Some(later)), Some(soon));
+    }
+
+    #[test]
+    fn a_frame_that_is_due_now_means_no_waiting_at_all() {
+        assert_eq!(
+            longest_wait(true, Some(Duration::from_secs(12)), Some(Duration::ZERO)),
+            Some(Duration::ZERO)
+        );
     }
 
     // two pages with one tile each, the first page is shown

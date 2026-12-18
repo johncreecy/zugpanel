@@ -4,7 +4,9 @@ use std::fs;
 use std::time::Duration;
 
 use serde::Deserialize;
-use zugpanel_data::{CurrentValueSource, Reading, TargetAction, ToggleAction};
+use zugpanel_data::{
+    CurrentValueSource, DEFAULT_POLL_INTERVAL, Reading, TargetAction, ToggleAction,
+};
 use zugpanel_engine::{GraphOptions, History, Scale, Widget};
 use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle};
 use zugpanel_postgres::PostgresSource;
@@ -44,6 +46,8 @@ pub struct Config {
     pub pages: Option<Vec<String>>,
     /// How long each page is shown before the next one, `None` when the pages only change by touch
     pub rotate_every: Option<Duration>,
+    /// How often each tile is asked for its value, from its tile, else its source, else the whole file, else 5 seconds
+    pub poll_intervals: Vec<Duration>,
     /// The page each tile is on
     pub tile_pages: Vec<usize>,
     /// `None` when the file has no metrics block
@@ -99,6 +103,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     let FlatTiles { page_names, tiles } = flatten_tiles(&file_config)?;
 
     let rotate_every = build_rotate_every(file_config.layout.rotate_seconds, &page_names)?;
+    let poll_intervals = build_poll_intervals(&file_config, &tiles)?;
 
     let metrics = build_metrics(file_config.metrics.as_ref())?;
     let display = build_display(file_config.display.as_ref())?;
@@ -173,6 +178,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         rows: file_config.layout.rows,
         pages: page_names,
         rotate_every,
+        poll_intervals,
         tile_pages,
         metrics,
         display,
@@ -192,6 +198,55 @@ struct FlatTiles<'a> {
 }
 
 // A plain tiles list gives no pages, and every tile is on page 0
+// How often each tile is asked for its value
+// A tile's own poll_interval wins, then the one of its source, then the one of the whole file
+fn build_poll_intervals(
+    file_config: &FileConfig,
+    tiles: &[(usize, &FileTile)],
+) -> Result<Vec<Duration>, String> {
+    let for_the_file = match &file_config.poll_interval {
+        Some(text) => parse_range(text).map_err(|error| format!("poll_interval {error}"))?,
+        None => DEFAULT_POLL_INTERVAL,
+    };
+
+    // every source is checked, also one that no tile uses
+    let mut for_each_source = BTreeMap::new();
+    for (name, source) in &file_config.sources {
+        if let Some(text) = source_poll_interval(source) {
+            let interval = parse_range(text)
+                .map_err(|error| format!("source {name}: poll_interval {error}"))?;
+            for_each_source.insert(name.as_str(), interval);
+        }
+    }
+
+    let mut intervals = Vec::new();
+    for (tile_index, (_, tile)) in tiles.iter().enumerate() {
+        let interval = match &tile.poll_interval {
+            Some(text) => parse_range(text).map_err(|error| {
+                format!(
+                    "{}: poll_interval {error}",
+                    describe_tile(tile_index + 1, tile)
+                )
+            })?,
+            None => for_each_source
+                .get(tile.source.as_str())
+                .copied()
+                .unwrap_or(for_the_file),
+        };
+        intervals.push(interval);
+    }
+
+    Ok(intervals)
+}
+
+fn source_poll_interval(source: &FileSource) -> Option<&str> {
+    match source {
+        FileSource::HomeAssistant { poll_interval, .. }
+        | FileSource::Prometheus { poll_interval, .. }
+        | FileSource::Postgres { poll_interval, .. } => poll_interval.as_deref(),
+    }
+}
+
 // The time each page is shown, rotating needs more than one page to rotate through
 fn build_rotate_every(
     rotate_seconds: Option<u64>,
@@ -406,7 +461,7 @@ fn build_action(
     let tile_name = describe_tile(tile_number, tile);
 
     // the source was already checked to exist when it was built
-    let Some(FileSource::HomeAssistant { url }) = file_sources.get(&tile.source) else {
+    let Some(FileSource::HomeAssistant { url, .. }) = file_sources.get(&tile.source) else {
         let message = format!("{tile_name}: a toggle needs a home assistant source");
         return Err(message);
     };
@@ -481,7 +536,7 @@ fn build_target_action(
     let tile_name = describe_tile(tile_number, tile);
 
     // the source was already checked to exist when it was built
-    let Some(FileSource::HomeAssistant { url }) = file_sources.get(&tile.source) else {
+    let Some(FileSource::HomeAssistant { url, .. }) = file_sources.get(&tile.source) else {
         let message = format!("{tile_name}: a thermostat needs a home assistant source");
         return Err(message);
     };
@@ -634,7 +689,7 @@ fn build_source(
     };
 
     match file_source {
-        FileSource::HomeAssistant { url } => {
+        FileSource::HomeAssistant { url, .. } => {
             let Some(entity) = &tile.entity else {
                 let message = format!("{tile_name}: a home assistant tile with no entity");
                 return Err(message);
@@ -682,7 +737,7 @@ fn build_source(
             )))
         }
 
-        FileSource::Prometheus { url } => {
+        FileSource::Prometheus { url, .. } => {
             let Some(query) = &tile.query else {
                 let message = format!("{tile_name}: a prometheus tile needs a query");
                 return Err(message);
@@ -706,7 +761,7 @@ fn build_source(
             )))
         }
 
-        FileSource::Postgres { url } => {
+        FileSource::Postgres { url, .. } => {
             let Some(query) = &tile.query else {
                 let message = format!("{tile_name}: a postgres tile needs a query");
                 return Err(message);
@@ -748,6 +803,8 @@ fn build_source(
 struct FileConfig {
     #[serde(default)]
     layout: FileLayout,
+    // how often the tiles are asked for a value unless their source or they say otherwise, like 10s
+    poll_interval: Option<String>,
     metrics: Option<FileMetrics>,
     display: Option<FileDisplay>,
     // a config of only debug, system, network, hardware and log tiles needs none
@@ -791,9 +848,18 @@ struct FileLayout {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum FileSource {
-    HomeAssistant { url: String },
-    Prometheus { url: String },
-    Postgres { url: String },
+    HomeAssistant {
+        url: String,
+        poll_interval: Option<String>,
+    },
+    Prometheus {
+        url: String,
+        poll_interval: Option<String>,
+    },
+    Postgres {
+        url: String,
+        poll_interval: Option<String>,
+    },
 }
 
 #[derive(Deserialize, Default)]
@@ -849,4 +915,6 @@ struct FileTile {
     // postgres only, the query that gives the past values for a graph
     history_query: Option<String>,
     unit: Option<String>,
+    // how often this tile is asked for a value, like 30s, it wins over its source and the whole file
+    poll_interval: Option<String>,
 }

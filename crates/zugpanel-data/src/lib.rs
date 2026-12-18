@@ -131,20 +131,28 @@ pub enum SourceUpdate {
     },
 }
 
-/// Asks every source for its value each interval, one background thread per source
+/// How often a source is asked for its value when nothing says otherwise
+pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Asks every source for its value, one background thread per source
 ///
 /// Each answer is sent on `events` as a `PanelEvent::Source`
-/// `history_requests` has one entry per source, in the same order
+/// `history_requests` and `intervals` have one entry per source, in the same order
+/// Each source waits its own interval between two asks, one without an interval gets the default
 /// A source with a request also has its history loaded each time it polls
 pub fn poll_data_sources(
     sources: Vec<Box<dyn CurrentValueSource>>,
     history_requests: Vec<Option<HistoryRequest>>,
-    interval: Duration,
+    intervals: Vec<Duration>,
     events: Sender<PanelEvent>,
 ) {
     for (source_index, source) in sources.into_iter().enumerate() {
         let sender_for_source = events.clone();
         let history_request = history_requests.get(source_index).copied().flatten();
+        let interval = intervals
+            .get(source_index)
+            .copied()
+            .unwrap_or(DEFAULT_POLL_INTERVAL);
 
         thread::spawn(move || {
             poll_until_receiver_is_dropped(

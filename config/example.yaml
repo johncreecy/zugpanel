@@ -13,6 +13,12 @@
 #   # touching the screen gives the page it is on a whole time again, and needs at least two pages
 #   rotate_seconds: 20
 
+# How often each tile is asked for its value, 5 seconds unless it says otherwise
+# The time is a whole number with s, m or h, like 10s or 2m
+# Here it is for every tile, a source can have one for its tiles, and a tile for itself
+# a tile's own wins over the one of its source, which wins over this one
+# poll_interval: 10s
+
 # Currently this is designed for a console OS with no desktop, like Raspberry Pi OS Lite
 # if your OS runs X11 or a Wayland compositor, the desktop owns the screen and /dev/fb0 isn't shown
 # Direct Rendering Manager devices (/dev/dri/card0) are not supported yet
@@ -36,6 +42,8 @@ sources:
   prometheus:
     kind: prometheus
     url: http://your-prom-host:9090
+    # ask for the values of the tiles of this source less often than the rest
+    # poll_interval: 30s
   # a postgres database, the user needs a password only when the database asks for one
   # the password is not written here, set the environment variable POSTGRES_PASSWORD
   database:

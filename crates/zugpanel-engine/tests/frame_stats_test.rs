@@ -50,17 +50,18 @@ fn a_frame_that_seems_shorter_than_its_drawing_has_no_write_time() {
 }
 
 #[test]
-fn the_poll_interval_is_passed_on_to_the_numbers() {
-    let mut frame_stats = FrameStats::new(Duration::from_secs(5));
+fn the_poll_intervals_are_passed_on_to_the_numbers() {
+    let intervals = vec![Duration::from_secs(5), Duration::from_secs(30)];
+    let mut frame_stats = FrameStats::new(intervals.clone());
 
     let info = frame_stats.finish_frame(Duration::from_millis(8), Duration::from_millis(20));
 
-    assert_eq!(info.poll_interval, Duration::from_secs(5));
+    assert_eq!(info.poll_intervals, intervals);
 }
 
 #[test]
 fn a_frame_counter_made_with_new_starts_at_zero() {
-    let mut frame_stats = FrameStats::new(Duration::from_secs(5));
+    let mut frame_stats = FrameStats::new(vec![Duration::from_secs(5)]);
 
     let info = frame_stats.finish_frame(Duration::from_millis(8), Duration::from_millis(20));
 

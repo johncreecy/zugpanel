@@ -51,7 +51,6 @@ esac
 
 echo "==> building $PACKAGE $BUILD_ID for $ARCH (release) in $IMAGE"
 mkdir -p "$OUT"
-# RUSTFLAGS is passed on when it is set, like RUSTFLAGS="-C target-cpu=cortex-a7" for a Pi 2
 docker run --rm --platform linux/arm64 \
   -v "$PWD":/src:ro \
   -v "$PWD/$OUT":/out \
@@ -61,7 +60,6 @@ docker run --rm --platform linux/arm64 \
   -e PACKAGE="$PACKAGE" \
   -e ZUGPANEL_BUILD_ID="$BUILD_ID" \
   -e ZUGPANEL_BUILD_DATE="$BUILD_DATE" \
-  -e RUSTFLAGS="${RUSTFLAGS:-}" \
   "${CROSS_SETTINGS[@]}" \
   -w /src "$IMAGE" bash -c "$BUILD_COMMAND"
 echo "==> $OUT/$PACKAGE ($(du -h "$OUT/$PACKAGE" | cut -f1))"

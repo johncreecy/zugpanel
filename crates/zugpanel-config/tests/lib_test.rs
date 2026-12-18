@@ -1734,3 +1734,175 @@ fn rotating_one_page_is_rejected() {
 
     assert!(message.contains("two pages"), "got: {message}");
 }
+
+// ---------------------------------------------------------------------------
+// how often the tiles are asked for a value
+// ---------------------------------------------------------------------------
+
+const POLLED_TILE: &str = "  - label: x\n    source: metrics\n    query: q";
+
+fn seconds(count: u64) -> std::time::Duration {
+    std::time::Duration::from_secs(count)
+}
+
+#[test]
+fn a_tile_is_asked_every_five_seconds_unless_told_otherwise() {
+    let config = config_from(&config_with(METRICS_SOURCE, POLLED_TILE), TOKEN);
+
+    assert_eq!(config.poll_intervals, vec![seconds(5)]);
+}
+
+#[test]
+fn there_is_an_interval_for_each_tile() {
+    let tiles = format!("{POLLED_TILE}\n{POLLED_TILE}\n{SYSTEM_TILE}");
+    let config = config_from(&config_with(METRICS_SOURCE, &tiles), TOKEN);
+
+    assert_eq!(config.poll_intervals.len(), config.widgets.len());
+}
+
+#[test]
+fn an_interval_for_the_whole_file_is_for_every_tile() {
+    let yaml_text = format!(
+        "poll_interval: 10s\n{}",
+        config_with(METRICS_SOURCE, POLLED_TILE)
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.poll_intervals, vec![seconds(10)]);
+}
+
+#[test]
+fn an_interval_for_the_whole_file_is_also_for_tiles_with_no_source() {
+    let yaml_text = format!("poll_interval: 10s\ntiles:\n{SYSTEM_TILE}\n");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.poll_intervals, vec![seconds(10)]);
+}
+
+#[test]
+fn a_source_can_have_an_interval_for_its_tiles() {
+    let sources = format!("{METRICS_SOURCE}\n    poll_interval: 30s");
+    let tiles = format!("{POLLED_TILE}\n{SYSTEM_TILE}");
+
+    let config = config_from(&config_with(&sources, &tiles), TOKEN);
+
+    // the tile with no source is not on the source
+    assert_eq!(config.poll_intervals, vec![seconds(30), seconds(5)]);
+}
+
+#[test]
+fn the_interval_of_a_source_wins_over_the_one_of_the_whole_file() {
+    let sources = format!("{METRICS_SOURCE}\n    poll_interval: 30s");
+    let yaml_text = format!("poll_interval: 10s\n{}", config_with(&sources, POLLED_TILE));
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.poll_intervals, vec![seconds(30)]);
+}
+
+#[test]
+fn a_tile_can_have_an_interval_of_its_own() {
+    let tile = format!("{POLLED_TILE}\n    poll_interval: 1m");
+
+    let config = config_from(&config_with(METRICS_SOURCE, &tile), TOKEN);
+
+    assert_eq!(config.poll_intervals, vec![seconds(60)]);
+}
+
+#[test]
+fn the_interval_of_a_tile_wins_over_its_source_and_the_whole_file() {
+    let sources = format!("{METRICS_SOURCE}\n    poll_interval: 30s");
+    let tile = format!("{POLLED_TILE}\n    poll_interval: 2m");
+    let yaml_text = format!("poll_interval: 10s\n{}", config_with(&sources, &tile));
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.poll_intervals, vec![seconds(120)]);
+}
+
+#[test]
+fn tiles_on_the_same_source_can_have_different_intervals() {
+    let sources = format!("{METRICS_SOURCE}\n    poll_interval: 30s");
+    let tiles = format!("{POLLED_TILE}\n    poll_interval: 5s\n{POLLED_TILE}");
+
+    let config = config_from(&config_with(&sources, &tiles), TOKEN);
+
+    assert_eq!(config.poll_intervals, vec![seconds(5), seconds(30)]);
+}
+
+#[test]
+fn an_interval_can_be_in_hours() {
+    let yaml_text = format!(
+        "poll_interval: 1h\n{}",
+        config_with(METRICS_SOURCE, POLLED_TILE)
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.poll_intervals, vec![seconds(3600)]);
+}
+
+#[test]
+fn an_interval_of_zero_is_rejected_and_says_where() {
+    let yaml_text = format!(
+        "poll_interval: 0s\n{}",
+        config_with(METRICS_SOURCE, POLLED_TILE)
+    );
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("poll_interval"), "got: {message}");
+    assert!(message.contains("longer than zero"), "got: {message}");
+}
+
+#[test]
+fn an_interval_with_no_unit_is_rejected() {
+    let yaml_text = format!(
+        "poll_interval: 10\n{}",
+        config_with(METRICS_SOURCE, POLLED_TILE)
+    );
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("needs a unit"), "got: {message}");
+}
+
+#[test]
+fn an_interval_that_is_not_a_time_is_rejected() {
+    let tile = format!("{POLLED_TILE}\n    poll_interval: soon");
+
+    let message = error_from(&config_with(METRICS_SOURCE, &tile), TOKEN);
+
+    assert!(message.contains("poll_interval"), "got: {message}");
+}
+
+#[test]
+fn a_bad_interval_of_a_source_names_the_source() {
+    let sources = format!("{METRICS_SOURCE}\n    poll_interval: 0s");
+
+    let message = error_from(&config_with(&sources, POLLED_TILE), TOKEN);
+
+    assert!(message.contains("source metrics"), "got: {message}");
+}
+
+#[test]
+fn a_bad_interval_of_a_source_that_no_tile_uses_is_rejected_too() {
+    let sources = format!(
+        "{METRICS_SOURCE}\n  other:\n    kind: prometheus\n    url: http://other.example\n    poll_interval: nope"
+    );
+
+    let message = error_from(&config_with(&sources, POLLED_TILE), TOKEN);
+
+    assert!(message.contains("source other"), "got: {message}");
+}
+
+#[test]
+fn a_bad_interval_of_a_tile_names_the_tile() {
+    let tile = format!("{POLLED_TILE}\n    poll_interval: 0s");
+
+    let message = error_from(&config_with(METRICS_SOURCE, &tile), TOKEN);
+
+    assert!(message.contains("tile 1 (x)"), "got: {message}");
+}

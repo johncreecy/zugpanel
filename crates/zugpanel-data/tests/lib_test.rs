@@ -1,5 +1,5 @@
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zugpanel_data::{
     CurrentValueSource, PanelEvent, Reading, SourceUpdate, TargetAction, TileRequest, ToggleAction,
@@ -73,7 +73,7 @@ fn a_polled_source_sends_its_value_as_a_source_event() {
     poll_data_sources(
         vec![Box::new(FakeSource)],
         vec![None],
-        Duration::from_millis(10),
+        vec![Duration::from_millis(10)],
         events_sender,
     );
 
@@ -88,6 +88,56 @@ fn a_polled_source_sends_its_value_as_a_source_event() {
         }
         _ => panic!("expected a value from the source"),
     }
+}
+
+// How many answers each of two sources gave in a while
+fn answers_of_two_sources_in(intervals: Vec<Duration>, how_long: Duration) -> [usize; 2] {
+    let (events_sender, events) = mpsc::channel();
+    poll_data_sources(
+        vec![Box::new(FakeSource), Box::new(FakeSource)],
+        vec![None, None],
+        intervals,
+        events_sender,
+    );
+
+    let mut answers = [0, 0];
+    let ends_at = Instant::now() + how_long;
+    while let Some(time_left) = ends_at.checked_duration_since(Instant::now()) {
+        if let Ok(PanelEvent::Source(SourceUpdate::Value { source_index, .. })) =
+            events.recv_timeout(time_left)
+            && let Some(count) = answers.get_mut(source_index)
+        {
+            *count += 1;
+        }
+    }
+
+    answers
+}
+
+#[test]
+fn each_source_is_asked_at_its_own_interval() {
+    // the slow one answers once, right away, and then waits much longer than the test
+    let answers = answers_of_two_sources_in(
+        vec![Duration::from_millis(10), Duration::from_secs(60)],
+        Duration::from_millis(400),
+    );
+
+    assert!(
+        answers[0] >= 5,
+        "the fast source answered {} times",
+        answers[0]
+    );
+    assert_eq!(answers[1], 1);
+}
+
+#[test]
+fn a_source_with_no_interval_waits_the_default_one() {
+    // only the first has an interval, the second is not given one
+    let answers =
+        answers_of_two_sources_in(vec![Duration::from_millis(10)], Duration::from_millis(400));
+
+    assert!(answers[0] >= 5);
+    assert_eq!(answers[1], 1);
 }
 
 #[test]

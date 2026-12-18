@@ -32,7 +32,6 @@ print_usage() {
   echo "  scripts/run-pi.sh --service zugpanel2   # copy, then install and (re)start the systemd service, asks for sudo on the pi"
   echo "  a pi with a config/<its name>.local.yaml gets that file, the others get config/local.yaml"
   echo "  each pi is asked what it is (aarch64 or armv7l), and only the builds that are needed are made"
-  echo "  RUSTFLAGS is passed on to the build, like RUSTFLAGS=\"-C target-cpu=cortex-a7\" scripts/run-pi.sh zugpanel3"
 }
 
 read_pis_from_arguments() {

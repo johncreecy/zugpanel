@@ -6,15 +6,15 @@ use crate::DebugInfo;
 #[derive(Default)]
 pub struct FrameStats {
     frames_drawn: u64,
-    poll_interval: Duration,
+    poll_intervals: Vec<Duration>,
 }
 
 impl FrameStats {
-    /// `poll_interval` is how often the sources are asked for a value, the debug widget shows it
-    pub fn new(poll_interval: Duration) -> FrameStats {
+    /// `poll_intervals` is how often each source is asked for a value, the debug widget shows them
+    pub fn new(poll_intervals: Vec<Duration>) -> FrameStats {
         FrameStats {
             frames_drawn: 0,
-            poll_interval,
+            poll_intervals,
         }
     }
 
@@ -29,7 +29,7 @@ impl FrameStats {
             render_time,
             write_time: frame_time.saturating_sub(render_time),
             frames_drawn: self.frames_drawn,
-            poll_interval: self.poll_interval,
+            poll_intervals: self.poll_intervals.clone(),
         }
     }
 }

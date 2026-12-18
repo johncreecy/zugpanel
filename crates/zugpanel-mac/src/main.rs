@@ -15,7 +15,6 @@ use zugpanel_engine::{
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::{FetchKind, Metrics};
 
-const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const LOG_CAPACITY: usize = 50; // how many problems the log keeps, the log tile shows the latest few
 const REDRAW_INTERVAL: Duration = Duration::from_secs(1);
 const WINDOW_WIDTH: u32 = 1024;
@@ -57,7 +56,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     poll_data_sources(
         config.sources,
         history_requests,
-        POLL_INTERVAL,
+        config.poll_intervals.clone(),
         events_sender.clone(),
     );
     let tile_requests =
@@ -67,7 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut rotation = PageRotation::new(config.rotate_every, Instant::now());
     let animating = Rc::new(Cell::new(false));
     let mouse_sender = events_sender;
-    let mut frame_stats = FrameStats::new(POLL_INTERVAL);
+    let mut frame_stats = FrameStats::new(config.poll_intervals);
 
     zugpanel_mac::run(
         "zugpanel",
@@ -122,7 +121,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let debug_info =
                 frame_stats.finish_frame(render_started.elapsed(), render_started.elapsed());
             for tile in &mut tiles {
-                tile.set_debug_info(debug_info);
+                tile.set_debug_info(debug_info.clone());
             }
             frame
         },
