@@ -1,0 +1,29 @@
+# A panel with the error log and sources that cannot work, so there is something to see in the log
+# One source has nothing listening on its port, the other has a name that does not exist
+# Run it on the Mac with: ZUGPANEL_CONFIG=config/test/log.yaml cargo run -p zugpanel-mac
+
+layout:
+  columns: 2
+
+sources:
+  closed_port:
+    kind: prometheus
+    url: http://127.0.0.1:18998
+  no_such_host:
+    kind: prometheus
+    url: http://no-such-host.invalid:9090
+
+tiles:
+  - label: Closed port
+    source: closed_port
+    query: up
+  - label: No such host
+    source: no_such_host
+    query: up
+  # the log is as wide as the screen, so it has a row of its own
+  - label: Error log
+    widget: log
+  - label: System
+    widget: system
+  - label: Engine
+    widget: debug

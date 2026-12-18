@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use zugpanel_data::{Climate, HistoryPoint, Reading};
+use zugpanel_data::{Climate, HistoryPoint, LogEntry, Reading};
 
 use crate::widgets::{Button, DebugInfo, NetworkInfo, SystemInfo};
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
@@ -36,6 +36,8 @@ pub struct Tile {
     pub(crate) system_info: SystemInfo,
     // what the network widget shows, the main loop sets it before a frame
     pub(crate) network_info: NetworkInfo,
+    // what the log widget shows, the newest problem first, the main loop sets it before a frame
+    pub(crate) log_entries: Vec<LogEntry>,
 }
 
 impl Tile {
@@ -54,6 +56,7 @@ impl Tile {
             debug_info: DebugInfo::default(),
             system_info: SystemInfo::default(),
             network_info: NetworkInfo::default(),
+            log_entries: Vec::new(),
         }
     }
 
@@ -70,6 +73,21 @@ impl Tile {
 
     pub fn set_system_info(&mut self, system_info: SystemInfo) {
         self.system_info = system_info;
+    }
+
+    /// Gives the log widget the most recent problems, the newest first
+    pub fn set_log_entries(&mut self, log_entries: Vec<LogEntry>) {
+        self.log_entries = log_entries;
+    }
+
+    /// Whether the tile is as wide as the screen, it has a row of its own
+    pub fn spans_row(&self) -> bool {
+        self.widget == Widget::Log
+    }
+
+    /// Whether the tile shows the log
+    pub fn is_log(&self) -> bool {
+        self.widget == Widget::Log
     }
 
     /// Gives the network widget what the panel knows about its network

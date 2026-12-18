@@ -1,3 +1,7 @@
+mod log;
+
+pub use log::{FailureLog, Log, LogEntry};
+
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 use std::time::{Duration, Instant};

@@ -4,13 +4,18 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use zugpanel_config::load;
-use zugpanel_data::{PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions};
-use zugpanel_engine::{FrameStats, Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
+use zugpanel_data::{
+    FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
+};
+use zugpanel_engine::{
+    FrameStats, LOG_LINES_SHOWN, Presses, Screen, TextRenderer, Theme, Tile, Widget, render,
+};
 use zugpanel_linuxfb::{CpuMeter, Framebuffer, Touch};
 use zugpanel_metrics::{FetchKind, Metrics};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5); // how often each source is asked for a value
 const ANIMATION_FRAME: Duration = Duration::from_millis(200); // entire screen redraws on each animation frame update
+const LOG_CAPACITY: usize = 50; // how many problems the log keeps, the log tile shows the latest few
 const DEVICE_TREE_MODEL_PATH: &str = "/sys/firmware/devicetree/base/model"; // the board name on a pi
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -38,6 +43,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let tile_labels = config.tile_labels;
     let has_system_tile = config.widgets.contains(&Widget::System);
     let has_network_tile = config.widgets.contains(&Widget::Network);
+    let has_log_tile = config.widgets.contains(&Widget::Log);
+
+    // the problems of the panel, for the log tile and for the journal
+    let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels);
     let history_requests = config.widgets.iter().map(Widget::history_request).collect();
     let mut tiles: Vec<Tile> = config
         .widgets
@@ -85,6 +94,28 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut needs_redraw = true;
     loop {
         if needs_redraw {
+            // these tiles show how things are right now, so they are given their numbers before the frame is drawn
+            if has_system_tile {
+                let system_info = zugpanel_linuxfb::read_system_info(&mut cpu_meter);
+                for tile in &mut tiles {
+                    tile.set_system_info(system_info.clone());
+                }
+            }
+
+            if has_network_tile {
+                let network_info = zugpanel_linuxfb::read_network_info();
+                for tile in &mut tiles {
+                    tile.set_network_info(network_info.clone());
+                }
+            }
+
+            if has_log_tile {
+                let entries = failures.log().latest(LOG_LINES_SHOWN);
+                for tile in &mut tiles {
+                    tile.set_log_entries(entries.clone());
+                }
+            }
+
             let mut render_duration = Duration::ZERO;
 
             let frame_started = Instant::now();
@@ -101,21 +132,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 render_duration = render_started.elapsed();
                 frame
             })?;
-
-            // system tile
-            if has_system_tile {
-                let system_info = zugpanel_linuxfb::read_system_info(&mut cpu_meter);
-                for tile in &mut tiles {
-                    tile.set_system_info(system_info.clone());
-                }
-            }
-
-            if has_network_tile {
-                let network_info = zugpanel_linuxfb::read_network_info();
-                for tile in &mut tiles {
-                    tile.set_network_info(network_info.clone());
-                }
-            }
 
             // the debug tiles show the numbers of this frame when they are next drawn
             let debug_info = frame_stats.finish_frame(render_duration, frame_started.elapsed());
@@ -138,8 +154,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &mut screen,
                 &mut presses,
                 &metrics,
-                &tile_labels,
                 &tile_requests,
+                &mut failures,
             ),
             // the wait ran out, an animation is due its next frame
             None => true,
@@ -169,8 +185,8 @@ fn handle_event(
     screen: &mut Screen,
     presses: &mut Presses,
     metrics: &Option<Metrics>,
-    tile_labels: &[String],
     tile_requests: &Sender<TileRequest>,
+    failures: &mut FailureLog,
 ) -> bool {
     // gives true when the screen has to be drawn again
     // an answer for a tile on another page changes nothing that can be seen
@@ -182,17 +198,18 @@ fn handle_event(
         }) => {
             record_fetch(
                 metrics,
-                tile_labels,
-                source_index,
+                failures.tile_label(source_index),
                 FetchKind::Value,
                 fetch_duration,
                 result.is_ok(),
             );
+            // a new problem is something to see on a log tile, wherever the failing tile is
+            let logged = failures.record_value(source_index, &result);
             let Some(tile) = tiles.get_mut(source_index) else {
                 return false;
             };
             tile.record(result);
-            screen.shows(tile)
+            screen.shows(tile) || (logged && screen.shows_log(tiles))
         }
         PanelEvent::Source(SourceUpdate::History {
             source_index,
@@ -201,17 +218,17 @@ fn handle_event(
         }) => {
             record_fetch(
                 metrics,
-                tile_labels,
-                source_index,
+                failures.tile_label(source_index),
                 FetchKind::History,
                 fetch_duration,
                 result.is_ok(),
             );
+            let logged = failures.record_history(source_index, &result);
             let Some(tile) = tiles.get_mut(source_index) else {
                 return false;
             };
             tile.set_history(result);
-            screen.shows(tile)
+            screen.shows(tile) || (logged && screen.shows_log(tiles))
         }
         PanelEvent::Press { x, y } => {
             presses.press(screen, tiles, x, y);
@@ -227,14 +244,16 @@ fn handle_event(
 
             // without this the tile would wait for an answer that can never come
             if tile_requests.send(request).is_err() {
-                eprintln!("the request was not sent, its thread has stopped");
+                let message = "the request was not sent, its thread has stopped";
                 match request {
                     TileRequest::Toggle { tile_index } => {
+                        failures.report(tile_index, message);
                         if let Some(tile) = tiles.get_mut(tile_index) {
                             tile.show_toggle_error("could not send the toggle");
                         }
                     }
                     TileRequest::SetTarget { tile_index, .. } => {
+                        failures.report(tile_index, message);
                         if let Some(tile) = tiles.get_mut(tile_index) {
                             tile.show_target_error("could not send the temperature");
                         }
@@ -244,13 +263,15 @@ fn handle_event(
             true
         }
         PanelEvent::TargetFinished { tile_index, result } => {
+            let logged = failures.record_target(tile_index, &result);
             let Some(tile) = tiles.get_mut(tile_index) else {
                 return false;
             };
             tile.finish_target(result);
-            screen.shows(tile)
+            screen.shows(tile) || (logged && screen.shows_log(tiles))
         }
         PanelEvent::ToggleFinished { tile_index, result } => {
+            let logged = failures.record_toggle(tile_index, &result);
             let Some(tile) = tiles.get_mut(tile_index) else {
                 return false;
             };
@@ -259,20 +280,19 @@ fn handle_event(
                 Ok(new_value) => tile.finish_toggle(new_value),
                 Err(message) => tile.show_toggle_error(&message),
             }
-            screen.shows(tile)
+            screen.shows(tile) || (logged && screen.shows_log(tiles))
         }
     }
 }
 
 fn record_fetch(
     metrics: &Option<Metrics>,
-    tile_labels: &[String],
-    source_index: usize,
+    label: Option<&str>,
     kind: FetchKind,
     fetch_duration: Duration,
     succeeded: bool,
 ) {
-    let (Some(metrics), Some(label)) = (metrics, tile_labels.get(source_index)) else {
+    let (Some(metrics), Some(label)) = (metrics, label) else {
         return;
     };
 
@@ -302,6 +322,7 @@ mod tests {
         screen: Screen,
         presses: Presses,
         requests: Sender<TileRequest>,
+        failures: FailureLog,
     }
 
     fn panel() -> Panel {
@@ -316,6 +337,10 @@ mod tests {
             screen: Screen::new(2, page_names),
             presses: Presses::default(),
             requests,
+            failures: FailureLog::new(
+                Log::new(10),
+                vec![String::from("first"), String::from("second")],
+            ),
         }
     }
 
@@ -326,8 +351,8 @@ mod tests {
             &mut panel.screen,
             &mut panel.presses,
             &None,
-            &[],
             &panel.requests,
+            &mut panel.failures,
         )
     }
 
@@ -350,6 +375,108 @@ mod tests {
             result: Ok(Vec::new()),
             fetch_duration: Duration::ZERO,
         })
+    }
+
+    fn a_failure_for(source_index: usize, message: &str) -> PanelEvent {
+        PanelEvent::Source(SourceUpdate::Value {
+            source_index,
+            result: Err(message.to_string()),
+            fetch_duration: Duration::ZERO,
+        })
+    }
+
+    fn logged_messages(panel: &Panel) -> Vec<String> {
+        panel
+            .failures
+            .log()
+            .latest(10)
+            .into_iter()
+            .map(|entry| entry.message)
+            .collect()
+    }
+
+    #[test]
+    fn a_source_that_fails_is_logged_with_the_name_of_its_tile() {
+        let mut panel = panel();
+
+        handle(&mut panel, a_failure_for(0, "connection refused"));
+
+        assert_eq!(logged_messages(&panel), vec!["first: connection refused"]);
+    }
+
+    #[test]
+    fn a_source_that_keeps_failing_the_same_way_is_logged_once() {
+        let mut panel = panel();
+
+        handle(&mut panel, a_failure_for(0, "connection refused"));
+        handle(&mut panel, a_failure_for(0, "connection refused"));
+
+        assert_eq!(logged_messages(&panel).len(), 1);
+    }
+
+    #[test]
+    fn a_source_that_answers_is_not_logged() {
+        let mut panel = panel();
+
+        handle(&mut panel, a_value_for(0));
+
+        assert!(logged_messages(&panel).is_empty());
+    }
+
+    #[test]
+    fn a_failure_on_another_page_redraws_when_a_log_tile_is_shown() {
+        let mut panel = panel();
+        panel.tiles.push(Tile::new(Widget::Log).with_page(0));
+
+        assert!(handle(&mut panel, a_failure_for(1, "connection refused")));
+    }
+
+    #[test]
+    fn a_failure_on_another_page_does_not_redraw_without_a_log_tile() {
+        let mut panel = panel();
+
+        assert!(!handle(&mut panel, a_failure_for(1, "connection refused")));
+    }
+
+    #[test]
+    fn a_failure_that_was_logged_before_does_not_redraw_a_log_tile_again() {
+        let mut panel = panel();
+        panel.tiles.push(Tile::new(Widget::Log).with_page(0));
+        handle(&mut panel, a_failure_for(1, "connection refused"));
+
+        assert!(!handle(&mut panel, a_failure_for(1, "connection refused")));
+    }
+
+    #[test]
+    fn a_toggle_that_failed_is_logged() {
+        let mut panel = panel();
+        let failed = PanelEvent::ToggleFinished {
+            tile_index: 1,
+            result: Err(String::from("http error 500")),
+        };
+
+        handle(&mut panel, failed);
+
+        assert_eq!(
+            logged_messages(&panel),
+            vec!["second: toggle failed: http error 500"]
+        );
+    }
+
+    #[test]
+    fn a_target_that_failed_is_logged() {
+        let mut panel = panel();
+        let failed = PanelEvent::TargetFinished {
+            tile_index: 0,
+            result: Err(String::from("timed out")),
+        };
+
+        handle(&mut panel, failed);
+
+        assert_eq!(
+            logged_messages(&panel),
+            vec!["first: setting the target failed: timed out"]
+        );
     }
 
     #[test]

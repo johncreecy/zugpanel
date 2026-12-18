@@ -27,12 +27,21 @@ impl CpuMeter {
     pub fn read(&mut self) -> Option<f32> {
         let current = read_text(CPU_TIMES_PATH).and_then(|text| parse_cpu_times(&text))?;
 
+        self.update(current)
+    }
+
+    /// Like `read`, with the cpu times given
+    pub fn update(&mut self, current: CpuTimes) -> Option<f32> {
         let used_percent = self
             .previous
             .and_then(|previous| cpu_used_percent(previous, current));
 
         // two readings with no time between them keep the older one, so the next has something to compare with
-        if used_percent.is_some() || self.previous.is_none() {
+        // counters that went backwards, like when a core went offline, start over from the new reading
+        let no_time_passed = self
+            .previous
+            .is_some_and(|previous| previous.total == current.total);
+        if !no_time_passed {
             self.previous = Some(current);
         }
 

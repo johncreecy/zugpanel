@@ -98,6 +98,10 @@ tiles:
   # it has no source either, a Mac only knows the name server and shows n/a for the rest
   - label: Network
     widget: network
+  # the most recent problems of the panel, like a source that cannot be reached, with how long ago and why
+  # it has no source either, and is as wide as the screen, so it has a row of its own
+  - label: Error log
+    widget: log
 
 # or group the tiles into pages, with a nav bar across the top to switch between them
 # use either tiles or pages, not both, each page needs a name and at least one tile

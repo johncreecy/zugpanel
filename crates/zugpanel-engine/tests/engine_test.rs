@@ -2,7 +2,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use tiny_skia::Pixmap;
-use zugpanel_data::{Climate, Reading, TileRequest};
+use zugpanel_data::{Climate, LogEntry, Reading, TileRequest};
 use zugpanel_engine::{
     DebugInfo, NetworkInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile, Widget, render,
     toggle_tile_at,
@@ -1409,4 +1409,114 @@ fn a_network_tile_does_not_draw_like_a_system_tile() {
     let system = drawn(&[Tile::new(Widget::System)]);
 
     assert_ne!(network.data(), system.data());
+}
+
+// ---------------------------------------------------------------------------
+// log
+// ---------------------------------------------------------------------------
+
+fn log_entry(seconds_ago: u64, message: &str) -> LogEntry {
+    LogEntry {
+        age: Duration::from_secs(seconds_ago),
+        message: message.to_string(),
+    }
+}
+
+// A log tile that has been given problems
+fn log_tile(entries: Vec<LogEntry>) -> Tile {
+    let mut tile = Tile::new(Widget::Log);
+    tile.set_log_entries(entries);
+    tile
+}
+
+#[test]
+fn a_log_tile_draws_its_title_and_problems() {
+    let theme = Theme::dark();
+    let tiles = vec![log_tile(vec![
+        log_entry(5, "Garage: connection refused"),
+        log_entry(95, "Porch: http error 401"),
+    ])];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_log_tile_with_no_problems_still_draws_its_title() {
+    let theme = Theme::dark();
+    let tiles = vec![log_tile(Vec::new())];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 200);
+}
+
+#[test]
+fn a_new_problem_changes_what_a_log_tile_draws() {
+    let before = drawn(&[log_tile(vec![log_entry(5, "Garage: connection refused")])]);
+    let after = drawn(&[log_tile(vec![
+        log_entry(1, "Porch: http error 401"),
+        log_entry(6, "Garage: connection refused"),
+    ])]);
+
+    assert_ne!(before.data(), after.data());
+}
+
+#[test]
+fn the_same_problems_draw_the_same_log_tile() {
+    let first = drawn(&[log_tile(vec![log_entry(5, "Garage: connection refused")])]);
+    let second = drawn(&[log_tile(vec![log_entry(5, "Garage: connection refused")])]);
+
+    assert_eq!(first.data(), second.data());
+}
+
+#[test]
+fn a_problem_that_is_far_too_long_does_not_make_the_frame_fail() {
+    let message = "connection refused ".repeat(500);
+    let tiles = vec![log_tile(vec![log_entry(5, &message)])];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, Theme::dark().text) > 500);
+}
+
+#[test]
+fn a_log_tile_covers_more_of_the_screen_than_another_tile() {
+    let theme = Theme::dark();
+
+    let with_log = drawn(&[Tile::new(Widget::Log)]);
+    let with_value = drawn(&[Tile::new(Widget::Value)]);
+
+    // two columns, so the log tile is about twice as wide
+    let log_card = pixels_with_color(&with_log, theme.card);
+    let value_card = pixels_with_color(&with_value, theme.card);
+    assert!(
+        log_card > value_card * 3 / 2,
+        "{log_card} against {value_card}"
+    );
+}
+
+#[test]
+fn a_log_tile_pushes_the_tiles_after_it_to_the_next_row() {
+    let screen = Screen::new(2, None);
+    let tiles = [log_tile(Vec::new()), toggle_tile(1.0)];
+    assert_eq!(screen.grid(), (2, 2));
+
+    // the first row is all the log tile, which is nothing to tap
+    assert_eq!(toggle_tile_at(&screen, &tiles, 100.0, 100.0), None);
+    assert_eq!(toggle_tile_at(&screen, &tiles, 900.0, 100.0), None);
+    // the toggle is the first tile of the second row
+    assert_eq!(toggle_tile_at(&screen, &tiles, 100.0, 500.0), Some(1));
+    // and there is nothing next to it
+    assert_eq!(toggle_tile_at(&screen, &tiles, 900.0, 500.0), None);
+}
+
+#[test]
+fn a_log_tile_after_a_toggle_leaves_the_rest_of_the_first_row_empty() {
+    let screen = Screen::new(2, None);
+    let tiles = [toggle_tile(1.0), log_tile(Vec::new())];
+
+    assert_eq!(toggle_tile_at(&screen, &tiles, 100.0, 100.0), Some(0));
+    assert_eq!(toggle_tile_at(&screen, &tiles, 900.0, 100.0), None);
 }

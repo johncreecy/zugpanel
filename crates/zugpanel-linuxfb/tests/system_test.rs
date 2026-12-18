@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use zugpanel_linuxfb::{
-    CpuTimes, cpu_used_percent, parse_cpu_temperature, parse_cpu_times, parse_hostname,
+    CpuMeter, CpuTimes, cpu_used_percent, parse_cpu_temperature, parse_cpu_times, parse_hostname,
     parse_load_average, parse_memory_total_kilobytes, parse_memory_used_percent,
     parse_undervoltage, parse_uptime,
 };
@@ -330,4 +330,62 @@ fn counters_that_went_backwards_are_not_known() {
     };
 
     assert_eq!(cpu_used_percent(before, after), None);
+}
+
+// cpu meter
+
+fn times(total: u64, idle: u64) -> CpuTimes {
+    CpuTimes { total, idle }
+}
+
+#[test]
+fn the_first_reading_of_a_cpu_meter_has_nothing_to_compare_with() {
+    let mut meter = CpuMeter::default();
+
+    assert_eq!(meter.update(times(1000, 800)), None);
+}
+
+#[test]
+fn the_second_reading_is_compared_to_the_first() {
+    let mut meter = CpuMeter::default();
+    meter.update(times(1000, 800));
+
+    let used = meter.update(times(1400, 1100));
+
+    assert_close(used.unwrap_or(f32::NAN), 25.0);
+}
+
+#[test]
+fn each_reading_is_compared_to_the_one_before() {
+    let mut meter = CpuMeter::default();
+    meter.update(times(1000, 800));
+    meter.update(times(1400, 1100));
+
+    // 100 more ticks, all of them busy
+    let used = meter.update(times(1500, 1100));
+
+    assert_close(used.unwrap_or(f32::NAN), 100.0);
+}
+
+#[test]
+fn a_reading_with_no_time_since_the_last_keeps_the_older_one_to_compare_with() {
+    let mut meter = CpuMeter::default();
+    meter.update(times(1000, 800));
+
+    assert_eq!(meter.update(times(1000, 800)), None);
+    let used = meter.update(times(1400, 1100));
+
+    assert_close(used.unwrap_or(f32::NAN), 25.0);
+}
+
+#[test]
+fn counters_that_went_backwards_do_not_stop_the_meter_for_good() {
+    let mut meter = CpuMeter::default();
+    meter.update(times(1000, 800));
+
+    // a core went offline and the total dropped
+    assert_eq!(meter.update(times(500, 400)), None);
+    let used = meter.update(times(600, 450));
+
+    assert_close(used.unwrap_or(f32::NAN), 50.0);
 }

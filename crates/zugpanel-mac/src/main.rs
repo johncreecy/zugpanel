@@ -5,12 +5,17 @@ use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
 use zugpanel_config::load;
-use zugpanel_data::{PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions};
-use zugpanel_engine::{FrameStats, Presses, Screen, TextRenderer, Theme, Tile, Widget, render};
+use zugpanel_data::{
+    FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
+};
+use zugpanel_engine::{
+    FrameStats, LOG_LINES_SHOWN, Presses, Screen, TextRenderer, Theme, Tile, Widget, render,
+};
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::{FetchKind, Metrics};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
+const LOG_CAPACITY: usize = 50; // how many problems the log keeps, the log tile shows the latest few
 const REDRAW_INTERVAL: Duration = Duration::from_secs(1);
 const WINDOW_WIDTH: u32 = 1024;
 const WINDOW_HEIGHT: u32 = 768;
@@ -32,6 +37,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let tile_labels = config.tile_labels;
+    let has_log_tile = config.widgets.contains(&Widget::Log);
+
+    // the problems of the panel, for the log tile and for the terminal
+    let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels);
     let history_requests = config.widgets.iter().map(Widget::history_request).collect();
     let mut tiles: Vec<Tile> = config
         .widgets
@@ -72,9 +81,17 @@ fn main() -> Result<(), Box<dyn Error>> {
                     &mut screen,
                     &mut presses,
                     &metrics,
-                    &tile_labels,
                     &tile_requests,
+                    &mut failures,
                 );
+            }
+
+            // the log tile shows the problems up to now
+            if has_log_tile {
+                let entries = failures.log().latest(LOG_LINES_SHOWN);
+                for tile in &mut tiles {
+                    tile.set_log_entries(entries.clone());
+                }
             }
             animating.set(tiles.iter().any(Tile::is_animating));
 
@@ -120,8 +137,8 @@ fn handle_event(
     screen: &mut Screen,
     presses: &mut Presses,
     metrics: &Option<Metrics>,
-    tile_labels: &[String],
     tile_requests: &Sender<TileRequest>,
+    failures: &mut FailureLog,
 ) {
     match event {
         PanelEvent::Source(SourceUpdate::Value {
@@ -131,12 +148,12 @@ fn handle_event(
         }) => {
             record_fetch(
                 metrics,
-                tile_labels,
-                source_index,
+                failures.tile_label(source_index),
                 FetchKind::Value,
                 fetch_duration,
                 result.is_ok(),
             );
+            failures.record_value(source_index, &result);
             if let Some(tile) = tiles.get_mut(source_index) {
                 tile.record(result);
             }
@@ -148,12 +165,12 @@ fn handle_event(
         }) => {
             record_fetch(
                 metrics,
-                tile_labels,
-                source_index,
+                failures.tile_label(source_index),
                 FetchKind::History,
                 fetch_duration,
                 result.is_ok(),
             );
+            failures.record_history(source_index, &result);
             if let Some(tile) = tiles.get_mut(source_index) {
                 tile.set_history(result);
             }
@@ -168,14 +185,16 @@ fn handle_event(
 
             // without this the tile would wait for an answer that can never come
             if tile_requests.send(request).is_err() {
-                eprintln!("the request was not sent, its thread has stopped");
+                let message = "the request was not sent, its thread has stopped";
                 match request {
                     TileRequest::Toggle { tile_index } => {
+                        failures.report(tile_index, message);
                         if let Some(tile) = tiles.get_mut(tile_index) {
                             tile.show_toggle_error("could not send the toggle");
                         }
                     }
                     TileRequest::SetTarget { tile_index, .. } => {
+                        failures.report(tile_index, message);
                         if let Some(tile) = tiles.get_mut(tile_index) {
                             tile.show_target_error("could not send the temperature");
                         }
@@ -184,11 +203,13 @@ fn handle_event(
             }
         }
         PanelEvent::TargetFinished { tile_index, result } => {
+            failures.record_target(tile_index, &result);
             if let Some(tile) = tiles.get_mut(tile_index) {
                 tile.finish_target(result);
             }
         }
         PanelEvent::ToggleFinished { tile_index, result } => {
+            failures.record_toggle(tile_index, &result);
             let Some(tile) = tiles.get_mut(tile_index) else {
                 return;
             };
@@ -203,13 +224,12 @@ fn handle_event(
 
 fn record_fetch(
     metrics: &Option<Metrics>,
-    tile_labels: &[String],
-    source_index: usize,
+    label: Option<&str>,
     kind: FetchKind,
     fetch_duration: Duration,
     succeeded: bool,
 ) {
-    let (Some(metrics), Some(label)) = (metrics, tile_labels.get(source_index)) else {
+    let (Some(metrics), Some(label)) = (metrics, label) else {
         return;
     };
 

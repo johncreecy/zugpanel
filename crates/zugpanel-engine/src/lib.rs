@@ -11,9 +11,10 @@ pub use presses::Presses;
 pub use screen::Screen;
 pub use text::TextRenderer;
 pub use tile::Tile;
-pub use widgets::{DebugInfo, GraphOptions, History, NetworkInfo, Scale, SystemInfo, Widget};
+pub use widgets::{
+    DebugInfo, GraphOptions, History, LOG_LINES_SHOWN, NetworkInfo, Scale, SystemInfo, Widget,
+};
 
-use screen::visible_tiles;
 use tiny_skia::{
     Color, FillRule, FilterQuality, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
     PremultipliedColorU8, Rect, Transform,
@@ -66,8 +67,8 @@ impl Theme {
 /// The position is in the layout space of the screen, `Screen::to_layout` turns a position on the screen into one
 /// Gives the place of the tile in the list of all tiles
 pub fn toggle_tile_at(screen: &Screen, tiles: &[Tile], x: f32, y: f32) -> Option<usize> {
-    for (tile_index, position, tile) in visible_tiles(tiles, screen.active_page()) {
-        let Some(view) = screen.tile_view(position) else {
+    for (tile_index, position, tile) in screen.placed_tiles(tiles) {
+        let Some(view) = screen.tile_view_for(position, tile) else {
             continue;
         };
         let area = view.background;
@@ -117,11 +118,11 @@ pub(crate) fn climate_button_at(
     x: f32,
     y: f32,
 ) -> Option<(usize, widgets::Button)> {
-    for (tile_index, position, tile) in visible_tiles(tiles, screen.active_page()) {
+    for (tile_index, position, tile) in screen.placed_tiles(tiles) {
         if !tile.is_climate() {
             continue;
         }
-        let Some(view) = screen.tile_view(position) else {
+        let Some(view) = screen.tile_view_for(position, tile) else {
             continue;
         };
 
@@ -190,9 +191,9 @@ fn draw_layout(
 
     nav::draw(&mut pixmap, theme, text_renderer, screen)?;
 
-    for (_, position, tile) in visible_tiles(tiles, screen.active_page()) {
+    for (_, position, tile) in screen.placed_tiles(tiles) {
         // a tile past the last row is not shown
-        let Some(view) = screen.tile_view(position) else {
+        let Some(view) = screen.tile_view_for(position, tile) else {
             continue;
         };
         draw_tile(&mut pixmap, theme, text_renderer, &view, tile)?;
