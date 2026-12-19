@@ -1,7 +1,12 @@
-use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping, SwashCache, fontdb};
+use cosmic_text::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, fontdb};
 use tiny_skia::{Color, Pixmap, PremultipliedColorU8};
 
 const INTER_REGULAR: &[u8] = include_bytes!("../assets/Inter-Regular.ttf");
+
+// text is always drawn with the font above, so it looks the same on every machine
+fn text_attributes() -> Attrs<'static> {
+    Attrs::new().family(Family::Name("Inter"))
+}
 
 /// loading the font is slow and drawn glyphs are cached
 pub struct TextRenderer {
@@ -25,7 +30,7 @@ impl TextRenderer {
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(font_size, line_height));
 
         buffer.set_size(None, None);
-        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        buffer.set_text(text, &text_attributes(), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
 
         buffer
@@ -49,7 +54,7 @@ impl TextRenderer {
 
         // TODO: add line wrapping logic later
         buffer.set_size(None, None);
-        buffer.set_text(text, &Attrs::new(), Shaping::Advanced, None);
+        buffer.set_text(text, &text_attributes(), Shaping::Advanced, None);
 
         let color_bytes = color.to_color_u8();
         let text_color = cosmic_text::Color::rgba(
