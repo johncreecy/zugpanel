@@ -3,7 +3,7 @@ use std::fs;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use zugpanel_config::{load, metrics_device_name};
+use zugpanel_config::{check_file, config_path, load, metrics_device_name};
 use zugpanel_data::{
     FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
 };
@@ -11,7 +11,9 @@ use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer,
     Theme, Tile, Widget, render,
 };
-use zugpanel_linuxfb::{CpuMeter, Framebuffer, Touch, read_hostname};
+use zugpanel_linuxfb::{
+    Action, CpuMeter, Framebuffer, HELP, Touch, parse_arguments, read_hostname, watch_config,
+};
 use zugpanel_metrics::{FetchKind, Metrics};
 
 const ANIMATION_FRAME: Duration = Duration::from_millis(200); // entire screen redraws on each animation frame update
@@ -20,6 +22,39 @@ const LOG_CAPACITY: usize = 50; // how many problems the log keeps, the log tile
 const DEVICE_TREE_MODEL_PATH: &str = "/sys/firmware/devicetree/base/model"; // the board name on a pi
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match parse_arguments(&arguments, &config_path()) {
+        Action::Run => {}
+        Action::ShowVersion => {
+            println!("zugpanel-linuxfb {BUILD_ID} (built {BUILD_TIME})");
+            return Ok(());
+        }
+        Action::ShowHelp => {
+            print!("{HELP}");
+            return Ok(());
+        }
+        Action::Check { path } => {
+            // one line, so a person or a tool can read the answer
+            match check_file(&path) {
+                Ok(summary) => {
+                    println!(
+                        "ok: {path}: tiles={} pages={} fingerprint={}",
+                        summary.tiles, summary.pages, summary.fingerprint
+                    );
+                    return Ok(());
+                }
+                Err(message) => {
+                    eprintln!("{message}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Action::Invalid(arguments) => {
+            eprintln!("unknown arguments: {arguments}\n\n{HELP}");
+            std::process::exit(2);
+        }
+    }
+
     let theme = Theme::dark();
     let mut text_renderer = TextRenderer::new();
 
@@ -32,6 +67,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 metrics_device_name(settings.device.as_deref(), read_hostname().as_deref());
             let metrics = Metrics::new(&device, &read_board_model(), BUILD_ID, BUILD_TIME);
             metrics.serve(&settings.listen)?;
+            metrics.set_config_loaded(&config.fingerprint);
             Some(metrics)
         }
         None => None,
@@ -51,6 +87,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // the problems of the panel, for the log tile and for the journal
     let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels);
+    // the panel runs a changed config file when it loads, and keeps the old one when it does not
+    watch_config(
+        config_path(),
+        config.fingerprint.clone(),
+        failures.log().clone(),
+        metrics.clone(),
+    );
     let history_requests = config.widgets.iter().map(Widget::history_request).collect();
     let mut tiles: Vec<Tile> = config
         .widgets

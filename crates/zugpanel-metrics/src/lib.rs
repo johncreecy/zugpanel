@@ -69,6 +69,8 @@ struct MetricSet {
     fetch_seconds: Family<Labels, Histogram, fn() -> Histogram>,
     fetch_errors: Family<Labels, Counter>,
     last_success_seconds: Family<Labels, Gauge>,
+    config_loaded: Family<Labels, Gauge>,
+    config_reload_failed: Gauge,
 }
 
 impl Metrics {
@@ -91,6 +93,8 @@ impl Metrics {
             fetch_seconds: Family::new_with_constructor(new_fetch_histogram),
             fetch_errors: Family::default(),
             last_success_seconds: Family::default(),
+            config_loaded: Family::default(),
+            config_reload_failed: Gauge::default(),
         };
 
         // an info metric is always 1, the facts are in its labels
@@ -155,6 +159,16 @@ impl Metrics {
             "When a data source last answered, in unix seconds",
             metrics.last_success_seconds.clone(),
         );
+        registry.register(
+            "config_loaded",
+            "The config this panel runs, named by the fingerprint of its file",
+            metrics.config_loaded.clone(),
+        );
+        registry.register(
+            "config_reload_failed",
+            "1 when the config file changed and the new one could not be loaded, the panel then keeps the old one",
+            metrics.config_reload_failed.clone(),
+        );
 
         Self {
             registry: Arc::new(registry),
@@ -181,6 +195,18 @@ impl Metrics {
     pub fn set_display_size(&self, width: u32, height: u32) {
         self.metrics.display_width.set(i64::from(width));
         self.metrics.display_height.set(i64::from(height));
+    }
+
+    /// Records which config this panel runs, by the fingerprint of its file
+    pub fn set_config_loaded(&self, fingerprint: &str) {
+        let labels = vec![(String::from("fingerprint"), fingerprint.to_string())];
+
+        self.metrics.config_loaded.get_or_create(&labels).set(1);
+    }
+
+    /// Records whether the config file changed to something that could not be loaded
+    pub fn set_config_reload_failed(&self, failed: bool) {
+        self.metrics.config_reload_failed.set(i64::from(failed));
     }
 
     /// Records one request to a data source

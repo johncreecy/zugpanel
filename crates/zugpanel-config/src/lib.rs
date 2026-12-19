@@ -12,6 +12,10 @@ use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantTarget, HomeAssis
 use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
 
+mod watch;
+
+pub use watch::{ConfigWatch, WatchAction};
+
 const CONFIG_PATH_VARIABLE: &str = "ZUGPANEL_CONFIG";
 const DEFAULT_CONFIG_PATH: &str = "config/local.yaml";
 const HOME_ASSISTANT_TOKEN_VARIABLE: &str = "HA_TOKEN";
@@ -50,6 +54,8 @@ pub struct DisplayConfig {
 /// `tile_labels`, `widgets`, `sources`, `actions`, `target_actions` and `tile_pages` have one entry per tile
 /// The tiles of all pages are in one list, in the order of the file, first page first
 pub struct Config {
+    /// The fingerprint of the file this was made from
+    pub fingerprint: String,
     /// How many tiles go side by side, `None` leaves it to the screen to pick what fits
     pub columns: Option<usize>,
     /// How many rows of tiles are shown, `None` leaves it to the screen to pick what fits
@@ -74,9 +80,61 @@ pub struct Config {
     pub target_actions: Vec<Option<Box<dyn TargetAction>>>,
 }
 
+/// Where the config file is, from ZUGPANEL_CONFIG, else config/local.yaml
+pub fn config_path() -> String {
+    env::var(CONFIG_PATH_VARIABLE).unwrap_or_else(|_| DEFAULT_CONFIG_PATH.to_string())
+}
+
+/// A short name for the contents of a config file, 16 hex digits
+///
+/// The same text always gives the same fingerprint, on every machine and version
+/// It is how a panel says which config it runs, so a change can be checked after it was sent
+pub fn fingerprint(text: &str) -> String {
+    // FNV-1a, 64 bit
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+
+    for byte in text.bytes() {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+
+    format!("{hash:016x}")
+}
+
+/// What a config file holds, for checking it without running the panel
+#[derive(Debug, PartialEq, Eq)]
+pub struct CheckSummary {
+    pub fingerprint: String,
+    pub pages: usize,
+    pub tiles: usize,
+}
+
+/// Checks a config file the way the panel loads it, without running the panel
+///
+/// The tokens and passwords are not looked at, a made up one stands in so a file that uses
+/// a source can be checked on a machine that does not have them
+pub fn check_file(path: &str) -> Result<CheckSummary, String> {
+    let yaml_text = fs::read_to_string(path)
+        .map_err(|error| format!("could not read config file {path}: {error}"))?;
+
+    let stand_in_secrets = Secrets {
+        home_assistant_token: Some(String::from("check-only")),
+        postgres_password: Some(String::from("check-only")),
+    };
+
+    let config = parse_config(&yaml_text, &stand_in_secrets)
+        .map_err(|message| format!("config file {path}: {message}"))?;
+
+    Ok(CheckSummary {
+        fingerprint: config.fingerprint,
+        pages: config.pages.map_or(1, |names| names.len()),
+        tiles: config.widgets.len(),
+    })
+}
+
 /// Load from configuration yaml
 pub fn load() -> Result<Config, String> {
-    let path = env::var(CONFIG_PATH_VARIABLE).unwrap_or_else(|_| DEFAULT_CONFIG_PATH.to_string());
+    let path = config_path();
 
     let yaml_text = fs::read_to_string(&path)
         .map_err(|error| format!("could not read config file {path}: {error}"))?;
@@ -186,6 +244,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     }
 
     Ok(Config {
+        fingerprint: fingerprint(yaml_text),
         columns: file_config.layout.columns,
         rows: file_config.layout.rows,
         pages: page_names,

@@ -224,3 +224,47 @@ fn http_get(address: &str, path: &str) -> Result<String, String> {
         .map_err(|error| error.to_string())?;
     Ok(response)
 }
+
+#[test]
+fn the_loaded_config_is_named_by_its_fingerprint() {
+    let metrics = metrics();
+    metrics.set_config_loaded("af63dc4c8601ec8c");
+
+    let text = metrics.encode();
+
+    assert!(
+        text.contains(
+            r#"zugpanel_config_loaded{device="kitchen",fingerprint="af63dc4c8601ec8c"} 1"#
+        ),
+        "got: {text}"
+    );
+}
+
+#[test]
+fn a_failed_reload_shows_as_one_and_goes_back_to_zero() {
+    let metrics = metrics();
+
+    metrics.set_config_reload_failed(true);
+    assert!(
+        metrics
+            .encode()
+            .contains(r#"zugpanel_config_reload_failed{device="kitchen"} 1"#)
+    );
+
+    metrics.set_config_reload_failed(false);
+    assert!(
+        metrics
+            .encode()
+            .contains(r#"zugpanel_config_reload_failed{device="kitchen"} 0"#)
+    );
+}
+
+#[test]
+fn a_panel_that_never_reloaded_says_no_reload_failed() {
+    let text = metrics().encode();
+
+    assert!(
+        text.contains(r#"zugpanel_config_reload_failed{device="kitchen"} 0"#),
+        "got: {text}"
+    );
+}

@@ -1,5 +1,7 @@
 use std::time::Duration;
-use zugpanel_config::{Config, Secrets, metrics_device_name, parse_config};
+use zugpanel_config::{
+    CheckSummary, Config, Secrets, check_file, fingerprint, metrics_device_name, parse_config,
+};
 
 use zugpanel_engine::{GraphOptions, History, Widget};
 
@@ -1923,4 +1925,83 @@ fn a_bad_interval_of_a_tile_names_the_tile() {
     let message = error_from(&config_with(METRICS_SOURCE, &tile), TOKEN);
 
     assert!(message.contains("tile 1 (x)"), "got: {message}");
+}
+
+// the fingerprint
+
+#[test]
+fn the_fingerprint_matches_the_known_fnv_values() {
+    assert_eq!(fingerprint(""), "cbf29ce484222325");
+    assert_eq!(fingerprint("a"), "af63dc4c8601ec8c");
+}
+
+#[test]
+fn the_same_text_gives_the_same_fingerprint_and_another_text_another() {
+    assert_eq!(fingerprint("layout: x"), fingerprint("layout: x"));
+    assert_ne!(fingerprint("layout: x"), fingerprint("layout: y"));
+}
+
+#[test]
+fn a_loaded_config_carries_the_fingerprint_of_its_text() {
+    let config = config_from(VALID_CONFIG, TOKEN);
+
+    assert_eq!(config.fingerprint, fingerprint(VALID_CONFIG));
+}
+
+// checking a file
+
+// Writes a config file that only this test uses, and gives its path
+fn write_temporary_config(name: &str, text: &str) -> String {
+    let path = std::env::temp_dir().join(format!("zugpanel-check-{}-{name}", std::process::id()));
+    if let Err(error) = std::fs::write(&path, text) {
+        panic!("could not write the test file {}: {error}", path.display());
+    }
+
+    path.to_string_lossy().into_owned()
+}
+
+// The result of checking a file that should be good
+fn summary_from(path: &str) -> CheckSummary {
+    match check_file(path) {
+        Ok(summary) => summary,
+        Err(message) => panic!("expected a good file, got error: {message}"),
+    }
+}
+
+// The error of checking a file that should be bad
+fn check_error_from(path: &str) -> String {
+    match check_file(path) {
+        Ok(_) => panic!("expected an error, but the file was accepted"),
+        Err(message) => message,
+    }
+}
+
+#[test]
+fn a_good_file_is_checked_without_any_token() {
+    let path = write_temporary_config("good.yaml", VALID_CONFIG);
+
+    let summary = summary_from(&path);
+
+    assert_eq!(summary.tiles, 2);
+    assert_eq!(summary.pages, 1);
+    assert_eq!(summary.fingerprint, fingerprint(VALID_CONFIG));
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn a_bad_file_is_reported_with_its_path() {
+    let path = write_temporary_config("bad.yaml", "layout:\n  columns: 0\n");
+
+    let message = check_error_from(&path);
+
+    assert!(message.contains("bad.yaml"), "{message}");
+    assert!(message.contains("at least 1"), "{message}");
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn a_file_that_is_not_there_is_reported() {
+    let message = check_error_from("/definitely/not/here.yaml");
+
+    assert!(message.contains("could not read config file"), "{message}");
 }

@@ -33,7 +33,10 @@ chmod 600 ~/zugpanel/.env.pi
 ```
 curl -fL -o config/local.yaml https://raw.githubusercontent.com/johncreecy/zugpanel/main/config/example.yaml
 nano config/local.yaml
+./zugpanel-linuxfb --check config/local.yaml
 ```
+
+`--check` prints `ok: ...` when the file is good, and the problem when it is not. It does not need your secrets.
 
 ## 4. Run it as a service
 
@@ -64,11 +67,9 @@ You can check that the Pi has a framebuffer to draw on with `ls /dev/fb0`. A scr
 
 ## Changing the config
 
-Edit `~/zugpanel/config/local.yaml`, then restart the panel:
+Edit `~/zugpanel/config/local.yaml`. Within a few seconds the panel notices, loads the new file and restarts itself to run it. No `systemctl` needed.
 
-```
-sudo systemctl restart zugpanel
-```
+If the new file is not good, the panel keeps running the old one, writes the reason to the journal and the log tile, and sets `zugpanel_config_reload_failed` to 1 on `/metrics` until the file is fixed. Run `--check` first to catch mistakes.
 
 ## Several Pis
 
@@ -77,9 +78,10 @@ Keep the layouts in a git repository, one file per Pi, and copy them out:
 ```
 for pi in zp-hall zp-kitchen; do
   rsync layouts/$pi.yaml $pi:zugpanel/config/local.yaml
-  ssh $pi sudo systemctl restart zugpanel
 done
 ```
+
+To see which config each Pi runs, compare the `fingerprint` that `--check` prints with `zugpanel_config_loaded` on its `/metrics` page (turn metrics on with `metrics: listen: 0.0.0.0:8082` in the config).
 
 ## Updating the program
 

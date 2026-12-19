@@ -1,4 +1,6 @@
 # Copy to config/local.yaml and fill in your values
+# The panel looks at this file every second, and when it changes and is good, the panel restarts to run it
+# A file that is not good is ignored and the panel keeps running the old one, check it first with: zugpanel-linuxfb --check config/local.yaml
 
 # The tiles are laid out in a grid, and the whole layout is scaled to fit the screen
 # Leave columns and rows out and the screen picks the grid that fits: 2 by 2 on a 7 inch 800x480 screen, 4 by 3 on a full HD screen
