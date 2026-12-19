@@ -73,6 +73,23 @@ fn frame_write_time_is_recorded() {
 }
 
 #[test]
+fn the_parts_of_a_frame_write_are_recorded() {
+    let metrics = metrics();
+
+    metrics.record_frame_write_parts(Duration::from_millis(20), Duration::from_millis(10));
+    let text = metrics.encode();
+
+    assert!(
+        text.contains(r#"zugpanel_frame_convert_seconds_count{device="kitchen"} 1"#),
+        "got: {text}"
+    );
+    assert!(
+        text.contains(r#"zugpanel_device_write_seconds_count{device="kitchen"} 1"#),
+        "got: {text}"
+    );
+}
+
+#[test]
 fn display_size_is_recorded() {
     let metrics = metrics();
 

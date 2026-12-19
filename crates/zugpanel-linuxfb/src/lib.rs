@@ -25,6 +25,7 @@ pub use touch::{Touch, watch_touch};
 use std::error::Error;
 use std::fs::OpenOptions;
 use std::io::Write;
+use std::time::{Duration, Instant};
 
 use screen::Info;
 use tiny_skia::{Pixmap, PremultipliedColorU8};
@@ -49,15 +50,29 @@ impl PixelFormat {
     }
 }
 
+/// How long the two steps of putting a frame on the screen took, drawing is timed by the caller
+#[derive(Clone, Copy, Debug)]
+pub struct FrameTimes {
+    /// Turning the pixels into the format of the screen
+    pub convert: Duration,
+    /// Opening the screen and writing the bytes to it
+    pub device_write: Duration,
+}
+
 /// Draw one frame and write it to the linux framebuffer
 pub fn render(
     framebuffer: &Framebuffer,
     draw: impl FnOnce(u32, u32) -> Option<Pixmap>,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<FrameTimes, Box<dyn Error>> {
     let info = framebuffer.read_info()?;
 
     let pixmap = draw(info.width, info.height).ok_or("draw callback returned no frame")?;
+
+    let convert_started = Instant::now();
     let bytes = frame_bytes(&pixmap, &info)?;
+    let convert = convert_started.elapsed();
+
+    let write_started = Instant::now();
 
     let device_path = framebuffer.device_path();
     let mut device = OpenOptions::new()
@@ -65,7 +80,11 @@ pub fn render(
         .open(device_path)
         .map_err(|error| format!("could not open {}: {error}", device_path.display()))?;
     device.write_all(&bytes)?;
-    Ok(())
+
+    Ok(FrameTimes {
+        convert,
+        device_write: write_started.elapsed(),
+    })
 }
 
 /// Picks the pixel format from the bits per pixel the kernel reports.

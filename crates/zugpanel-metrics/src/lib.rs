@@ -64,6 +64,8 @@ struct MetricSet {
     frames: Counter,
     render_seconds: Histogram,
     frame_write_seconds: Histogram,
+    frame_convert_seconds: Histogram,
+    device_write_seconds: Histogram,
     display_width: Gauge,
     display_height: Gauge,
     fetch_seconds: Family<Labels, Histogram, fn() -> Histogram>,
@@ -88,6 +90,8 @@ impl Metrics {
             frames: Counter::default(),
             render_seconds: Histogram::new(exponential_buckets(0.001, 2.0, 12)),
             frame_write_seconds: Histogram::new(exponential_buckets(0.001, 2.0, 12)),
+            frame_convert_seconds: Histogram::new(exponential_buckets(0.001, 2.0, 12)),
+            device_write_seconds: Histogram::new(exponential_buckets(0.001, 2.0, 12)),
             display_width: Gauge::default(),
             display_height: Gauge::default(),
             fetch_seconds: Family::new_with_constructor(new_fetch_histogram),
@@ -133,6 +137,16 @@ impl Metrics {
             "frame_write_seconds",
             "How long converting a frame and writing it to the screen took",
             metrics.frame_write_seconds.clone(),
+        );
+        registry.register(
+            "frame_convert_seconds",
+            "How long turning a frame into the pixel format of the screen took, part of the frame write",
+            metrics.frame_convert_seconds.clone(),
+        );
+        registry.register(
+            "device_write_seconds",
+            "How long writing a converted frame to the screen device took, part of the frame write",
+            metrics.device_write_seconds.clone(),
         );
         registry.register(
             "display_width_pixels",
@@ -189,6 +203,20 @@ impl Metrics {
         self.metrics
             .frame_write_seconds
             .observe(write_duration.as_secs_f64());
+    }
+
+    /// Records the two parts of a frame write, the time to convert and the time to write to the device
+    pub fn record_frame_write_parts(
+        &self,
+        convert_duration: Duration,
+        device_write_duration: Duration,
+    ) {
+        self.metrics
+            .frame_convert_seconds
+            .observe(convert_duration.as_secs_f64());
+        self.metrics
+            .device_write_seconds
+            .observe(device_write_duration.as_secs_f64());
     }
 
     /// Records the size of the display

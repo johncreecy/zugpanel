@@ -181,7 +181,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mut render_duration = Duration::ZERO;
 
             let frame_started = Instant::now();
-            zugpanel_linuxfb::render(&framebuffer, |width, height| {
+            let frame_times = zugpanel_linuxfb::render(&framebuffer, |width, height| {
                 if let Some(metrics) = &metrics {
                     metrics.set_display_size(width, height);
                 }
@@ -207,6 +207,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 metrics.record_render(render_duration);
                 // everything in the frame that was not drawing: reading the screen info, converting and writing
                 metrics.record_frame_write(frame_started.elapsed().saturating_sub(render_duration));
+                metrics.record_frame_write_parts(frame_times.convert, frame_times.device_write);
             }
         }
 
