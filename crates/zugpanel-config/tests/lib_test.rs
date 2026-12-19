@@ -2112,3 +2112,91 @@ fn a_framebuffer_does_not_turn_the_version_off() {
     assert!(config.display.show_version);
     assert_eq!(config.display.framebuffer.as_deref(), Some("/dev/fb1"));
 }
+
+// ---------------------------------------------------------------------------
+// dimmers
+// ---------------------------------------------------------------------------
+
+const DIMMER_TILE: &str =
+    "  - label: lamp\n    source: home\n    widget: dimmer\n    entity: light.example";
+
+#[test]
+fn a_dimmer_tile_has_a_target_action_and_no_toggle() {
+    let config = config_from(&config_with(HOME_SOURCE, DIMMER_TILE), TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Dimmer]);
+    assert!(config.target_actions[0].is_some());
+    assert!(config.actions[0].is_none());
+}
+
+#[test]
+fn a_dimmer_may_set_its_step_in_percent() {
+    let tile = format!("{DIMMER_TILE}\n    step: 5");
+
+    let config = config_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Dimmer]);
+}
+
+#[test]
+fn a_step_of_nothing_or_more_than_the_whole_range_is_rejected() {
+    for step in ["0", "-5", "100.5", "1000"] {
+        let tile = format!("{DIMMER_TILE}\n    step: {step}");
+
+        let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+        assert!(
+            message.contains("step must be more than 0 and at most 100"),
+            "step {step}, got: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_step_on_a_tile_that_is_not_a_dimmer_is_rejected() {
+    let tile = format!("{THERMOSTAT_TILE}\n    step: 5");
+
+    let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+    assert!(message.contains("step is for a dimmer"), "got: {message}");
+}
+
+#[test]
+fn a_dimmer_needs_an_entity() {
+    let tile = "  - label: t\n    source: home\n    widget: dimmer";
+
+    let message = error_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert!(message.contains("no entity"), "got: {message}");
+}
+
+#[test]
+fn a_dimmer_needs_the_home_assistant_token() {
+    let message = error_from(&config_with(HOME_SOURCE, DIMMER_TILE), None);
+
+    assert!(message.contains("HA_TOKEN"), "got: {message}");
+}
+
+#[test]
+fn a_dimmer_needs_a_home_assistant_source() {
+    let tile = "  - label: t\n    source: metrics\n    widget: dimmer\n    query: up";
+
+    let message = error_from(&config_with(METRICS_SOURCE, tile), TOKEN);
+
+    assert!(message.contains("home assistant source"), "got: {message}");
+}
+
+#[test]
+fn a_dimmer_rejects_graph_options_and_a_unit() {
+    let with_graph = format!("{DIMMER_TILE}\n    graph:\n      history: local");
+    let with_unit = format!("{DIMMER_TILE}\n    unit: F");
+
+    let graph_message = error_from(&config_with(HOME_SOURCE, &with_graph), TOKEN);
+    let unit_message = error_from(&config_with(HOME_SOURCE, &with_unit), TOKEN);
+
+    assert!(
+        graph_message.contains("graph options need widget: graph"),
+        "got: {graph_message}"
+    );
+    assert!(unit_message.contains("remove unit"), "got: {unit_message}");
+}

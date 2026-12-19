@@ -12,9 +12,11 @@ enum EntityKind {
     State,
     // a thermostat, with the unit its temperatures are shown in
     Climate { unit: Option<String> },
+    // a dimmable light, with how many percent a press of a button changes it by
+    Dimmer { step: f64 },
 }
 
-/// Reads a single numeric or on and off entity, or a thermostat, from Home Assistant's REST API
+/// Reads a single numeric or on and off entity, a thermostat or a dimmable light, from Home Assistant's REST API
 pub struct HomeAssistantSource {
     state_url: String,
     token: String,
@@ -42,6 +44,18 @@ impl HomeAssistantSource {
         };
 
         Self::with_kind(base_url, token, entity_id, label, kind)
+    }
+
+    /// For a dimmable light, a `light` entity, its brightness is read in percent
+    /// `step` is how many percent a press of a button changes it by
+    pub fn dimmer(base_url: &str, token: &str, entity_id: &str, label: &str, step: f64) -> Self {
+        Self::with_kind(
+            base_url,
+            token,
+            entity_id,
+            label,
+            EntityKind::Dimmer { step },
+        )
     }
 
     fn with_kind(
@@ -84,20 +98,43 @@ impl CurrentValueSource for HomeAssistantSource {
             EntityKind::Climate { unit } => {
                 reading_from_climate_json(&self.label, unit.as_deref(), &body)
             }
+            EntityKind::Dimmer { step } => reading_from_light_json(&self.label, *step, &body),
         }
     }
 }
 
-/// Sets the target temperature of a thermostat, by calling Home Assistant's set_temperature service
+/// What a target is, which decides the service that sets it
+enum TargetKind {
+    // the temperature of a thermostat
+    Temperature,
+    // the brightness of a light, in percent
+    Brightness,
+}
+
+/// Sets the target temperature of a thermostat, or the brightness of a light
+///
+/// It calls Home Assistant's set_temperature service, or turn_on and turn_off for a light
 pub struct HomeAssistantTarget {
-    set_temperature_url: String,
+    base_url: String,
+    kind: TargetKind,
     token: String,
     entity_id: String,
     agent: Agent,
 }
 
 impl HomeAssistantTarget {
+    /// For a thermostat, a `climate` entity
     pub fn new(base_url: &str, token: &str, entity_id: &str) -> Self {
+        Self::with_kind(base_url, token, entity_id, TargetKind::Temperature)
+    }
+
+    /// For a dimmable light, a `light` entity, the target is its brightness in percent
+    /// A brightness of 0 turns the light off
+    pub fn dimmer(base_url: &str, token: &str, entity_id: &str) -> Self {
+        Self::with_kind(base_url, token, entity_id, TargetKind::Brightness)
+    }
+
+    fn with_kind(base_url: &str, token: &str, entity_id: &str, kind: TargetKind) -> Self {
         // keep 4xx responses, Home Assistant says what is wrong with a temperature in the body
         let agent_config = Agent::config_builder()
             .timeout_global(Some(REQUEST_TIMEOUT))
@@ -105,10 +142,8 @@ impl HomeAssistantTarget {
             .build();
 
         Self {
-            set_temperature_url: format!(
-                "{}/api/services/climate/set_temperature",
-                base_url.trim_end_matches('/')
-            ),
+            base_url: base_url.trim_end_matches('/').to_string(),
+            kind,
             token: token.to_string(),
             entity_id: entity_id.to_string(),
             agent: agent_config.into(),
@@ -118,16 +153,32 @@ impl HomeAssistantTarget {
 
 impl TargetAction for HomeAssistantTarget {
     fn set_target(&self, target: f64) -> Result<Option<f64>, String> {
-        let body =
-            serde_json::json!({ "entity_id": self.entity_id, "temperature": target }).to_string();
+        let (service, body, what) = match self.kind {
+            TargetKind::Temperature => (
+                "climate/set_temperature",
+                serde_json::json!({ "entity_id": self.entity_id, "temperature": target }),
+                "temperature",
+            ),
+            // a light that is dimmed to nothing is turned off
+            TargetKind::Brightness if target < 0.5 => (
+                "light/turn_off",
+                serde_json::json!({ "entity_id": self.entity_id }),
+                "brightness",
+            ),
+            TargetKind::Brightness => (
+                "light/turn_on",
+                serde_json::json!({ "entity_id": self.entity_id, "brightness_pct": target.round() }),
+                "brightness",
+            ),
+        };
 
         let mut response = self
             .agent
-            .post(&self.set_temperature_url)
+            .post(format!("{}/api/services/{service}", self.base_url))
             .header("Authorization", format!("Bearer {}", self.token))
             .content_type("application/json")
-            .send(body)
-            .map_err(|error| format!("home assistant set temperature failed: {error}"))?;
+            .send(body.to_string())
+            .map_err(|error| format!("home assistant set {what} failed: {error}"))?;
 
         let status = response.status();
         let response_text = response.body_mut().read_to_string();
@@ -139,7 +190,7 @@ impl TargetAction for HomeAssistantTarget {
             return Err(match message {
                 Some(message) => format!("{message} (http {})", status.as_u16()),
                 None => format!(
-                    "home assistant set temperature failed (http {})",
+                    "home assistant set {what} failed (http {})",
                     status.as_u16()
                 ),
             });
@@ -149,7 +200,10 @@ impl TargetAction for HomeAssistantTarget {
         let Ok(response_text) = response_text else {
             return Ok(None);
         };
-        Ok(new_target_from_response(&self.entity_id, &response_text))
+        Ok(match self.kind {
+            TargetKind::Temperature => new_target_from_response(&self.entity_id, &response_text),
+            TargetKind::Brightness => new_level_from_response(&self.entity_id, &response_text),
+        })
     }
 }
 
@@ -225,6 +279,67 @@ fn error_message_from_response(response_text: &str) -> Option<String> {
     let json: serde_json::Value = serde_json::from_str(response_text).ok()?;
 
     json["message"].as_str().map(String::from)
+}
+
+/// The new brightness of a light in percent, from the reply to a service call
+fn new_level_from_response(entity_id: &str, response_text: &str) -> Option<f64> {
+    let states: serde_json::Value = serde_json::from_str(response_text).ok()?;
+
+    let state = states
+        .as_array()?
+        .iter()
+        .find(|state| state["entity_id"].as_str() == Some(entity_id))?;
+
+    level_of_light(state["state"].as_str()?, &state["attributes"])
+}
+
+// The brightness of a light in percent, 0 when it is off, and full for a light that is on and cannot be dimmed
+// Home Assistant gives the brightness from 0 to 255
+fn level_of_light(state: &str, attributes: &Value) -> Option<f64> {
+    match state {
+        "off" => Some(0.0),
+        "on" => {
+            let level = match attributes.get("brightness").and_then(Value::as_f64) {
+                Some(brightness) => (brightness / 255.0 * 100.0).round(),
+                None => 100.0,
+            };
+
+            Some(level.clamp(0.0, 100.0))
+        }
+        _ => None,
+    }
+}
+
+/// The brightness of a dimmable light is the value of its reading, in percent
+///
+/// The level is also the target, the buttons move it by `step` percent, from 0 to 100
+pub fn reading_from_light_json(label: &str, step: f64, json_text: &str) -> Result<Reading, String> {
+    let json: Value = serde_json::from_str(json_text)
+        .map_err(|error| format!("home assistant sent invalid json: {error}"))?;
+
+    let state = json
+        .get("state")
+        .and_then(Value::as_str)
+        .ok_or_else(|| String::from("home assistant response has no state"))?;
+
+    let attributes = json.get("attributes").unwrap_or(&Value::Null);
+    let Some(level) = level_of_light(state, attributes) else {
+        return Err(format!("{label} is {state}"));
+    };
+
+    Ok(Reading {
+        label: label.to_string(),
+        value: level,
+        unit: Some(String::from("%")),
+        climate: Some(Climate {
+            target: Some(level),
+            mode: state.to_string(),
+            action: None,
+            step,
+            min: 0.0,
+            max: 100.0,
+        }),
+    })
 }
 
 /// The new target temperature of a thermostat, from the reply to a service call
@@ -474,5 +589,85 @@ mod tests {
     #[test]
     fn an_entry_with_no_state_gives_nothing() {
         assert_eq!(new_value(r#"[{"entity_id": "light.example"}]"#), None);
+    }
+
+    fn new_level(response_text: &str) -> Option<f64> {
+        new_level_from_response("light.lamp", response_text)
+    }
+
+    fn light(json_text: &str) -> Result<Reading, String> {
+        reading_from_light_json("lamp", 10.0, json_text)
+    }
+
+    #[test]
+    fn the_brightness_of_a_light_is_read_in_percent() {
+        let reading = light(r#"{"state": "on", "attributes": {"brightness": 128}}"#);
+
+        let Ok(reading) = reading else {
+            panic!("expected a reading");
+        };
+        // 128 of 255 is 50 percent
+        assert_eq!(reading.value, 50.0);
+        assert_eq!(reading.unit.as_deref(), Some("%"));
+    }
+
+    #[test]
+    fn a_light_that_is_off_is_at_zero() {
+        let reading = light(r#"{"state": "off", "attributes": {}}"#);
+
+        assert!(matches!(reading, Ok(reading) if reading.value == 0.0));
+    }
+
+    #[test]
+    fn a_light_that_is_on_and_cannot_be_dimmed_is_at_full() {
+        let reading =
+            light(r#"{"state": "on", "attributes": {"supported_color_modes": ["onoff"]}}"#);
+
+        assert!(matches!(reading, Ok(reading) if reading.value == 100.0));
+    }
+
+    #[test]
+    fn the_level_is_also_the_target_with_the_step_and_the_range_of_percent() {
+        let Ok(reading) = light(r#"{"state": "on", "attributes": {"brightness": 255}}"#) else {
+            panic!("expected a reading");
+        };
+        let Some(climate) = reading.climate else {
+            panic!("a dimmer has a target");
+        };
+
+        assert_eq!(climate.target, Some(100.0));
+        assert_eq!((climate.step, climate.min, climate.max), (10.0, 0.0, 100.0));
+    }
+
+    #[test]
+    fn a_light_that_is_not_available_is_an_error() {
+        let message = light(r#"{"state": "unavailable", "attributes": {}}"#);
+
+        assert_eq!(message.err(), Some(String::from("lamp is unavailable")));
+        assert!(light("not json").is_err());
+        assert!(light(r#"{"attributes": {}}"#).is_err());
+    }
+
+    #[test]
+    fn the_new_level_is_found_in_the_reply() {
+        let reply = r#"[{"entity_id": "light.other", "state": "off", "attributes": {}},
+            {"entity_id": "light.lamp", "state": "on", "attributes": {"brightness": 77}}]"#;
+
+        // 77 of 255 is 30 percent
+        assert_eq!(new_level(reply), Some(30.0));
+    }
+
+    #[test]
+    fn a_light_that_was_turned_off_is_at_zero_in_the_reply() {
+        let reply = r#"[{"entity_id": "light.lamp", "state": "off", "attributes": {}}]"#;
+
+        assert_eq!(new_level(reply), Some(0.0));
+    }
+
+    #[test]
+    fn no_level_is_known_when_the_light_is_not_in_the_reply() {
+        assert_eq!(new_level("[]"), None);
+        assert_eq!(new_level("not json"), None);
+        assert_eq!(new_level(r#"{"message": "unauthorized"}"#), None);
     }
 }

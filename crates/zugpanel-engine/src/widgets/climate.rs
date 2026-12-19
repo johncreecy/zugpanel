@@ -14,7 +14,7 @@ const MODE_FONT_SIZE: f32 = 24.0;
 
 // the row with the target and its two buttons
 const BUTTON_ROW_TOP_OFFSET: f32 = 204.0;
-const BUTTON_SIZE: f32 = 64.0;
+pub(super) const BUTTON_SIZE: f32 = 64.0;
 const BUTTON_CORNER_RADIUS: f32 = 16.0;
 const TARGET_FONT_SIZE: f32 = 48.0;
 
@@ -120,16 +120,13 @@ pub(super) fn draw(
     draw_target_row(pixmap, theme, text_renderer, rect, tile)
 }
 
-// The row with the target between the two buttons
-fn draw_target_row(
+// The minus and the plus button, shared with the dimmer
+pub(super) fn draw_buttons(
     pixmap: &mut Pixmap,
     theme: &Theme,
-    text_renderer: &mut TextRenderer,
     rect: Rect,
     tile: &Tile,
 ) -> Option<()> {
-    let target = tile.displayed_target();
-
     for button in [Button::Minus, Button::Plus] {
         let area = button_area(rect, button)?;
 
@@ -145,6 +142,21 @@ fn draw_target_row(
         let sign_color = if works { theme.text } else { theme.text_muted };
         draw_sign(pixmap, area, button, sign_color)?;
     }
+
+    Some(())
+}
+
+// The row with the target between the two buttons
+fn draw_target_row(
+    pixmap: &mut Pixmap,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    rect: Rect,
+    tile: &Tile,
+) -> Option<()> {
+    let target = tile.displayed_target();
+
+    draw_buttons(pixmap, theme, rect, tile)?;
 
     // the target sits between the buttons, a target that is still on its way is drawn in color
     let target_text = match target {
@@ -227,7 +239,12 @@ fn fill_rect(pixmap: &mut Pixmap, area: Rect, color: Color) {
     pixmap.fill_rect(area, &paint, Transform::identity(), None);
 }
 
-fn fill_rounded(pixmap: &mut Pixmap, area: Rect, radius: f32, color: Color) -> Option<()> {
+pub(super) fn fill_rounded(
+    pixmap: &mut Pixmap,
+    area: Rect,
+    radius: f32,
+    color: Color,
+) -> Option<()> {
     let mut paint = Paint::default();
     paint.set_color(color);
     paint.anti_alias = true;

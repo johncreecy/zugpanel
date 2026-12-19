@@ -19,6 +19,19 @@ input_boolean:
 
 # numbers, change them with scripts/ha-set.sh
 input_number:
+  # the brightness of the dimmers, home assistant gives it from 0 to 255
+  instant_brightness:
+    name: Instant brightness
+    min: 0
+    max: 255
+    step: 1
+    initial: 0
+  slow_brightness:
+    name: Slow brightness
+    min: 0
+    max: 255
+    step: 1
+    initial: 0
   test_number:
     name: Test number
     min: 0
@@ -49,8 +62,75 @@ script:
         target:
           entity_id: input_boolean.slow_dimmer_state
 
+  # sets the brightness of the slow level dimmer two seconds after the command
+  slow_level_dimmer_set:
+    # a new command replaces one that is still waiting, the last one wins
+    mode: restart
+    fields:
+      level:
+        description: the brightness from 0 to 255
+    sequence:
+      - delay: "00:00:02"
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.slow_brightness
+        data:
+          value: "{{ level }}"
+
 template:
   - light:
+      # a dimmer that changes at once
+      - name: Instant level dimmer
+        unique_id: instant_level_dimmer
+        state: "{{ states('input_number.instant_brightness') | int(0) > 0 }}"
+        level: "{{ states('input_number.instant_brightness') | int(0) }}"
+        turn_on:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.instant_brightness
+            data:
+              value: "{{ brightness | default(255) }}"
+        set_level:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.instant_brightness
+            data:
+              value: "{{ brightness }}"
+        turn_off:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.instant_brightness
+            data:
+              value: 0
+
+      # a dimmer that accepts the command, and reports its new brightness two seconds later
+      # script.turn_on starts the script and does not wait for it
+      - name: Slow level dimmer
+        unique_id: slow_level_dimmer
+        state: "{{ states('input_number.slow_brightness') | int(0) > 0 }}"
+        level: "{{ states('input_number.slow_brightness') | int(0) }}"
+        turn_on:
+          - action: script.turn_on
+            target:
+              entity_id: script.slow_level_dimmer_set
+            data:
+              variables:
+                level: "{{ brightness | default(255) }}"
+        set_level:
+          - action: script.turn_on
+            target:
+              entity_id: script.slow_level_dimmer_set
+            data:
+              variables:
+                level: "{{ brightness }}"
+        turn_off:
+          - action: script.turn_on
+            target:
+              entity_id: script.slow_level_dimmer_set
+            data:
+              variables:
+                level: 0
+
       # changes at once
       - name: Instant light
         unique_id: instant_light

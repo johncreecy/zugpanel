@@ -10,6 +10,9 @@ use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
 // a slow dimmer reports its new state a few seconds late
 const TOGGLE_SETTLE_TIME: Duration = Duration::from_secs(10);
 
+// how long a target that was set ignores answers that still say the old one, when the source did not say the new one
+const TARGET_SETTLE_TIME: Duration = Duration::from_secs(10);
+
 // targets are steps of a few tenths at most, a difference below this is no difference
 const SAME_TARGET: f64 = 1e-6;
 
@@ -37,6 +40,11 @@ pub struct Tile {
     pub(crate) pending_target: Option<f64>,
     // how many targets were sent and are not answered yet
     pub(crate) target_requests: u32,
+    // the target before the first of the buttons that are not answered yet was pressed
+    pub(crate) target_before_requests: Option<f64>,
+    // the target before the last change that the source did not confirm, and when it was answered
+    // answers that still say it are ignored for a while, a device may report its new target late
+    pub(crate) target_before_unconfirmed_change: Option<(f64, Instant)>,
     // what the debug widget shows, the main loop sets it after each frame
     pub(crate) debug_info: DebugInfo,
     // system info tile
@@ -63,6 +71,8 @@ impl Tile {
             pressed_button: None,
             pending_target: None,
             target_requests: 0,
+            target_before_requests: None,
+            target_before_unconfirmed_change: None,
             debug_info: DebugInfo::default(),
             system_info: SystemInfo::default(),
             network_info: NetworkInfo::default(),
@@ -123,7 +133,9 @@ impl Tile {
             return;
         }
 
-        if self.is_still_the_state_before_the_toggle(now, &result) {
+        if self.is_still_the_state_before_the_toggle(now, &result)
+            || self.is_still_the_target_before_the_change(now, &result)
+        {
             return;
         }
 
@@ -165,6 +177,32 @@ impl Tile {
 
         if reported_is_on != was_on || time_is_over {
             self.state_before_toggle = None;
+            return false;
+        }
+
+        true
+    }
+
+    // Whether an answer still has the target a change started from, like a dimmer that has not reported its new level
+    // The answer is ignored until the source says another target or the time is over, then it is believed again
+    fn is_still_the_target_before_the_change(
+        &mut self,
+        now: Instant,
+        result: &Result<Reading, String>,
+    ) -> bool {
+        let (Some((old_target, answered_at)), Ok(reading)) =
+            (self.target_before_unconfirmed_change, result)
+        else {
+            return false;
+        };
+
+        let reported_target = reading.climate.as_ref().and_then(|climate| climate.target);
+        let is_old_target =
+            reported_target.is_some_and(|target| (target - old_target).abs() < SAME_TARGET);
+        let time_is_over = now.saturating_duration_since(answered_at) >= TARGET_SETTLE_TIME;
+
+        if !is_old_target || time_is_over {
+            self.target_before_unconfirmed_change = None;
             return false;
         }
 
@@ -236,6 +274,11 @@ impl Tile {
         self.widget == Widget::Climate
     }
 
+    /// Whether this tile has a minus and a plus button that change a target, a thermostat or a dimmer
+    pub fn has_target_buttons(&self) -> bool {
+        matches!(self.widget, Widget::Climate | Widget::Dimmer)
+    }
+
     // What the thermostat reports, None for any other tile, and before an answer
     pub(crate) fn climate(&self) -> Option<&Climate> {
         match &self.latest {
@@ -269,7 +312,7 @@ impl Tile {
 
     /// Whether a finger is down on a button of a thermostat, the button is drawn lighter
     pub(crate) fn set_pressed_button(&mut self, button: Option<Button>) {
-        if self.is_climate() {
+        if self.has_target_buttons() {
             self.pressed_button = button;
         }
     }
@@ -279,7 +322,7 @@ impl Tile {
     /// Gives the new target to send, None when nothing changed because the tile is not a thermostat,
     /// has no target, or the target is already at its limit
     pub(crate) fn step_target(&mut self, button: Button) -> Option<f64> {
-        if !self.is_climate() {
+        if !self.has_target_buttons() {
             return None;
         }
 
@@ -298,6 +341,12 @@ impl Tile {
             return None;
         }
 
+        // a new series of presses starts from what is shown now, an older wait for a slow device is over
+        if self.target_requests == 0 {
+            self.target_before_requests = Some(target);
+        }
+        self.target_before_unconfirmed_change = None;
+
         self.pending_target = Some(new_target);
         self.target_requests += 1;
         Some(new_target)
@@ -308,6 +357,11 @@ impl Tile {
     /// `Ok` holds the target the thermostat reports, when it did, the one asked for is kept when it did not
     /// The target of the last answer is shown, an answer to an earlier one does not bring back an old target
     pub fn finish_target(&mut self, result: Result<Option<f64>, String>) {
+        self.finish_target_at(Instant::now(), result);
+    }
+
+    /// Like finish_target, but the time is passed in so tests can control it
+    pub(crate) fn finish_target_at(&mut self, now: Instant, result: Result<Option<f64>, String>) {
         self.target_requests = self.target_requests.saturating_sub(1);
 
         match result {
@@ -318,6 +372,14 @@ impl Tile {
 
                 let confirmed = reported.or(self.pending_target);
                 self.pending_target = None;
+
+                // a source that did not say the new target may still say the old one for a while
+                let target_before = self.target_before_requests.take();
+                if reported.is_none()
+                    && let Some(target_before) = target_before
+                {
+                    self.target_before_unconfirmed_change = Some((target_before, now));
+                }
 
                 if let (Some(target), Some(Ok(reading))) = (confirmed, &mut self.latest)
                     && let Some(climate) = &mut reading.climate
@@ -331,10 +393,18 @@ impl Tile {
 
     /// Shows why a target could not be set, until the next answer from the source
     pub fn show_target_error(&mut self, message: &str) {
-        if self.is_climate() {
+        if self.has_target_buttons() {
+            let what_was_set = if self.is_climate() {
+                "temperature"
+            } else {
+                "brightness"
+            };
+
             self.pending_target = None;
             self.target_requests = 0;
-            self.latest = Some(Err(format!("could not set the temperature: {message}")));
+            self.target_before_requests = None;
+            self.target_before_unconfirmed_change = None;
+            self.latest = Some(Err(format!("could not set the {what_was_set}: {message}")));
         }
     }
 
@@ -1077,5 +1147,179 @@ mod tests {
         value.show_target_error("nope");
 
         assert!(matches!(value.latest, Some(Ok(_))));
+    }
+
+    // a dimmer is a tile with a target from 0 to 100, its level in percent
+    fn dimmer_reading(level: f64, step: f64) -> Reading {
+        Reading {
+            label: String::from("lamp"),
+            value: level,
+            unit: Some(String::from("%")),
+            climate: Some(Climate {
+                target: Some(level),
+                mode: String::from("on"),
+                action: None,
+                step,
+                min: 0.0,
+                max: 100.0,
+            }),
+        }
+    }
+
+    fn dimmer_tile(level: f64, step: f64) -> Tile {
+        let mut tile = Tile::new(Widget::Dimmer);
+        tile.record(Ok(dimmer_reading(level, step)));
+        tile
+    }
+
+    #[test]
+    fn a_dimmer_has_buttons_and_a_toggle_has_none() {
+        assert!(Tile::new(Widget::Dimmer).has_target_buttons());
+        assert!(Tile::new(Widget::Climate).has_target_buttons());
+        assert!(!Tile::new(Widget::Toggle).has_target_buttons());
+        assert!(!Tile::new(Widget::Value).has_target_buttons());
+    }
+
+    #[test]
+    fn a_plus_and_a_minus_move_the_level_by_the_step() {
+        let mut tile = dimmer_tile(50.0, 10.0);
+
+        assert_eq!(tile.step_target(Button::Plus), Some(60.0));
+        assert_eq!(tile.step_target(Button::Minus), Some(50.0));
+        assert_eq!(tile.step_target(Button::Minus), Some(40.0));
+    }
+
+    #[test]
+    fn a_dimmer_stops_at_off_and_at_full() {
+        let mut nearly_off = dimmer_tile(5.0, 10.0);
+        let mut nearly_full = dimmer_tile(95.0, 10.0);
+
+        assert_eq!(nearly_off.step_target(Button::Minus), Some(0.0));
+        assert_eq!(nearly_off.step_target(Button::Minus), None);
+        assert_eq!(nearly_full.step_target(Button::Plus), Some(100.0));
+        assert_eq!(nearly_full.step_target(Button::Plus), None);
+    }
+
+    #[test]
+    fn a_dimmer_that_is_off_turns_on_at_one_step() {
+        let mut tile = dimmer_tile(0.0, 25.0);
+
+        assert_eq!(tile.step_target(Button::Plus), Some(25.0));
+    }
+
+    #[test]
+    fn a_dimmer_error_names_the_brightness() {
+        let mut tile = dimmer_tile(50.0, 10.0);
+
+        tile.show_target_error("offline");
+
+        assert!(matches!(&tile.latest, Some(Err(text)) if text.contains("brightness")));
+    }
+
+    #[test]
+    fn a_late_dimmer_does_not_jump_back_to_the_old_level() {
+        let moment = Instant::now();
+        let mut tile = dimmer_tile(50.0, 10.0);
+        tile.step_target(Button::Plus);
+
+        // the reply does not say the new level, the light has not reported it yet
+        tile.finish_target_at(moment, Ok(None));
+        tile.record_at(
+            moment + Duration::from_secs(1),
+            Ok(dimmer_reading(50.0, 10.0)),
+        );
+
+        assert_eq!(tile.displayed_target(), Some(60.0));
+    }
+
+    #[test]
+    fn the_level_the_light_reports_is_shown_when_it_arrives() {
+        let moment = Instant::now();
+        let mut tile = dimmer_tile(50.0, 10.0);
+        tile.step_target(Button::Plus);
+        tile.finish_target_at(moment, Ok(None));
+        tile.record_at(
+            moment + Duration::from_secs(1),
+            Ok(dimmer_reading(50.0, 10.0)),
+        );
+
+        tile.record_at(
+            moment + Duration::from_secs(2),
+            Ok(dimmer_reading(60.0, 10.0)),
+        );
+        // the level is believed again, it was changed by hand
+        tile.record_at(
+            moment + Duration::from_secs(3),
+            Ok(dimmer_reading(50.0, 10.0)),
+        );
+
+        assert_eq!(tile.displayed_target(), Some(50.0));
+    }
+
+    #[test]
+    fn the_light_is_believed_again_when_the_time_to_wait_is_over() {
+        let moment = Instant::now();
+        let mut tile = dimmer_tile(50.0, 10.0);
+        tile.step_target(Button::Plus);
+        tile.finish_target_at(moment, Ok(None));
+
+        // the change did not happen after all
+        tile.record_at(moment + TARGET_SETTLE_TIME, Ok(dimmer_reading(50.0, 10.0)));
+
+        assert_eq!(tile.displayed_target(), Some(50.0));
+    }
+
+    #[test]
+    fn a_level_the_light_confirmed_is_not_waited_for() {
+        let moment = Instant::now();
+        let mut tile = dimmer_tile(50.0, 10.0);
+        tile.step_target(Button::Plus);
+        tile.finish_target_at(moment, Ok(Some(60.0)));
+
+        tile.record_at(
+            moment + Duration::from_secs(1),
+            Ok(dimmer_reading(50.0, 10.0)),
+        );
+
+        assert_eq!(tile.displayed_target(), Some(50.0));
+    }
+
+    #[test]
+    fn presses_in_a_row_wait_for_the_level_before_the_first_one() {
+        let moment = Instant::now();
+        let mut tile = dimmer_tile(50.0, 10.0);
+        tile.step_target(Button::Plus);
+        tile.step_target(Button::Plus);
+        tile.finish_target_at(moment, Ok(None));
+        tile.finish_target_at(moment, Ok(None));
+
+        tile.record_at(
+            moment + Duration::from_secs(1),
+            Ok(dimmer_reading(50.0, 10.0)),
+        );
+
+        assert_eq!(tile.displayed_target(), Some(70.0));
+    }
+
+    #[test]
+    fn a_new_press_ends_the_wait_for_the_one_before() {
+        let moment = Instant::now();
+        let mut tile = dimmer_tile(50.0, 10.0);
+        tile.step_target(Button::Plus);
+        tile.finish_target_at(moment, Ok(None));
+
+        // pressed again, the light reports 60 and not 50, that is the answer to the first press
+        tile.step_target(Button::Plus);
+        tile.finish_target_at(moment + Duration::from_secs(1), Ok(None));
+        tile.record_at(
+            moment + Duration::from_secs(2),
+            Ok(dimmer_reading(60.0, 10.0)),
+        );
+        tile.record_at(
+            moment + Duration::from_secs(3),
+            Ok(dimmer_reading(70.0, 10.0)),
+        );
+
+        assert_eq!(tile.displayed_target(), Some(70.0));
     }
 }

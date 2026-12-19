@@ -1,5 +1,6 @@
 mod climate;
 mod debug;
+mod dimmer;
 mod fit;
 mod graph;
 mod hardware;
@@ -15,7 +16,7 @@ use zugpanel_data::{HistoryRequest, Reading};
 
 use crate::{TextRenderer, Theme, Tile};
 
-pub(crate) use climate::{Button, button_at as climate_button_at};
+pub(crate) use climate::{Button, button_at as target_button_at};
 pub use debug::DebugInfo;
 pub use graph::{GraphOptions, History, Scale};
 pub use hardware::HardwareInfo;
@@ -47,6 +48,8 @@ pub enum Widget {
     Toggle,
     /// A thermostat, its temperature and target, with buttons that change the target
     Climate,
+    /// A dimmable light, its brightness in percent, with buttons that change it by a step
+    Dimmer,
     /// A debug widget with internal info about zugpanel, like render time
     Debug,
     System,
@@ -96,6 +99,7 @@ pub(crate) fn draw(
         }
         Widget::Toggle => toggle::draw(pixmap, theme, text_renderer, rect, tile),
         Widget::Climate => climate::draw(pixmap, theme, text_renderer, rect, tile),
+        Widget::Dimmer => dimmer::draw(pixmap, theme, text_renderer, rect, tile),
         Widget::Debug => {
             debug::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())

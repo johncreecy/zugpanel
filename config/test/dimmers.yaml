@@ -1,0 +1,26 @@
+# Dimmers for the test home assistant, scripts/run-ha.sh dimmers uses this one
+# The entities are made up in dev/ha/config
+
+version: 0.1
+
+layout:
+  columns: 2
+
+sources:
+  homeassistant:
+    kind: homeassistant
+    url: http://127.0.0.1:18123
+
+tiles:
+  # changes at once, each press is 10 percent
+  - label: Instant dimmer
+    source: homeassistant
+    widget: dimmer
+    entity: light.instant_level_dimmer
+
+  # takes the command, and reports its new brightness two seconds later, each press is 25 percent
+  - label: Slow dimmer
+    source: homeassistant
+    widget: dimmer
+    entity: light.slow_level_dimmer
+    step: 25

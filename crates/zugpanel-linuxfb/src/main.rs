@@ -388,7 +388,7 @@ fn handle_event(
                     TileRequest::SetTarget { tile_index, .. } => {
                         failures.report(tile_index, message);
                         if let Some(tile) = tiles.get_mut(tile_index) {
-                            tile.show_target_error("could not send the temperature");
+                            tile.show_target_error("could not send the new value");
                         }
                     }
                 }

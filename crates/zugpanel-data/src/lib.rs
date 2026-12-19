@@ -193,7 +193,7 @@ pub fn run_tile_actions(
                     tile_index,
                     result: match targets.get(tile_index) {
                         Some(Some(action)) => action.set_target(target),
-                        _ => Err(String::from("this tile has no temperature to set")),
+                        _ => Err(String::from("this tile has nothing to set")),
                     },
                 },
             };

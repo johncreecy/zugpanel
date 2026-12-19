@@ -86,6 +86,14 @@ tiles:
     source: homeassistant
     widget: climate
     entity: climate.your_thermostat
+  # a dimmable light, shows the brightness in percent with a bar, and - and + buttons to change it
+  # step is how many percent a press changes the brightness by, 10 unless you say so
+  # a brightness of 0 turns the light off, and a press of + on a light that is off turns it on at one step
+  - label: Your lamp
+    source: homeassistant
+    widget: dimmer
+    entity: light.your_lamp
+    step: 10
   # a value from a query, it must return one row with one number, cast other number types with ::float8
   # the connection is read only, use a database user that can only select
   - label: Your database value

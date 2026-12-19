@@ -115,23 +115,23 @@ fn rounded_rect(rect: Rect, radius: f32) -> Option<Path> {
     pb.finish()
 }
 
-/// The button of a thermostat a tap landed on, with the place of the thermostat in the list of all tiles
+/// The button of a thermostat or a dimmer a tap landed on, with the place of the tile in the list of all tiles
 /// Only on the page that is shown, and only a button that would change the target
-pub(crate) fn climate_button_at(
+pub(crate) fn target_button_at(
     screen: &Screen,
     tiles: &[Tile],
     x: f32,
     y: f32,
 ) -> Option<(usize, widgets::Button)> {
     for (tile_index, position, tile) in screen.placed_tiles(tiles) {
-        if !tile.is_climate() {
+        if !tile.has_target_buttons() {
             continue;
         }
         let Some(view) = screen.tile_view_for(position, tile) else {
             continue;
         };
 
-        let Some(button) = widgets::climate_button_at(view.background, x, y) else {
+        let Some(button) = widgets::target_button_at(view.background, x, y) else {
             continue;
         };
         return tile.button_works(button).then_some((tile_index, button));

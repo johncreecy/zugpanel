@@ -339,10 +339,7 @@ fn a_tile_with_no_thermostat_gets_an_error_so_it_stops_waiting() {
     for _ in 0..2 {
         match next_event(&events) {
             PanelEvent::TargetFinished { result, .. } => {
-                assert_eq!(
-                    result,
-                    Err(String::from("this tile has no temperature to set"))
-                );
+                assert_eq!(result, Err(String::from("this tile has nothing to set")));
             }
             _ => panic!("expected a finished target"),
         }

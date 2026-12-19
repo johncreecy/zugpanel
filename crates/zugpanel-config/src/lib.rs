@@ -18,6 +18,9 @@ pub use watch::{ConfigWatch, WatchAction};
 
 const CONFIG_PATH_VARIABLE: &str = "ZUGPANEL_CONFIG";
 const DEFAULT_CONFIG_PATH: &str = "config/local.yaml";
+
+// how many percent a press of a button changes a dimmer by, when the tile does not say
+const DEFAULT_DIMMER_STEP: f64 = 10.0;
 const HOME_ASSISTANT_TOKEN_VARIABLE: &str = "HA_TOKEN";
 const POSTGRES_PASSWORD_VARIABLE: &str = "POSTGRES_PASSWORD";
 /// The name a panel gives itself in its metrics when the config has none and the machine has no name
@@ -494,6 +497,11 @@ fn build_widget(
     tile: &FileTile,
     source_can_load_history: bool,
 ) -> Result<Widget, String> {
+    if tile.step.is_some() && !matches!(tile.widget, FileWidget::Dimmer) {
+        let message = format!("{tile_name}: step is for a dimmer, it needs widget: dimmer");
+        return Err(message);
+    }
+
     match tile.widget {
         FileWidget::Value => {
             if tile.graph.is_some() {
@@ -523,6 +531,16 @@ fn build_widget(
             }
 
             Ok(Widget::Climate)
+        }
+        FileWidget::Dimmer => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+            // checked here, so a step that is no good is found even before the source is built
+            build_dimmer_step(tile_name, tile)?;
+
+            Ok(Widget::Dimmer)
         }
         FileWidget::Debug => {
             if tile.graph.is_some() {
@@ -642,26 +660,44 @@ fn build_panel_source(
     }))
 }
 
-// What the buttons of a thermostat do, only a climate tile has any
+// How many percent a press of a button changes a dimmer by
+fn build_dimmer_step(tile_name: &str, tile: &FileTile) -> Result<f64, String> {
+    let step = tile.step.unwrap_or(DEFAULT_DIMMER_STEP);
+
+    if !step.is_finite() || step <= 0.0 || step > 100.0 {
+        let message = format!("{tile_name}: step must be more than 0 and at most 100 percent");
+        return Err(message);
+    }
+
+    Ok(step)
+}
+
+// What the buttons of a thermostat or a dimmer do, only those tiles have any
 fn build_target_action(
     tile_number: usize,
     tile: &FileTile,
     file_sources: &BTreeMap<String, FileSource>,
     home_assistant_token: Option<&str>,
 ) -> Result<Option<Box<dyn TargetAction>>, String> {
-    if !matches!(tile.widget, FileWidget::Climate) {
+    let is_dimmer = matches!(tile.widget, FileWidget::Dimmer);
+    if !is_dimmer && !matches!(tile.widget, FileWidget::Climate) {
         return Ok(None);
     }
 
     let tile_name = describe_tile(tile_number, tile);
+    let kind = if is_dimmer {
+        "a dimmer"
+    } else {
+        "a thermostat"
+    };
 
     // the source was already checked to exist when it was built
     let Some(FileSource::HomeAssistant { url, .. }) = file_sources.get(&tile.source) else {
-        let message = format!("{tile_name}: a thermostat needs a home assistant source");
+        let message = format!("{tile_name}: {kind} needs a home assistant source");
         return Err(message);
     };
     let Some(entity) = &tile.entity else {
-        let message = format!("{tile_name}: a thermostat with no entity");
+        let message = format!("{tile_name}: {kind} with no entity");
         return Err(message);
     };
     let Some(token) = home_assistant_token else {
@@ -669,6 +705,12 @@ fn build_target_action(
             format!("{tile_name}: environment variable {HOME_ASSISTANT_TOKEN_VARIABLE} is not set");
         return Err(message);
     };
+
+    if is_dimmer {
+        return Ok(Some(Box::new(HomeAssistantTarget::dimmer(
+            url, token, entity,
+        ))));
+    }
 
     Ok(Some(Box::new(HomeAssistantTarget::new(url, token, entity))))
 }
@@ -839,6 +881,16 @@ fn build_source(
                 return Err(message);
             };
 
+            if matches!(tile.widget, FileWidget::Dimmer) {
+                return Ok(Box::new(HomeAssistantSource::dimmer(
+                    url,
+                    token,
+                    entity,
+                    &tile.label,
+                    build_dimmer_step(&tile_name, tile)?,
+                )));
+            }
+
             if is_thermostat {
                 return Ok(Box::new(HomeAssistantSource::climate(
                     url,
@@ -994,6 +1046,7 @@ enum FileWidget {
     Graph,
     Toggle,
     Climate,
+    Dimmer,
     Debug,
     System,
     Network,
@@ -1041,4 +1094,6 @@ struct FileTile {
     unit: Option<String>,
     // how often this tile is asked for a value, like 30s, it wins over its source and the whole file
     poll_interval: Option<String>,
+    // a dimmer only, how many percent a press of a button changes the brightness by
+    step: Option<f64>,
 }

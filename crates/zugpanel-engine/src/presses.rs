@@ -1,7 +1,7 @@
 use zugpanel_data::TileRequest;
 
 use crate::widgets::Button;
-use crate::{Screen, Tile, climate_button_at, toggle_tile_at};
+use crate::{Screen, Tile, target_button_at, toggle_tile_at};
 
 // What a finger went down on
 #[derive(Clone, Copy, PartialEq)]
@@ -43,7 +43,7 @@ impl Presses {
             return;
         }
 
-        if let Some((tile_index, button)) = climate_button_at(screen, tiles, x, y) {
+        if let Some((tile_index, button)) = target_button_at(screen, tiles, x, y) {
             if let Some(tile) = tiles.get_mut(tile_index) {
                 tile.set_pressed_button(Some(button));
             }
@@ -84,7 +84,7 @@ impl Presses {
                 started.then_some(TileRequest::Toggle { tile_index })
             }
             Target::ClimateButton(tile_index, button) => {
-                if climate_button_at(screen, tiles, x, y) != Some((tile_index, button)) {
+                if target_button_at(screen, tiles, x, y) != Some((tile_index, button)) {
                     return None;
                 }
 

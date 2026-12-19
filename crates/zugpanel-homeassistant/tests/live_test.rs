@@ -297,3 +297,118 @@ fn a_thermostat_that_does_not_exist_is_an_error() {
 
     assert!(source.current_value().is_err());
 }
+
+// ---------------------------------------------------------------------------
+// dimmers
+// ---------------------------------------------------------------------------
+
+// changes its brightness at once
+const INSTANT_DIMMER: &str = "light.instant_level_dimmer";
+// takes the command at once, and reports its new brightness two seconds later
+const SLOW_LEVEL_DIMMER: &str = "light.slow_level_dimmer";
+
+fn dimmer_source(entity_id: &str) -> HomeAssistantSource {
+    HomeAssistantSource::dimmer(&url(), &token(), entity_id, "lamp", 10.0)
+}
+
+fn dimmer_target(entity_id: &str) -> HomeAssistantTarget {
+    HomeAssistantTarget::dimmer(&url(), &token(), entity_id)
+}
+
+// The brightness in percent the light reports now
+fn level_of(entity_id: &str) -> f64 {
+    match dimmer_source(entity_id).current_value() {
+        Ok(reading) => reading.value,
+        Err(message) => panic!("{message}"),
+    }
+}
+
+// Waits until the light reports the brightness, up to five seconds
+fn wait_for_level(entity_id: &str, expected: f64) {
+    for _ in 0..50 {
+        if level_of(entity_id) == expected {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!(
+        "{entity_id} did not get to {expected}, it is at {}",
+        level_of(entity_id)
+    );
+}
+
+// Every test starts with the light off
+fn turn_off_and_wait(entity_id: &str) {
+    if let Err(message) = dimmer_target(entity_id).set_target(0.0) {
+        panic!("could not turn the light off: {message}");
+    }
+    wait_for_level(entity_id, 0.0);
+}
+
+#[test]
+#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+fn a_dimmer_that_is_off_reads_zero_with_its_settings() {
+    turn_off_and_wait(INSTANT_DIMMER);
+
+    let Ok(reading) = dimmer_source(INSTANT_DIMMER).current_value() else {
+        panic!("expected a reading");
+    };
+    let Some(climate) = reading.climate else {
+        panic!("a dimmer has a target");
+    };
+
+    assert_eq!(reading.value, 0.0);
+    assert_eq!(climate.target, Some(0.0));
+    assert_eq!((climate.step, climate.min, climate.max), (10.0, 0.0, 100.0));
+}
+
+#[test]
+#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+fn setting_the_brightness_gives_the_new_level_and_it_stays() {
+    turn_off_and_wait(INSTANT_DIMMER);
+    let target = dimmer_target(INSTANT_DIMMER);
+
+    assert_eq!(target.set_target(40.0), Ok(Some(40.0)));
+    assert_eq!(level_of(INSTANT_DIMMER), 40.0);
+    assert_eq!(target.set_target(100.0), Ok(Some(100.0)));
+    assert_eq!(level_of(INSTANT_DIMMER), 100.0);
+}
+
+#[test]
+#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+fn a_brightness_of_zero_turns_the_light_off() {
+    turn_off_and_wait(INSTANT_DIMMER);
+    let target = dimmer_target(INSTANT_DIMMER);
+    assert_eq!(target.set_target(30.0), Ok(Some(30.0)));
+
+    assert_eq!(target.set_target(0.0), Ok(Some(0.0)));
+
+    assert_eq!(level_of(INSTANT_DIMMER), 0.0);
+}
+
+// The reply lists a script and not the light, because the light has not changed yet
+#[test]
+#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+fn a_dimmer_that_reports_late_gives_nothing_and_changes_later() {
+    turn_off_and_wait(SLOW_LEVEL_DIMMER);
+
+    assert_eq!(dimmer_target(SLOW_LEVEL_DIMMER).set_target(60.0), Ok(None));
+
+    // right after the command it still reads as before
+    assert_eq!(level_of(SLOW_LEVEL_DIMMER), 0.0);
+
+    // and a moment later it has changed
+    wait_for_level(SLOW_LEVEL_DIMMER, 60.0);
+}
+
+#[test]
+#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+fn setting_the_brightness_with_a_wrong_token_is_an_error() {
+    let target = HomeAssistantTarget::dimmer(&url(), "not a token", INSTANT_DIMMER);
+
+    let Err(message) = target.set_target(50.0) else {
+        panic!("expected an error");
+    };
+
+    assert!(message.contains("401"), "got: {message}");
+}

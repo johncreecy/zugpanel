@@ -6,6 +6,7 @@
 #   scripts/run-ha.sh sensors    # a temperature you set by hand, and a graph that moves by itself
 #   scripts/run-ha.sh pages      # the same entities on two pages, with a nav bar to switch between them
 #   scripts/run-ha.sh climate    # a thermostat with + and - buttons, the room it reads and its heater
+#   scripts/run-ha.sh dimmers    # two lights with + and - buttons for the brightness, one reports its level late
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,8 +15,9 @@ case "${1:-toggles}" in
   sensors) config=config/test/sensors.yaml ;;
   pages) config=config/test/pages.yaml ;;
   climate) config=config/test/climate.yaml ;;
+  dimmers) config=config/test/dimmers.yaml ;;
   *)
-    echo "Usage: scripts/run-ha.sh [toggles|sensors|pages|climate]" >&2
+    echo "Usage: scripts/run-ha.sh [toggles|sensors|pages|climate|dimmers]" >&2
     exit 2
     ;;
 esac
