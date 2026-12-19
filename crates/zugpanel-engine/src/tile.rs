@@ -1,10 +1,14 @@
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use zugpanel_data::{Climate, HistoryPoint, LogEntry, Reading};
 
 use crate::widgets::{Button, DebugInfo, HardwareInfo, NetworkInfo, SystemInfo};
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
+
+// how long a toggle ignores answers that still say the old state, when the source did not say the new one
+// a slow dimmer reports its new state a few seconds late
+const TOGGLE_SETTLE_TIME: Duration = Duration::from_secs(10);
 
 // targets are steps of a few tenths at most, a difference below this is no difference
 const SAME_TARGET: f64 = 1e-6;
@@ -24,6 +28,9 @@ pub struct Tile {
     pub(crate) pressed: bool,
     // when the toggle was sent, None unless the tile is waiting for the source to confirm it
     pub(crate) toggle_started: Option<Instant>,
+    // the state a toggle had before it was tapped, and when it was tapped, when the source did not say the new state
+    // answers that still say the old state are ignored for a while, a device may report its new state late
+    pub(crate) state_before_toggle: Option<(bool, Instant)>,
     // the button a finger is down on, thermostats only
     pub(crate) pressed_button: Option<Button>,
     // the target the buttons have set, shown until the thermostat confirms it
@@ -52,6 +59,7 @@ impl Tile {
             page: 0,
             pressed: false,
             toggle_started: None,
+            state_before_toggle: None,
             pressed_button: None,
             pending_target: None,
             target_requests: 0,
@@ -115,6 +123,10 @@ impl Tile {
             return;
         }
 
+        if self.is_still_the_state_before_the_toggle(now, &result) {
+            return;
+        }
+
         if let (Widget::LineGraph(options), Ok(reading)) = (self.widget, &result) {
             match options.history {
                 History::Local => {
@@ -134,6 +146,29 @@ impl Tile {
         }
 
         self.latest = Some(result);
+    }
+
+    // Whether an answer still says what a toggle said before it was tapped
+    // A device that reports late keeps answering with its old state for a while, those answers are ignored
+    // until the source says something else or the time is over, then the source is believed again
+    fn is_still_the_state_before_the_toggle(
+        &mut self,
+        now: Instant,
+        result: &Result<Reading, String>,
+    ) -> bool {
+        let (Some((was_on, tapped_at)), Ok(reading)) = (self.state_before_toggle, result) else {
+            return false;
+        };
+
+        let reported_is_on = reading.value >= TOGGLE_ON_THRESHOLD;
+        let time_is_over = now.saturating_duration_since(tapped_at) >= TOGGLE_SETTLE_TIME;
+
+        if reported_is_on != was_on || time_is_over {
+            self.state_before_toggle = None;
+            return false;
+        }
+
+        true
     }
 
     /// Whether tapping this tile should flip something
@@ -169,16 +204,30 @@ impl Tile {
     ///
     /// `new_value` is what the source reported, when it did not report one the opposite is shown
     pub fn finish_toggle(&mut self, new_value: Option<f64>) {
+        self.finish_toggle_at(Instant::now(), new_value);
+    }
+
+    /// Like finish_toggle, but the time is passed in so tests can control it
+    pub(crate) fn finish_toggle_at(&mut self, now: Instant, new_value: Option<f64>) {
         if self.toggle_started.take().is_none() {
             return;
         }
 
+        // what the source says is the truth, only a state it did not say has to be protected from older answers
+        self.state_before_toggle = None;
+
         if let Some(Ok(reading)) = &mut self.latest {
+            let was_on = reading.value >= TOGGLE_ON_THRESHOLD;
+
             reading.value = match new_value {
                 Some(value) => value,
                 None if reading.value >= TOGGLE_ON_THRESHOLD => 0.0,
                 None => 1.0,
             };
+
+            if new_value.is_none() {
+                self.state_before_toggle = Some((was_on, now));
+            }
         }
     }
 
@@ -581,6 +630,87 @@ mod tests {
 
         assert_eq!(latest_value_of(&turned_off), 0.0);
         assert_eq!(latest_value_of(&turned_on), 1.0);
+    }
+
+    // A toggle that was on and is tapped at the given moment, the source does not say the new state
+    fn turned_off_at(moment: Instant) -> Tile {
+        let mut tile = toggle_tile_with(1.0);
+        tile.start_toggle_at(moment);
+        tile.finish_toggle_at(moment, None);
+        tile
+    }
+
+    #[test]
+    fn an_answer_with_the_old_state_does_not_undo_a_tap() {
+        let moment = Instant::now();
+        let mut tile = turned_off_at(moment);
+
+        // the device has not reported yet, and still says it is on
+        tile.record_at(moment + Duration::from_secs(1), Ok(reading(1.0)));
+
+        assert_eq!(latest_value_of(&tile), 0.0);
+    }
+
+    #[test]
+    fn an_answer_with_another_state_ends_the_wait_for_the_device() {
+        let moment = Instant::now();
+        let mut tile = turned_off_at(moment);
+
+        tile.record_at(moment + Duration::from_secs(2), Ok(reading(0.0)));
+        // the device is believed again, someone turned it on with the wall switch
+        tile.record_at(moment + Duration::from_secs(3), Ok(reading(1.0)));
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn the_source_is_believed_when_the_time_to_wait_is_over() {
+        let moment = Instant::now();
+        let mut tile = turned_off_at(moment);
+
+        // the toggle did not do anything after all
+        tile.record_at(moment + TOGGLE_SETTLE_TIME, Ok(reading(1.0)));
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn an_error_is_shown_while_the_old_state_is_ignored() {
+        let moment = Instant::now();
+        let mut tile = turned_off_at(moment);
+
+        tile.record_at(
+            moment + Duration::from_secs(1),
+            Err(String::from("unavailable")),
+        );
+
+        assert!(matches!(tile.latest, Some(Err(_))));
+    }
+
+    #[test]
+    fn a_state_the_source_reported_is_not_waited_for() {
+        let moment = Instant::now();
+        let mut tile = toggle_tile_with(1.0);
+        tile.start_toggle_at(moment);
+        tile.finish_toggle_at(moment, Some(0.0));
+
+        tile.record_at(moment + Duration::from_secs(1), Ok(reading(1.0)));
+
+        assert_eq!(latest_value_of(&tile), 1.0);
+    }
+
+    #[test]
+    fn a_new_tap_replaces_the_wait_of_the_one_before() {
+        let moment = Instant::now();
+        let mut tile = turned_off_at(moment);
+
+        // tapped again, the tile is on again
+        tile.start_toggle_at(moment + Duration::from_secs(1));
+        tile.finish_toggle_at(moment + Duration::from_secs(1), None);
+        // the device is late and reports the state of the first tap
+        tile.record_at(moment + Duration::from_secs(2), Ok(reading(0.0)));
+
+        assert_eq!(latest_value_of(&tile), 1.0);
     }
 
     #[test]
