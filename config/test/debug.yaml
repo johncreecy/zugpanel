@@ -1,6 +1,8 @@
 # A panel with only the debug tile, it needs no other service
 # Run it on the Mac with: ZUGPANEL_CONFIG=config/test/debug.yaml cargo run -p zugpanel-mac
 
+version: 0.1
+
 layout:
   columns: 2
 

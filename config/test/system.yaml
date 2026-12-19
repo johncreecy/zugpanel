@@ -2,6 +2,8 @@
 # Run it on the Mac with: ZUGPANEL_CONFIG=config/test/system.yaml cargo run -p zugpanel-mac
 # A Mac shows n/a for every line of the system tile, a Raspberry Pi shows real numbers
 
+version: 0.1
+
 layout:
   columns: 2
 

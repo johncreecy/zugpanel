@@ -17,6 +17,8 @@ pub(crate) const NAV_BAR_HEIGHT: f32 = 72.0;
 pub(crate) const TAB_WIDTH: f32 = 220.0;
 // the room at the right end of the nav bar for the arrow that counts down to the next page
 const NEXT_PAGE_INDICATOR_WIDTH: f32 = 110.0;
+// the room in the right corner of the nav bar for the version of the config, the arrow is left of it
+const VERSION_LABEL_WIDTH: f32 = 130.0;
 // the size of the screen until it is known, a tap can come before the first frame
 const DEFAULT_SCREEN_WIDTH: f32 = 1024.0;
 const DEFAULT_SCREEN_HEIGHT: f32 = 768.0;
@@ -63,6 +65,8 @@ pub struct Screen {
     pressed_tab: Option<usize>,
     // how long until the next page is shown, `None` when the pages do not rotate
     next_page_in: Option<Duration>,
+    // the version of the config, shown in the nav bar, `None` for none
+    version_label: Option<String>,
 }
 
 impl Screen {
@@ -93,6 +97,7 @@ impl Screen {
             active_page: 0,
             pressed_tab: None,
             next_page_in: None,
+            version_label: None,
         };
         screen.arrange();
 
@@ -156,7 +161,7 @@ impl Screen {
         }
 
         let (layout_width, _) = self.layout_size();
-        let room_for_tabs = layout_width - self.indicator_width();
+        let room_for_tabs = layout_width - self.indicator_width() - self.version_width();
 
         TAB_WIDTH.min(room_for_tabs / tab_count as f32)
     }
@@ -185,7 +190,50 @@ impl Screen {
         }
     }
 
-    /// Where the arrow with the seconds is, at the right end of the nav bar
+    /// Sets the version of the config that the nav bar shows, `None` to show none
+    /// It is shown after "cfg", and a version that starts with a digit gets a v, so 0.7 shows as "cfg v0.7"
+    /// A screen with no pages has no nav bar and shows none either way
+    pub fn set_version_label(&mut self, version: Option<String>) {
+        self.version_label = version.map(|version| {
+            if version.starts_with(|first: char| first.is_ascii_digit()) {
+                format!("cfg v{version}")
+            } else {
+                format!("cfg {version}")
+            }
+        });
+    }
+
+    /// The version in the nav bar, `None` when there is none or no nav bar
+    pub(crate) fn version_label(&self) -> Option<&str> {
+        self.page_names.as_ref()?;
+
+        self.version_label.as_deref()
+    }
+
+    // How much of the nav bar the version takes, nothing when it is not shown
+    fn version_width(&self) -> f32 {
+        if self.version_label().is_some() {
+            VERSION_LABEL_WIDTH
+        } else {
+            0.0
+        }
+    }
+
+    /// Where the version is, always in the right corner of the nav bar
+    pub(crate) fn version_label_rect(&self) -> Option<Rect> {
+        self.version_label()?;
+
+        let (layout_width, _) = self.layout_size();
+
+        Rect::from_xywh(
+            layout_width - VERSION_LABEL_WIDTH,
+            0.0,
+            VERSION_LABEL_WIDTH,
+            NAV_BAR_HEIGHT,
+        )
+    }
+
+    /// Where the arrow with the seconds is, at the right end of the nav bar, left of the version when there is one
     /// There is none for a screen with no nav bar or with pages that do not rotate
     pub(crate) fn next_page_indicator_rect(&self) -> Option<Rect> {
         self.page_names.as_ref()?;
@@ -194,7 +242,7 @@ impl Screen {
         let (layout_width, _) = self.layout_size();
 
         Rect::from_xywh(
-            layout_width - NEXT_PAGE_INDICATOR_WIDTH,
+            layout_width - self.version_width() - NEXT_PAGE_INDICATOR_WIDTH,
             0.0,
             NEXT_PAGE_INDICATOR_WIDTH,
             NAV_BAR_HEIGHT,
@@ -840,6 +888,95 @@ mod tests {
             panic!("the last tab and the indicator should both be there");
         };
         assert!(last_tab.right() <= indicator.left() + 0.01);
+    }
+
+    #[test]
+    fn the_version_is_in_the_right_corner_of_the_nav_bar() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+        screen.set_size(1920.0, 1080.0);
+        screen.set_version_label(Some(String::from("7")));
+
+        let (layout_width, _) = screen.layout_size();
+        let version = screen.version_label_rect();
+
+        assert_eq!(version.map(|rect| rect.right()), Some(layout_width));
+        assert_eq!(version.map(|rect| rect.height()), Some(NAV_BAR_HEIGHT));
+    }
+
+    #[test]
+    fn the_arrow_that_counts_down_to_the_next_page_is_left_of_the_version() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+        screen.set_size(1920.0, 1080.0);
+        screen.set_version_label(Some(String::from("7")));
+        screen.set_next_page_in(Some(Duration::from_secs(12)));
+
+        let (Some(version), Some(indicator)) = (
+            screen.version_label_rect(),
+            screen.next_page_indicator_rect(),
+        ) else {
+            panic!("the version and the indicator should both be there");
+        };
+
+        let (layout_width, _) = screen.layout_size();
+
+        assert_eq!(version.right(), layout_width);
+        assert_eq!(indicator.right(), version.left());
+    }
+
+    #[test]
+    fn a_version_that_starts_with_a_digit_is_shown_with_cfg_and_a_v() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+
+        screen.set_version_label(Some(String::from("0.7")));
+
+        assert_eq!(screen.version_label(), Some("cfg v0.7"));
+    }
+
+    #[test]
+    fn a_version_that_starts_with_a_letter_gets_no_v() {
+        let mut screen = Screen::new(2, names(&["One", "Two"]));
+
+        screen.set_version_label(Some(String::from("v0.7")));
+        assert_eq!(screen.version_label(), Some("cfg v0.7"));
+
+        screen.set_version_label(Some(String::from("summer")));
+        assert_eq!(screen.version_label(), Some("cfg summer"));
+    }
+
+    #[test]
+    fn a_screen_with_no_nav_bar_shows_no_version() {
+        let mut screen = Screen::new(2, None);
+        screen.set_version_label(Some(String::from("7")));
+
+        assert_eq!(screen.version_label(), None);
+        assert_eq!(screen.version_label_rect(), None);
+    }
+
+    #[test]
+    fn no_version_takes_no_room() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6", "7"]));
+        screen.set_size(800.0, 480.0);
+        let without = screen.tab_rect(6);
+
+        screen.set_version_label(None);
+
+        assert_eq!(screen.version_label_rect(), None);
+        assert_eq!(screen.tab_rect(6), without);
+    }
+
+    #[test]
+    fn tabs_that_do_not_fit_leave_room_for_the_version_and_the_arrow() {
+        let mut screen = Screen::new(2, names(&["1", "2", "3", "4", "5", "6", "7"]));
+        screen.set_size(800.0, 480.0);
+        screen.set_version_label(Some(String::from("7")));
+        screen.set_next_page_in(Some(Duration::from_secs(5)));
+
+        let (Some(last_tab), Some(version)) = (screen.tab_rect(6), screen.version_label_rect())
+        else {
+            panic!("the last tab and the version should both be there");
+        };
+
+        assert!(last_tab.right() <= version.left() + 0.01);
     }
 
     #[test]

@@ -1,6 +1,8 @@
 # Tiles for the test home assistant, scripts/run-ha.sh uses this one
 # The entities are made up in dev/ha/config
 
+version: 0.1
+
 layout:
   columns: 2
 

@@ -2,6 +2,8 @@
 # Run it on the Mac with: ZUGPANEL_CONFIG=config/test/network.yaml cargo run -p zugpanel-mac
 # A Mac shows n/a for the lines it cannot read, a Raspberry Pi shows real values
 
+version: 0.1
+
 layout:
   columns: 2
 

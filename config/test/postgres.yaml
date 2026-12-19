@@ -1,6 +1,8 @@
 # Tiles for the test postgres, scripts/run-pg.sh uses this one
 # The data is made in dev/postgres/init, the password is the POSTGRES_PASSWORD that run-pg.sh sets
 
+version: 0.1
+
 layout:
   columns: 2
 

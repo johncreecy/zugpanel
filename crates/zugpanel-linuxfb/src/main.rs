@@ -38,8 +38,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             match check_file(&path) {
                 Ok(summary) => {
                     println!(
-                        "ok: {path}: tiles={} pages={} fingerprint={}",
-                        summary.tiles, summary.pages, summary.fingerprint
+                        "ok: {path}: version={} tiles={} pages={} fingerprint={}",
+                        summary.version, summary.tiles, summary.pages, summary.fingerprint
                     );
                     return Ok(());
                 }
@@ -103,6 +103,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect();
     // which page is shown, and the nav bar when the config has pages
     let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);
+    // the version of the config is in the nav bar, so a new file can be seen to have arrived
+    screen.set_version_label(config.display.show_version.then(|| config.version.clone()));
     // a panel that nobody touches can show its pages one after the other
     let mut rotation = PageRotation::new(config.rotate_every, Instant::now());
 

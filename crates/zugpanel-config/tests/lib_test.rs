@@ -9,6 +9,8 @@ const TOKEN: Option<&str> = Some("test-token");
 
 const SYSTEM_TILE: &str = "  - label: machine\n    widget: system";
 const VALID_CONFIG: &str = r#"
+version: "1"
+
 layout:
   columns: 3
 
@@ -39,9 +41,20 @@ fn secrets_with_token(token: Option<&str>) -> Secrets {
     }
 }
 
+// Most tests are not about the version, which every file must have, so they get one
+fn with_version(yaml_text: &str) -> String {
+    let has_version = yaml_text.lines().any(|line| line.starts_with("version:"));
+
+    if has_version {
+        yaml_text.to_string()
+    } else {
+        format!("version: \"1\"\n{yaml_text}")
+    }
+}
+
 // Parses a config that should be valid, fails the test with the error if not
 fn config_from(yaml_text: &str, token: Option<&str>) -> Config {
-    match parse_config(yaml_text, &secrets_with_token(token)) {
+    match parse_config(&with_version(yaml_text), &secrets_with_token(token)) {
         Ok(config) => config,
         Err(message) => panic!("expected a valid config, got error: {message}"),
     }
@@ -49,7 +62,7 @@ fn config_from(yaml_text: &str, token: Option<&str>) -> Config {
 
 // Parses a config that should be rejected, returns the error message
 fn error_from(yaml_text: &str, token: Option<&str>) -> String {
-    match parse_config(yaml_text, &secrets_with_token(token)) {
+    match parse_config(&with_version(yaml_text), &secrets_with_token(token)) {
         Ok(_) => panic!("expected an error, but the config was accepted"),
         Err(message) => message,
     }
@@ -935,7 +948,7 @@ fn a_postgres_source_needs_no_token_but_can_take_a_password() {
         postgres_password: Some(String::from("a password")),
     };
 
-    assert!(parse_config(&yaml_text, &secrets).is_ok());
+    assert!(parse_config(&with_version(&yaml_text), &secrets).is_ok());
 }
 
 #[test]
@@ -1984,13 +1997,14 @@ fn a_good_file_is_checked_without_any_token() {
 
     assert_eq!(summary.tiles, 2);
     assert_eq!(summary.pages, 1);
+    assert_eq!(summary.version, "1");
     assert_eq!(summary.fingerprint, fingerprint(VALID_CONFIG));
     let _ = std::fs::remove_file(path);
 }
 
 #[test]
 fn a_bad_file_is_reported_with_its_path() {
-    let path = write_temporary_config("bad.yaml", "layout:\n  columns: 0\n");
+    let path = write_temporary_config("bad.yaml", "version: \"1\"\nlayout:\n  columns: 0\n");
 
     let message = check_error_from(&path);
 
@@ -2004,4 +2018,97 @@ fn a_file_that_is_not_there_is_reported() {
     let message = check_error_from("/definitely/not/here.yaml");
 
     assert!(message.contains("could not read config file"), "{message}");
+}
+
+// ---------------------------------------------------------------------------
+// version and display
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_config_carries_its_version() {
+    let config = config_from(
+        "version: summer\ntiles:\n  - label: m\n    widget: system\n",
+        None,
+    );
+
+    assert_eq!(config.version, "summer");
+}
+
+#[test]
+fn a_version_given_as_a_number_is_kept_as_text() {
+    let config = config_from(
+        "version: 7\ntiles:\n  - label: m\n    widget: system\n",
+        None,
+    );
+
+    assert_eq!(config.version, "7");
+}
+
+#[test]
+fn a_version_with_a_dot_keeps_its_zeros() {
+    let config = config_from(
+        "version: 0.10\ntiles:\n  - label: m\n    widget: system\n",
+        None,
+    );
+
+    assert_eq!(config.version, "0.10");
+}
+
+#[test]
+fn a_file_without_a_version_is_rejected() {
+    let message = match parse_config(
+        "tiles:\n  - label: m\n    widget: system\n",
+        &secrets_with_token(None),
+    ) {
+        Ok(_) => panic!("expected an error, but the config was accepted"),
+        Err(message) => message,
+    };
+
+    assert!(message.contains("version"), "got: {message}");
+}
+
+#[test]
+fn an_empty_version_is_rejected() {
+    let message = error_from(
+        "version: \" \"\ntiles:\n  - label: m\n    widget: system\n",
+        None,
+    );
+
+    assert!(
+        message.contains("version must not be empty"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn a_version_that_is_too_long_for_the_screen_is_rejected() {
+    let message = error_from(
+        "version: \"a very long version\"\ntiles:\n  - label: m\n    widget: system\n",
+        None,
+    );
+
+    assert!(message.contains("longer than"), "got: {message}");
+}
+
+#[test]
+fn the_version_is_shown_unless_the_config_says_otherwise() {
+    let shown = config_from(VALID_CONFIG, TOKEN);
+    let hidden = config_from(
+        &format!("{VALID_CONFIG}\ndisplay:\n  show_version: false\n"),
+        TOKEN,
+    );
+
+    assert!(shown.display.show_version);
+    assert!(!hidden.display.show_version);
+}
+
+#[test]
+fn a_framebuffer_does_not_turn_the_version_off() {
+    let config = config_from(
+        &format!("{VALID_CONFIG}\ndisplay:\n  framebuffer: /dev/fb1\n"),
+        TOKEN,
+    );
+
+    assert!(config.display.show_version);
+    assert_eq!(config.display.framebuffer.as_deref(), Some("/dev/fb1"));
 }

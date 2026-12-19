@@ -23,6 +23,9 @@ const POSTGRES_PASSWORD_VARIABLE: &str = "POSTGRES_PASSWORD";
 /// The name a panel gives itself in its metrics when the config has none and the machine has no name
 pub const DEFAULT_DEVICE_NAME: &str = "zugpanel";
 
+// the version is shown in the nav bar, so it is short
+const MAX_VERSION_LENGTH: usize = 12;
+
 /// Where and how this panel shares its own metrics
 pub struct MetricsConfig {
     /// The address to listen on, like 0.0.0.0:8082
@@ -42,11 +45,22 @@ pub fn metrics_device_name(configured: Option<&str>, hostname: Option<&str>) -> 
         .to_string()
 }
 
-/// Which screen a panel draws on, only used by the linux framebuffer panel
-#[derive(Default)]
+/// Which screen a panel draws on, and what it shows besides the tiles
 pub struct DisplayConfig {
     /// The framebuffer device to draw on, like /dev/fb1, `None` to use /dev/fb0
+    /// Only used by the linux framebuffer panel
     pub framebuffer: Option<String>,
+    /// Whether the version of the config is shown in the nav bar, on unless the config turns it off
+    pub show_version: bool,
+}
+
+impl Default for DisplayConfig {
+    fn default() -> Self {
+        Self {
+            framebuffer: None,
+            show_version: true,
+        }
+    }
 }
 
 /// The layout and datasources
@@ -54,6 +68,8 @@ pub struct DisplayConfig {
 /// `tile_labels`, `widgets`, `sources`, `actions`, `target_actions` and `tile_pages` have one entry per tile
 /// The tiles of all pages are in one list, in the order of the file, first page first
 pub struct Config {
+    /// The version the config file gives itself, like "7", shown in the nav bar
+    pub version: String,
     /// The fingerprint of the file this was made from
     pub fingerprint: String,
     /// How many tiles go side by side, `None` leaves it to the screen to pick what fits
@@ -104,6 +120,7 @@ pub fn fingerprint(text: &str) -> String {
 /// What a config file holds, for checking it without running the panel
 #[derive(Debug, PartialEq, Eq)]
 pub struct CheckSummary {
+    pub version: String,
     pub fingerprint: String,
     pub pages: usize,
     pub tiles: usize,
@@ -126,6 +143,7 @@ pub fn check_file(path: &str) -> Result<CheckSummary, String> {
         .map_err(|message| format!("config file {path}: {message}"))?;
 
     Ok(CheckSummary {
+        version: config.version,
         fingerprint: config.fingerprint,
         pages: config.pages.map_or(1, |names| names.len()),
         tiles: config.widgets.len(),
@@ -177,6 +195,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
 
     let metrics = build_metrics(file_config.metrics.as_ref())?;
     let display = build_display(file_config.display.as_ref())?;
+    let version = build_version(&file_config.version)?;
 
     let mut tile_pages = Vec::new();
     let mut tile_labels = Vec::new();
@@ -244,6 +263,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     }
 
     Ok(Config {
+        version,
         fingerprint: fingerprint(yaml_text),
         columns: file_config.layout.columns,
         rows: file_config.layout.rows,
@@ -396,19 +416,48 @@ fn flatten_tiles(file_config: &FileConfig) -> Result<FlatTiles<'_>, String> {
 }
 
 fn build_display(file_display: Option<&FileDisplay>) -> Result<DisplayConfig, String> {
-    let Some(framebuffer) = file_display.and_then(|display| display.framebuffer.as_ref()) else {
+    let Some(file_display) = file_display else {
         return Ok(DisplayConfig::default());
     };
 
-    if framebuffer.trim().is_empty() {
+    let framebuffer = match &file_display.framebuffer {
+        Some(framebuffer) if framebuffer.trim().is_empty() => {
+            return Err(String::from(
+                "display framebuffer must not be empty, leave it out to use /dev/fb0",
+            ));
+        }
+        Some(framebuffer) => Some(framebuffer.trim().to_string()),
+        None => None,
+    };
+
+    Ok(DisplayConfig {
+        framebuffer,
+        show_version: file_display.show_version.unwrap_or(true),
+    })
+}
+
+// The version is a short name for this edition of the file, like "7" or "summer"
+// It is shown on the screen, so it is kept short and plain
+fn build_version(version: &str) -> Result<String, String> {
+    let version = version.trim();
+
+    if version.is_empty() {
         return Err(String::from(
-            "display framebuffer must not be empty, leave it out to use /dev/fb0",
+            "version must not be empty, give the file a version like \"1\"",
         ));
     }
 
-    Ok(DisplayConfig {
-        framebuffer: Some(framebuffer.trim().to_string()),
-    })
+    if version.chars().count() > MAX_VERSION_LENGTH {
+        return Err(format!(
+            "version \"{version}\" is longer than {MAX_VERSION_LENGTH} characters"
+        ));
+    }
+
+    if version.chars().any(char::is_control) {
+        return Err(String::from("version must be a single line of plain text"));
+    }
+
+    Ok(version.to_string())
 }
 
 fn build_metrics(file_metrics: Option<&FileMetrics>) -> Result<Option<MetricsConfig>, String> {
@@ -872,6 +921,8 @@ fn build_source(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FileConfig {
+    // names this edition of the file, shown in the nav bar so a change can be seen to have arrived
+    version: String,
     #[serde(default)]
     layout: FileLayout,
     // how often the tiles are asked for a value unless their source or they say otherwise, like 10s
@@ -897,6 +948,8 @@ struct FilePage {
 #[serde(deny_unknown_fields)]
 struct FileDisplay {
     framebuffer: Option<String>,
+    // the version in the nav bar, shown unless this says false
+    show_version: Option<bool>,
 }
 
 #[derive(Deserialize)]

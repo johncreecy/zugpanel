@@ -51,6 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect();
     // which page is shown, and the nav bar when the config has pages
     let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);
+    screen.set_version_label(config.display.show_version.then(|| config.version.clone()));
 
     // everything that happens arrives here: source answers, taps and finished toggles
     let (events_sender, events) = mpsc::channel();

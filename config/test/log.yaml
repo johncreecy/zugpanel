@@ -2,6 +2,8 @@
 # One source has nothing listening on its port, the other has a name that does not exist
 # Run it on the Mac with: ZUGPANEL_CONFIG=config/test/log.yaml cargo run -p zugpanel-mac
 
+version: 0.1
+
 layout:
   columns: 2
 

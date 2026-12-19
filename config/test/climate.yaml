@@ -4,6 +4,8 @@
 # The thermostat heats when the room is colder than its target, and turns the heater on
 # Change the room with scripts/ha-set.sh input_number.test_temperature 17
 
+version: 0.1
+
 layout:
   columns: 2
 

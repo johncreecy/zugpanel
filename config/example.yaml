@@ -2,6 +2,14 @@
 # The panel looks at this file every second, and when it changes and is good, the panel restarts to run it
 # A file that is not good is ignored and the panel keeps running the old one, check it first with: zugpanel-linuxfb --check config/local.yaml
 
+# The version names this edition of the file, and every file needs one
+# It is shown in the right corner of the nav bar, so you can see that a change has arrived: raise it when you change the file
+# Up to 12 characters, a number like 0.7 or a word. It is shown as "cfg", then a number with a v before it, 0.7 shows as cfg v0.7
+# The nav bar is only there when the file has pages
+version: 0.1
+
+# Turn the version off with show_version: false, further down under display
+
 # The tiles are laid out in a grid, and the whole layout is scaled to fit the screen
 # Leave columns and rows out and the screen picks the grid that fits: 2 by 2 on a 7 inch 800x480 screen, 4 by 3 on a full HD screen
 # Give one or both to choose yourself, a grid too big for the screen is shown with smaller tiles
@@ -29,6 +37,8 @@
 # If you have multiple attached displays and want to specify another one:
 # display:
 #   framebuffer: /dev/fb1
+#   # show the version in the nav bar, true unless you say false
+#   show_version: false
 
 # optional, expose this panel's own metrics for prometheus to scrape at http://<panel>:8082/metrics
 # leave it out to turn it off

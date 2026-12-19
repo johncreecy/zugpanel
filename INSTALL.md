@@ -71,6 +71,8 @@ Edit `~/zugpanel/config/local.yaml`. Within a few seconds the panel notices, loa
 
 If the new file is not good, the panel keeps running the old one, writes the reason to the journal and the log tile, and sets `zugpanel_config_reload_failed` to 1 on `/metrics` until the file is fixed. Run `--check` first to catch mistakes.
 
+Every config file starts with a `version`. Raise it each time you change the file: the panel shows it at the right of the nav bar (when the config has pages), so you can see on the screen that the new file arrived. Turn that off with `show_version: false` under `display:`.
+
 ## Several Pis
 
 Keep the layouts in a git repository, one file per Pi, and copy them out:

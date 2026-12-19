@@ -17,6 +17,11 @@ const ARROW_SHAFT_HALF_THICKNESS: f32 = 2.5;
 const ARROW_HEAD_LENGTH: f32 = 13.0;
 const ARROW_HEAD_HALF_HEIGHT: f32 = 8.0;
 
+// the version of the config, small and quiet next to the tabs
+const VERSION_FONT_SIZE: f32 = 26.0;
+// space kept free at both sides of the version, so it does not touch a tab or the arrow
+const VERSION_SIDE_PADDING: f32 = 10.0;
+
 /// Draws the nav bar across the top, nothing when the screen has no pages
 pub(crate) fn draw(
     pixmap: &mut Pixmap,
@@ -64,7 +69,40 @@ pub(crate) fn draw(
         text_renderer.draw(pixmap, name, name_left, name_top, TAB_FONT_SIZE, name_color);
     }
 
+    draw_version(pixmap, theme, text_renderer, screen);
     draw_next_page_countdown(pixmap, theme, text_renderer, screen);
+
+    Some(())
+}
+
+// Draws the version of the config, centered in its room, smaller when it would not fit
+fn draw_version(
+    pixmap: &mut Pixmap,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    screen: &Screen,
+) -> Option<()> {
+    let area = screen.version_label_rect()?;
+    let version = screen.version_label()?;
+    let room = area.width() - 2.0 * VERSION_SIDE_PADDING;
+
+    // text is as wide as its size says, so a size in proportion makes it fit
+    let width_at_full_size = text_renderer.measure(version, VERSION_FONT_SIZE);
+    let font_size = if width_at_full_size > room {
+        VERSION_FONT_SIZE * room / width_at_full_size
+    } else {
+        VERSION_FONT_SIZE
+    };
+
+    let width = text_renderer.measure(version, font_size);
+    text_renderer.draw(
+        pixmap,
+        version,
+        area.left() + (area.width() - width) / 2.0,
+        area.top() + (NAV_BAR_HEIGHT - font_size * 1.2) / 2.0,
+        font_size,
+        theme.text_muted,
+    );
 
     Some(())
 }
