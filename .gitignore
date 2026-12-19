@@ -19,3 +19,6 @@ dev/ha/config/blueprints/
 dev/ha/config/custom_components/
 dev/ha/config/deps/
 dev/ha/config/tts/
+
+# release binaries built by scripts/build.sh
+out/

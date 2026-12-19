@@ -1,0 +1,57 @@
+# Every push to main is tested, built and published as a pre-release v0.0.N.
+# Pushing a v*.*.* tag (the real release, e.g. v0.1.0) runs the same steps with that version.
+# Separate from ci.yml so run_number only counts main (and tag) runs, not pull requests.
+# No marketplace actions: plain shell on the runner, the work is done by scripts/build.sh.
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write # create the release and tag
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: checkout
+        run: |
+          git init -q .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.extraheader=Authorization: Basic $auth" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+
+      - name: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+            echo "PRERELEASE=false" >> "$GITHUB_ENV"
+          else
+            echo "VERSION=0.0.${{ github.run_number }}" >> "$GITHUB_ENV"
+            echo "PRERELEASE=true" >> "$GITHUB_ENV"
+          fi
+
+      # multi-platform builds need a buildx builder with the container driver
+      - run: docker buildx create --use
+
+      - name: test
+        run: scripts/build.sh test
+
+      - name: binaries
+        run: |
+          ZUGPANEL_BUILD_ID="v$VERSION" scripts/build.sh binaries
+          # the service file goes with the programs, so a release has everything needed to set up a pi
+          cp deploy/zugpanel.service out/
+          cd out && sha256sum * > SHA256SUMS
+
+      - name: release
+        run: |
+          flags="--generate-notes"
+          [ "$PRERELEASE" = true ] && flags="$flags --prerelease"
+          gh release create "v$VERSION" out/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" $flags
