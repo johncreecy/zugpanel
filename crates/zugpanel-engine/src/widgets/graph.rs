@@ -1,9 +1,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
-};
+use tiny_skia::{Color, FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke};
 use zugpanel_data::Reading;
 
 use super::{TILE_PADDING, draw_value};
@@ -267,7 +265,7 @@ fn draw_fill(pixmap: &mut Pixmap, theme: &Theme, points: &[(f32, f32)], bottom: 
         &path,
         &paint,
         FillRule::Winding,
-        Transform::identity(),
+        crate::scale::transform(),
         None,
     );
 }
@@ -300,7 +298,7 @@ fn draw_line(pixmap: &mut Pixmap, theme: &Theme, points: &[(f32, f32)]) {
         ..Stroke::default()
     };
 
-    pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    pixmap.stroke_path(&path, &paint, &stroke, crate::scale::transform(), None);
 }
 
 fn fill_circle(pixmap: &mut Pixmap, center_x: f32, center_y: f32, radius: f32, color: Color) {
@@ -316,7 +314,7 @@ fn fill_circle(pixmap: &mut Pixmap, center_x: f32, center_y: f32, radius: f32, c
         &path,
         &paint,
         FillRule::Winding,
-        Transform::identity(),
+        crate::scale::transform(),
         None,
     );
 }

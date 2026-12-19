@@ -1,4 +1,4 @@
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect};
 
 use crate::screen::NAV_BAR_HEIGHT;
 use crate::{Screen, TextRenderer, Theme};
@@ -33,7 +33,12 @@ pub(crate) fn draw(
         return Some(());
     };
 
-    let bar = Rect::from_xywh(0.0, 0.0, pixmap.width() as f32, NAV_BAR_HEIGHT)?;
+    let bar = Rect::from_xywh(
+        0.0,
+        0.0,
+        pixmap.width() as f32 / crate::scale::get(),
+        NAV_BAR_HEIGHT,
+    )?;
     fill_rect(pixmap, bar, theme.nav_bar);
 
     for (tab, name) in page_names.iter().enumerate() {
@@ -154,7 +159,7 @@ fn draw_next_page_countdown(
         &arrow,
         &paint,
         FillRule::Winding,
-        Transform::identity(),
+        crate::scale::transform(),
         None,
     );
 
@@ -164,5 +169,5 @@ fn draw_next_page_countdown(
 fn fill_rect(pixmap: &mut Pixmap, area: Rect, color: Color) {
     let mut paint = Paint::default();
     paint.set_color(color);
-    pixmap.fill_rect(area, &paint, Transform::identity(), None);
+    pixmap.fill_rect(area, &paint, crate::scale::transform(), None);
 }

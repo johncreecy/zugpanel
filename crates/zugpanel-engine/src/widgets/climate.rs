@@ -1,4 +1,4 @@
-use tiny_skia::{Color, FillRule, Paint, Pixmap, Rect, Transform};
+use tiny_skia::{Color, FillRule, Paint, Pixmap, Rect};
 
 use super::{LABEL_FONT_SIZE, TILE_PADDING, draw_value, fit_font_size};
 use crate::{TextRenderer, Theme, Tile, rounded_rect};
@@ -236,7 +236,7 @@ fn draw_sign(pixmap: &mut Pixmap, button_area: Rect, button: Button, color: Colo
 fn fill_rect(pixmap: &mut Pixmap, area: Rect, color: Color) {
     let mut paint = Paint::default();
     paint.set_color(color);
-    pixmap.fill_rect(area, &paint, Transform::identity(), None);
+    pixmap.fill_rect(area, &paint, crate::scale::transform(), None);
 }
 
 pub(super) fn fill_rounded(
@@ -254,7 +254,7 @@ pub(super) fn fill_rounded(
         &path,
         &paint,
         FillRule::Winding,
-        Transform::identity(),
+        crate::scale::transform(),
         None,
     );
 

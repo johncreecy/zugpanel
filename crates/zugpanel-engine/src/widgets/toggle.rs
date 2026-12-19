@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
+use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, Rect};
 
 use super::{LABEL_FONT_SIZE, TILE_PADDING, draw_value};
 use crate::{TOGGLE_ON_THRESHOLD, TextRenderer, Theme, Tile, rounded_rect};
@@ -147,7 +147,7 @@ fn fill_path(pixmap: &mut Pixmap, path: tiny_skia::Path, color: Color) {
         &path,
         &paint,
         FillRule::Winding,
-        Transform::identity(),
+        crate::scale::transform(),
         None,
     );
 }

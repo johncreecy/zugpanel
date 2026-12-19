@@ -3,6 +3,7 @@ mod frame_stats;
 mod nav;
 mod presses;
 mod rotation;
+mod scale;
 mod screen;
 mod text;
 mod tile;
@@ -20,10 +21,7 @@ pub use widgets::{
     SystemInfo, Widget,
 };
 
-use tiny_skia::{
-    Color, FillRule, FilterQuality, Paint, Path, PathBuilder, Pixmap, PixmapPaint,
-    PremultipliedColorU8, Rect, Transform,
-};
+use tiny_skia::{Color, FillRule, Paint, Path, PathBuilder, Pixmap, PremultipliedColorU8, Rect};
 
 // a toggle reads as on when its value is at least this, off is 0 and on is 1
 pub(crate) const TOGGLE_ON_THRESHOLD: f64 = 0.5;
@@ -149,40 +147,16 @@ pub fn render(
     screen: &Screen,
     tiles: &[Tile],
 ) -> Option<Pixmap> {
-    let scale = screen.scale();
-    if scale >= 1.0 {
-        return draw_layout(width, height, theme, text_renderer, screen, tiles);
-    }
+    // a narrow screen is drawn at its own size, everything in the layout is made smaller as it is drawn
+    // that costs less than drawing the layout whole and then making the picture smaller
+    scale::set(screen.scale().min(1.0));
+    let pixmap = draw_layout(width, height, theme, text_renderer, screen, tiles);
+    scale::set(1.0);
 
-    // a narrow screen: draw the whole layout at its own size, then make it smaller
-    let (layout_width, layout_height) = screen.layout_size();
-    let layout = draw_layout(
-        layout_width.ceil() as u32,
-        layout_height.ceil() as u32,
-        theme,
-        text_renderer,
-        screen,
-        tiles,
-    )?;
-
-    let mut pixmap = Pixmap::new(width, height)?;
-    pixmap.fill(theme.background);
-    pixmap.draw_pixmap(
-        0,
-        0,
-        layout.as_ref(),
-        &PixmapPaint {
-            quality: FilterQuality::Bilinear,
-            ..PixmapPaint::default()
-        },
-        Transform::from_scale(scale, scale),
-        None,
-    );
-
-    Some(pixmap)
+    pixmap
 }
 
-// Draws the nav bar and the tiles of the page that is shown, at the size of the layout
+// Draws the nav bar and the tiles of the page that is shown, at the scale that is set
 fn draw_layout(
     width: u32,
     height: u32,
@@ -222,13 +196,7 @@ fn draw_tile(
     });
 
     let path = rounded_rect(view.background, TILE_CORNER_RADIUS)?;
-    pixmap.fill_path(
-        &path,
-        &paint,
-        FillRule::Winding,
-        Transform::identity(),
-        None,
-    );
+    pixmap.fill_path(&path, &paint, FillRule::Winding, scale::transform(), None);
 
     widgets::draw(pixmap, theme, text_renderer, view.background, tile)
 }

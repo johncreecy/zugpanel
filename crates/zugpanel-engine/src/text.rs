@@ -26,6 +26,9 @@ impl TextRenderer {
 
     /// How wide one line of text is when drawn at this size, in pixels
     pub fn measure(&mut self, text: &str, font_size: f32) -> f32 {
+        // measured at the size it is drawn at, and given back in the units of the layout
+        let scale = crate::scale::get();
+        let font_size = font_size * scale;
         let line_height = font_size * 1.2;
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(font_size, line_height));
 
@@ -33,10 +36,12 @@ impl TextRenderer {
         buffer.set_text(text, &text_attributes(), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
 
-        buffer
+        let width_in_pixels = buffer
             .layout_runs()
             .map(|run| run.line_w)
-            .fold(0.0, f32::max)
+            .fold(0.0, f32::max);
+
+        width_in_pixels / scale
     }
 
     /// Draws one line of text
@@ -49,6 +54,9 @@ impl TextRenderer {
         font_size: f32,
         color: Color,
     ) {
+        // the layout is drawn at the scale of the screen, glyphs are made at the size they are shown
+        let scale = crate::scale::get();
+        let (left, top, font_size) = (left * scale, top * scale, font_size * scale);
         let line_height = font_size * 1.2;
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(font_size, line_height));
 
