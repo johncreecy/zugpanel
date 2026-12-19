@@ -23,6 +23,11 @@ pi_config_path="$pi_folder/config/local.yaml"
 service_template_path="deploy/zugpanel.service"
 service_name="zugpanel"
 
+# set with --latest or --release=TAG, a pi then gets the build from that GitHub release rather than one made here
+release_tag=""
+release_repository="${ZUGPANEL_REPO:-johncreecy/zugpanel}"
+release_folder="target/pi-releases"
+
 
 print_usage() {
   echo "Usage:"
@@ -31,6 +36,8 @@ print_usage() {
   echo "  scripts/run-pi.sh all                   # all pis in ZUGPANEL_PIS"
   echo "  scripts/run-pi.sh --no-run zugpanel2    # copy only"
   echo "  scripts/run-pi.sh --service zugpanel2   # copy, then install and (re)start the systemd service, asks for sudo on the pi"
+  echo "  scripts/run-pi.sh --latest --service zugpanel2          # deploy the newest GitHub release, a pre-release too, nothing is built here"
+  echo "  scripts/run-pi.sh --release=v0.0.6 --service zugpanel2  # deploy that release, needs the gh tool, logged in"
   echo "  a pi with a config/<its name>.local.yaml gets that file, the others get config/local.yaml"
   echo "  each pi is asked what it is (aarch64 or armv7l), and only the builds that are needed are made"
 }
@@ -54,6 +61,16 @@ read_pis_from_arguments() {
       --service)
         install_service=true
         run_after_copy=false
+        ;;
+      --latest)
+        release_tag="latest"
+        ;;
+      --release=*)
+        release_tag="${argument#--release=}"
+        if [ -z "$release_tag" ]; then
+          echo "--release needs a tag, like --release=v0.0.6" >&2
+          exit 2
+        fi
         ;;
       all)
         if [ "${#known_pis[@]}" -eq 0 ]; then
@@ -116,8 +133,62 @@ build_for_the_pis() {
   fi
 
   for pi_architecture in $architectures_to_build; do
-    ARCH="$pi_architecture" scripts/build-pi.sh
+    if [ -n "$release_tag" ]; then
+      download_release_build "$pi_architecture"
+    else
+      ARCH="$pi_architecture" scripts/build-pi.sh
+    fi
   done
+}
+
+# the release files are named for the 64-bit or 32-bit ARM system, not for what uname says
+release_name_of_architecture() {
+  case "$1" in
+    aarch64) echo arm64 ;;
+    armv7l) echo armv7 ;;
+  esac
+}
+
+# Turns "latest" into a tag, the newest release counts even when it is a pre-release
+find_release_tag() {
+  if [ "$release_tag" != "latest" ]; then
+    return 0
+  fi
+
+  if ! release_tag=$(gh release list --repo "$release_repository" --limit 1 --json tagName --jq '.[0].tagName') \
+      || [ -z "$release_tag" ]; then
+    echo "could not find a release of $release_repository" >&2
+    exit 1
+  fi
+}
+
+# Downloads one build and the files that go with it, then checks it against SHA256SUMS
+download_release_build() {
+  local pi_architecture=$1
+  local release_name
+  local asset_name
+  local download_folder
+  local expected_checksum
+  local actual_checksum
+
+  release_name=$(release_name_of_architecture "$pi_architecture")
+  asset_name="$binary_name-linux-$release_name"
+  download_folder="$release_folder/$release_tag"
+
+  echo "==> downloading $release_tag, $asset_name"
+  if ! gh release download "$release_tag" --repo "$release_repository" --dir "$download_folder" --clobber \
+      --pattern "$asset_name" --pattern SHA256SUMS --pattern zugpanel.service; then
+    echo "could not download $release_tag from $release_repository, is it a release with $asset_name?" >&2
+    exit 1
+  fi
+
+  expected_checksum=$(awk -v name="$asset_name" '$2 == name || $2 == "*" name { print $1 }' "$download_folder/SHA256SUMS")
+  actual_checksum=$(shasum -a 256 "$download_folder/$asset_name" | awk '{ print $1 }')
+  if [ -z "$expected_checksum" ] || [ "$expected_checksum" != "$actual_checksum" ]; then
+    echo "the checksum of $asset_name does not match SHA256SUMS, not deploying it" >&2
+    exit 1
+  fi
+  echo "    checksum ok"
 }
 
 create_folder_on_pi() {
@@ -137,7 +208,8 @@ copy_binary_to_pi() {
     return 1
   fi
 
-  if ! ssh "$pi_name" "mv $pi_temporary_path $pi_final_path"; then
+  # a download does not keep the executable bit
+  if ! ssh "$pi_name" "chmod +x $pi_temporary_path && mv $pi_temporary_path $pi_final_path"; then
     echo "    could not move the binary into place on $pi_name" >&2
     return 1
   fi
@@ -243,7 +315,11 @@ deploy_to_pi() {
   local pi_architecture
 
   pi_architecture=$(find_architecture_of_pi "$pi_name") || return 1
-  local_binary_path="target/pi/$pi_architecture/$binary_name"
+  if [ -n "$release_tag" ]; then
+    local_binary_path="$release_folder/$release_tag/$binary_name-linux-$(release_name_of_architecture "$pi_architecture")"
+  else
+    local_binary_path="target/pi/$pi_architecture/$binary_name"
+  fi
   echo "    $pi_architecture"
   create_folder_on_pi "$pi_name" || return 1
   copy_binary_to_pi "$pi_name" || return 1
@@ -264,6 +340,21 @@ main() {
   read_pis_from_arguments "$@"
 
   cd "$(dirname "$0")/.."
+
+  if [ -n "$release_tag" ]; then
+    if [ "$binary_name" != "zugpanel-linuxfb" ]; then
+      echo "releases only have zugpanel-linuxfb" >&2
+      exit 1
+    fi
+    if ! command -v gh > /dev/null; then
+      echo "--latest and --release need the gh tool, and gh auth login" >&2
+      exit 1
+    fi
+    find_release_tag
+    # the unit of that release goes with its program
+    service_template_path="$release_folder/$release_tag/zugpanel.service"
+  fi
+
   build_for_the_pis
 
   local succeeded_pis=()
