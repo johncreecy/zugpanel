@@ -67,13 +67,18 @@ pub(super) fn draw(
 
 // The text of the widget, one line for each number
 fn lines(info: &DebugInfo) -> Vec<String> {
+    lines_for_build(info, BUILD_ID, BUILD_TIME)
+}
+
+// Like lines, with the build passed in so tests do not depend on how this program was built
+fn lines_for_build(info: &DebugInfo, build_id: &str, build_time: &str) -> Vec<String> {
     vec![
         format!("render: {}", milliseconds_text(info.render_time)),
         format!("frames: {}", info.frames_drawn),
         format!("uptime: {}s", info.uptime.as_secs()),
         format!("poll: {}", intervals_text(&info.poll_intervals)),
-        format!("build: {BUILD_ID}"),
-        format!("built: {BUILD_TIME}"),
+        format!("build: {build_id}"),
+        format!("built: {build_time}"),
     ]
 }
 
@@ -219,6 +224,7 @@ mod tests {
     fn every_line_fits_the_width_of_a_tile() {
         let mut text_renderer = TextRenderer::new();
         // the most a line can say, a build id with a tag and a commit and a long uptime
+        // a build that is not committed adds -devbuild, which is cut off when it does not fit
         let info = DebugInfo {
             render_time: Duration::from_millis(2_273),
             frames_drawn: 9_999_999,
@@ -228,7 +234,7 @@ mod tests {
         // a tile is 440 wide, less the padding on both sides
         let room = 440.0 - 2.0 * TILE_PADDING;
 
-        for line in lines(&info) {
+        for line in lines_for_build(&info, "v0.1.0-12-gabcdef0", "2026-12-18 21:43 EST") {
             let width = text_renderer.measure(&line, LINE_FONT_SIZE);
 
             assert!(width <= room, "\"{line}\" is {width} wide, room is {room}");
