@@ -12,7 +12,7 @@ fn the_id_of_a_build_has_no_spaces_or_line_breaks() {
 
 #[test]
 fn the_time_of_a_build_is_a_date_then_hours_and_minutes_then_the_zone() {
-    // like 2026-12-17 09:03 EST, or unknown when the build could not tell
+    // like 2026-12-17 14:03 UTC, or unknown when the build could not tell
     if BUILD_TIME == "unknown" {
         return;
     }
@@ -31,10 +31,7 @@ fn the_time_of_a_build_is_a_date_then_hours_and_minutes_then_the_zone() {
     assert_eq!(time_parts.len(), 2, "got: {BUILD_TIME}");
     assert_eq!(time_parts[0].len(), 2, "got: {BUILD_TIME}");
     assert_eq!(time_parts[1].len(), 2, "got: {BUILD_TIME}");
-    assert!(
-        zone == "EST" || zone == "EDT",
-        "expected the Eastern Time zone, got: {BUILD_TIME}"
-    );
+    assert_eq!(zone, "UTC", "expected UTC, got: {BUILD_TIME}");
     assert!(
         date_parts
             .iter()

@@ -3,5 +3,5 @@
 /// "unknown" when the build could not tell
 pub const BUILD_ID: &str = env!("ZUGPANEL_BUILD_ID");
 
-/// The date and time of this build in Eastern Time, like 2026-12-17 09:03 EST
+/// The date and time of this build in UTC, like 2026-12-17 14:03 UTC
 pub const BUILD_TIME: &str = env!("ZUGPANEL_BUILD_TIME");

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use zugpanel_config::{ConfigWatch, WatchAction, fingerprint, load};
 use zugpanel_data::Log;
+use zugpanel_engine::Uptime;
 use zugpanel_metrics::Metrics;
 
 // how often the config file is looked at
@@ -21,12 +22,13 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 ///
 /// The panel restarts by running its own program again in the same process, so systemd sees nothing
 /// and the next frame comes from the new config. If the program was replaced in the meantime,
-/// the new one is the one that starts.
+/// the new one is the one that starts. The uptime carries over to it.
 pub fn watch_config(
     config_path: String,
     loaded_fingerprint: String,
     log: Log,
     metrics: Option<Metrics>,
+    uptime: Uptime,
 ) {
     thread::spawn(move || {
         let mut watch = ConfigWatch::new(loaded_fingerprint);
@@ -45,7 +47,7 @@ pub fn watch_config(
                 match load() {
                     Ok(_) => {
                         eprintln!("config changed and loads, restarting to run it");
-                        let error = restart_in_place();
+                        let error = restart_in_place(uptime);
                         // only reached when the restart did not happen
                         log.error(format!("config reload: could not restart: {error}"));
                         watch.load_failed(&current_fingerprint);
@@ -71,14 +73,20 @@ pub fn watch_config(
 }
 
 // Runs the program again in this same process, with the same arguments
+// The program is told how long zugpanel has run, so its uptime does not start over
 // This only returns when that did not work
-fn restart_in_place() -> io::Error {
+fn restart_in_place(uptime: Uptime) -> io::Error {
     // the name the program was started with, a program that was replaced while it ran has no usable
     // name from the system, and the name it was started with is the new one
     let program = env::args_os().next().ok_or(io::ErrorKind::NotFound);
 
     match program {
-        Ok(program) => Command::new(program).args(env::args_os().skip(1)).exec(),
+        Ok(program) => {
+            let mut command = Command::new(program);
+            command.args(env::args_os().skip(1));
+            uptime.hand_over_to(&mut command);
+            command.exec()
+        }
         Err(kind) => io::Error::from(kind),
     }
 }

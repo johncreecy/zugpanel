@@ -28,4 +28,4 @@ tiles:
   - label: System
     widget: system
   - label: Engine
-    widget: debug
+    widget: zugpanel_info

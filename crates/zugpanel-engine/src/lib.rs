@@ -7,6 +7,7 @@ mod scale;
 mod screen;
 mod text;
 mod tile;
+mod uptime;
 mod widgets;
 
 pub use build_id::{BUILD_ID, BUILD_TIME};
@@ -16,8 +17,9 @@ pub use rotation::PageRotation;
 pub use screen::Screen;
 pub use text::TextRenderer;
 pub use tile::Tile;
+pub use uptime::Uptime;
 pub use widgets::{
-    DebugInfo, GraphOptions, HardwareInfo, History, LOG_LINES_SHOWN, NetworkInfo, Scale,
+    GraphOptions, HardwareInfo, History, LOG_LINES_SHOWN, NetworkInfo, PanelInfo, Scale,
     SystemInfo, Widget,
 };
 

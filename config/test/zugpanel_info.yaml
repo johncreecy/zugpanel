@@ -1,0 +1,11 @@
+# A panel with only the Zugpanel info tile, it needs no other service
+# Run it on the Mac with: ZUGPANEL_CONFIG=config/test/zugpanel_info.yaml cargo run -p zugpanel-mac
+
+version: 0.1
+
+layout:
+  columns: 2
+
+tiles:
+  - label: Zugpanel info
+    widget: zugpanel_info

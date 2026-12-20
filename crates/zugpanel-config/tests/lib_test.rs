@@ -1265,40 +1265,40 @@ fn an_unknown_display_setting_is_rejected() {
 }
 
 // ---------------------------------------------------------------------------
-// debug
+// zugpanel info
 // ---------------------------------------------------------------------------
 
-const DEBUG_TILE: &str = "  - label: panel\n    widget: debug";
+const ZUGPANEL_INFO_TILE: &str = "  - label: panel\n    widget: zugpanel_info";
 
 #[test]
-fn a_debug_tile_needs_no_source() {
-    let config = config_from(&config_with(HOME_SOURCE, DEBUG_TILE), TOKEN);
+fn a_zugpanel_info_tile_needs_no_source() {
+    let config = config_from(&config_with(HOME_SOURCE, ZUGPANEL_INFO_TILE), TOKEN);
 
-    assert_eq!(config.widgets, vec![Widget::Debug]);
+    assert_eq!(config.widgets, vec![Widget::ZugpanelInfo]);
     assert_eq!(config.tile_labels, vec![String::from("panel")]);
 }
 
 #[test]
-fn a_config_of_only_debug_tiles_needs_no_sources_at_all() {
-    let yaml_text = format!("tiles:\n{DEBUG_TILE}\n");
+fn a_config_of_only_zugpanel_info_tiles_needs_no_sources_at_all() {
+    let yaml_text = format!("tiles:\n{ZUGPANEL_INFO_TILE}\n");
 
     let config = config_from(&yaml_text, None);
 
-    assert_eq!(config.widgets, vec![Widget::Debug]);
+    assert_eq!(config.widgets, vec![Widget::ZugpanelInfo]);
     assert_eq!(config.sources.len(), 1);
 }
 
 #[test]
-fn a_debug_tile_has_nothing_to_tap_and_no_thermostat() {
-    let config = config_from(&config_with(HOME_SOURCE, DEBUG_TILE), TOKEN);
+fn a_zugpanel_info_tile_has_nothing_to_tap_and_no_thermostat() {
+    let config = config_from(&config_with(HOME_SOURCE, ZUGPANEL_INFO_TILE), TOKEN);
 
     assert!(config.actions[0].is_none());
     assert!(config.target_actions[0].is_none());
 }
 
 #[test]
-fn the_source_of_a_debug_tile_answers_with_its_label() {
-    let config = config_from(&config_with(HOME_SOURCE, DEBUG_TILE), TOKEN);
+fn the_source_of_a_zugpanel_info_tile_answers_with_its_label() {
+    let config = config_from(&config_with(HOME_SOURCE, ZUGPANEL_INFO_TILE), TOKEN);
 
     let reading = match config.sources[0].current_value() {
         Ok(reading) => reading,
@@ -1309,31 +1309,31 @@ fn the_source_of_a_debug_tile_answers_with_its_label() {
 }
 
 #[test]
-fn a_debug_tile_sits_among_other_tiles() {
-    let tiles = format!("{DEBUG_TILE}\n{SENSOR_FOR_DEBUG_TESTS}");
+fn a_zugpanel_info_tile_sits_among_other_tiles() {
+    let tiles = format!("{ZUGPANEL_INFO_TILE}\n{SENSOR_FOR_ZUGPANEL_INFO_TESTS}");
 
     let config = config_from(&config_with(HOME_SOURCE, &tiles), TOKEN);
 
-    assert_eq!(config.widgets, vec![Widget::Debug, Widget::Value]);
+    assert_eq!(config.widgets, vec![Widget::ZugpanelInfo, Widget::Value]);
     assert_eq!(config.sources.len(), 2);
 }
 
-const SENSOR_FOR_DEBUG_TESTS: &str =
+const SENSOR_FOR_ZUGPANEL_INFO_TESTS: &str =
     "  - label: sensor\n    source: home\n    entity: sensor.example";
 
 #[test]
-fn a_debug_tile_may_be_on_a_page() {
+fn a_zugpanel_info_tile_may_be_on_a_page() {
     let yaml_text = config_with_pages(
-        "pages:\n  - name: One\n    tiles:\n      - label: panel\n        widget: debug\n",
+        "pages:\n  - name: One\n    tiles:\n      - label: panel\n        widget: zugpanel_info\n",
     );
 
     let config = config_from(&yaml_text, TOKEN);
 
-    assert_eq!(config.widgets, vec![Widget::Debug]);
+    assert_eq!(config.widgets, vec![Widget::ZugpanelInfo]);
 }
 
 #[test]
-fn a_debug_tile_refuses_the_settings_it_cannot_use() {
+fn a_zugpanel_info_tile_refuses_the_settings_it_cannot_use() {
     for (setting, line) in [
         ("source", "    source: home"),
         ("entity", "    entity: sensor.example"),
@@ -1341,20 +1341,20 @@ fn a_debug_tile_refuses_the_settings_it_cannot_use() {
         ("history_query", "    history_query: select 1"),
         ("unit", "    unit: ms"),
     ] {
-        let tile = format!("{DEBUG_TILE}\n{line}");
+        let tile = format!("{ZUGPANEL_INFO_TILE}\n{line}");
 
         let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
 
         assert!(
-            message.contains(&format!("a debug tile has no {setting}")),
+            message.contains(&format!("a zugpanel_info tile has no {setting}")),
             "{setting}: got: {message}"
         );
     }
 }
 
 #[test]
-fn a_debug_tile_refuses_graph_options() {
-    let tile = format!("{DEBUG_TILE}\n    graph:\n      history: local");
+fn a_zugpanel_info_tile_refuses_graph_options() {
+    let tile = format!("{ZUGPANEL_INFO_TILE}\n    graph:\n      history: local");
 
     let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
 
@@ -2091,26 +2091,23 @@ fn a_version_that_is_too_long_for_the_screen_is_rejected() {
 }
 
 #[test]
-fn the_version_is_shown_unless_the_config_says_otherwise() {
-    let shown = config_from(VALID_CONFIG, TOKEN);
-    let hidden = config_from(
-        &format!("{VALID_CONFIG}\ndisplay:\n  show_version: false\n"),
-        TOKEN,
-    );
-
-    assert!(shown.display.show_version);
-    assert!(!hidden.display.show_version);
-}
-
-#[test]
-fn a_framebuffer_does_not_turn_the_version_off() {
+fn a_framebuffer_is_read_from_the_display_section() {
     let config = config_from(
         &format!("{VALID_CONFIG}\ndisplay:\n  framebuffer: /dev/fb1\n"),
         TOKEN,
     );
 
-    assert!(config.display.show_version);
     assert_eq!(config.display.framebuffer.as_deref(), Some("/dev/fb1"));
+}
+
+#[test]
+fn the_version_can_no_longer_be_turned_off() {
+    let message = error_from(
+        &format!("{VALID_CONFIG}\ndisplay:\n  show_version: false\n"),
+        TOKEN,
+    );
+
+    assert!(message.contains("show_version"), "got: {message}");
 }
 
 // ---------------------------------------------------------------------------

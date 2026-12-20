@@ -3,12 +3,9 @@
 # A file that is not good is ignored and the panel keeps running the old one, check it first with: zugpanel-linuxfb --check config/local.yaml
 
 # The version names this edition of the file, and every file needs one
-# It is shown in the right corner of the nav bar, so you can see that a change has arrived: raise it when you change the file
-# Up to 12 characters, a number like 0.7 or a word. It is shown as "cfg", then a number with a v before it, 0.7 shows as cfg v0.7
-# The nav bar is only there when the file has pages
+# The Zugpanel info tile shows it, so you can see that a change has arrived: raise it when you change the file
+# Up to 12 characters, a number like 0.7 or a word
 version: 0.1
-
-# Turn the version off with show_version: false, further down under display
 
 # The tiles are laid out in a grid, and the whole layout is scaled to fit the screen
 # Leave columns and rows out and the screen picks the grid that fits: 2 by 2 on a 7 inch 800x480 screen, 4 by 3 on a full HD screen
@@ -37,8 +34,6 @@ version: 0.1
 # If you have multiple attached displays and want to specify another one:
 # display:
 #   framebuffer: /dev/fb1
-#   # show the version in the nav bar, true unless you say false
-#   show_version: false
 
 # optional, expose this panel's own metrics for prometheus to scrape at http://<panel>:8082/metrics
 # leave it out to turn it off
@@ -117,25 +112,25 @@ tiles:
     source: homeassistant
     widget: toggle
     entity: light.your_light
-  # numbers of the panel itself for working on zugpanel: how long the last frame took to draw and to write to the screen,
-  # how many were drawn, how often the sources are asked for a value, and which build this is
-  # it has no source, and is redrawn each time the sources are asked, so its numbers are a few seconds old
-  - label: Debug
-    widget: debug
+  # the four info tiles, they have no source, and show n/a for what the machine does not report
   # the machine the panel runs on, its cpu temperature, memory in use, load, uptime and power supply
-  # it has no source either, and shows n/a for what the machine does not report, like everything on a Mac
+  # a Mac shows n/a for most of it
   - label: System
     widget: system
-  # the board the panel runs on, its model, cpu cores, clock speed and architecture
-  # it has no source either, and shows n/a for what the machine does not report
-  - label: Hardware
-    widget: hardware
   # the network of the panel, its interface, address, gateway and name server
-  # it has no source either, a Mac only knows the name server and shows n/a for the rest
+  # a Mac only knows the name server and shows n/a for the rest
   - label: Network
     widget: network
+  # the board the panel runs on, its model, cpu cores, clock speed and architecture
+  - label: Hardware
+    widget: hardware
+  # zugpanel itself: the version and date of the config file, the version and date of the build, how long
+  # it has run, and how long the last frame took to draw
+  # it is redrawn each time the sources are asked, so its numbers are a few seconds old
+  - label: Zugpanel info
+    widget: zugpanel_info
   # the most recent problems of the panel, like a source that cannot be reached, with how long ago and why
-  # it has no source either, and is as wide as the screen, so it has a row of its own
+  # it has no source either, and is as wide as the screen, so it has a row of its own below the others
   - label: Error log
     widget: log
 

@@ -3,7 +3,7 @@ use std::time::Duration;
 use tiny_skia::{Color, Pixmap};
 use zugpanel_data::{Climate, HistoryPoint, LogEntry, Reading};
 use zugpanel_engine::{
-    DebugInfo, GraphOptions, HardwareInfo, History, NetworkInfo, Scale, Screen, SystemInfo,
+    GraphOptions, HardwareInfo, History, NetworkInfo, PanelInfo, Scale, Screen, SystemInfo,
     TextRenderer, Theme, Tile, Widget, render, toggle_tile_at,
 };
 
@@ -27,7 +27,7 @@ const PAGE_WIDGETS: [(&str, Widget); 10] = [
     ("system", Widget::System),
     ("network", Widget::Network),
     ("hardware", Widget::Hardware),
-    ("debug", Widget::Debug),
+    ("zugpanel_info", Widget::ZugpanelInfo),
     ("log", Widget::Log),
 ];
 const TOGGLE_PAGE: usize = 2;
@@ -96,7 +96,7 @@ fn tile_for(widget: Widget, page: usize) -> Tile {
         Widget::System => tile.set_system_info(SystemInfo::default()),
         Widget::Network => tile.set_network_info(NetworkInfo::default()),
         Widget::Hardware => tile.set_hardware_info(HardwareInfo::default()),
-        Widget::Debug => tile.set_debug_info(DebugInfo::default()),
+        Widget::ZugpanelInfo => tile.set_panel_info(PanelInfo::default()),
         Widget::Log => tile.set_log_entries(vec![LogEntry {
             age: Duration::from_secs(90),
             message: String::from("the source of a tile did not answer"),
@@ -157,10 +157,12 @@ fn pixel_is(pixmap: &Pixmap, x: u32, y: u32, color: Color) -> bool {
 }
 
 // The first row, going down at the right edge, that is no longer the nav bar
-// the page is the first one, where the tab that is shown is at the left, on a later page it can reach the right edge
+// the tabs have no names, because the name of the last tab can reach the right edge and be taken for the end of the nav bar
 fn bottom_of_nav_bar(width: u32, height: u32, tiles: &[Tile]) -> u32 {
     let theme = Theme::dark();
-    let mut screen = screen_of_size(width, height);
+    let page_names = vec![String::new(); PAGE_WIDGETS.len()];
+    let mut screen = Screen::with_grid(None, None, Some(page_names));
+    screen.set_size(width as f32, height as f32);
     let frame = draw_page(&mut screen, tiles, 0, width, height);
     let right_edge = width - 1;
 

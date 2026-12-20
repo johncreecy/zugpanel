@@ -4,7 +4,7 @@ use std::process::Command;
 // What a build that knows nothing about itself says
 const NOT_KNOWN: &str = "unknown";
 
-// Gives the engine the name of this build, to show on the debug tile
+// Gives the engine the name of this build, to show on the Zugpanel info tile
 //
 // The id is the git tag when the build is of a tag, like v0.2.0
 // Otherwise it is the tag and the commit, or just the commit while there is no tag yet, and -devbuild
@@ -47,14 +47,10 @@ fn git_description() -> Option<String> {
     output_of(Command::new("git").args(["describe", "--tags", "--always", "--dirty=-devbuild"]))
 }
 
-// The date and time of now in Eastern Time, like 2026-12-17 09:03 EST
-// EST in winter and EDT in summer, whatever time zone the building machine is set to
+// The date and time of now in UTC, like 2026-12-17 14:03 UTC
+// The same whatever time zone the building machine is set to
 fn now() -> Option<String> {
-    output_of(
-        Command::new("date")
-            .env("TZ", "America/New_York")
-            .arg("+%Y-%m-%d %H:%M %Z"),
-    )
+    output_of(Command::new("date").args(["-u", "+%Y-%m-%d %H:%M UTC"]))
 }
 
 // What a command prints, when it worked and printed something

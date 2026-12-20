@@ -3,13 +3,13 @@ use std::fs;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use zugpanel_config::{check_file, config_path, load, metrics_device_name};
+use zugpanel_config::{check_file, config_modified, config_path, load, metrics_device_name};
 use zugpanel_data::{
     FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
 };
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer,
-    Theme, Tile, Widget, render,
+    Theme, Tile, Uptime, Widget, render,
 };
 use zugpanel_linuxfb::{
     Action, CpuMeter, Framebuffer, HELP, Touch, parse_arguments, read_hostname, watch_config,
@@ -87,12 +87,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // the problems of the panel, for the log tile and for the journal
     let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels);
+    // how long zugpanel has run, a config reload restarts the program but not this
+    let uptime = Uptime::from_environment();
     // the panel runs a changed config file when it loads, and keeps the old one when it does not
     watch_config(
         config_path(),
         config.fingerprint.clone(),
         failures.log().clone(),
         metrics.clone(),
+        uptime,
     );
     let history_requests = config.widgets.iter().map(Widget::history_request).collect();
     let mut tiles: Vec<Tile> = config
@@ -103,8 +106,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect();
     // which page is shown, and the nav bar when the config has pages
     let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);
-    // the version of the config is in the nav bar, so a new file can be seen to have arrived
-    screen.set_version_label(config.display.show_version.then(|| config.version.clone()));
     // a panel that nobody touches can show its pages one after the other
     let mut rotation = PageRotation::new(config.rotate_every, Instant::now());
 
@@ -113,7 +114,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     poll_data_sources(
         config.sources,
         history_requests,
-        config.poll_intervals.clone(),
+        config.poll_intervals,
         events_sender.clone(),
     );
     let tile_requests =
@@ -134,7 +135,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("touch input is off: {message}");
     }
 
-    let mut frame_stats = FrameStats::new(config.poll_intervals);
+    let mut frame_stats = FrameStats::new(uptime, config.version.clone(), config_modified());
 
     // the cpu use is the change between two readings, so the first reading is taken here
     let mut cpu_meter = CpuMeter::default();
@@ -197,10 +198,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 frame
             })?;
 
-            // the debug tiles show the numbers of this frame when they are next drawn
-            let debug_info = frame_stats.finish_frame(render_duration);
+            // the Zugpanel info tiles show the numbers of this frame when they are next drawn
+            let panel_info = frame_stats.finish_frame(render_duration);
             for tile in &mut tiles {
-                tile.set_debug_info(debug_info.clone());
+                tile.set_panel_info(panel_info.clone());
             }
 
             if let Some(metrics) = &metrics {

@@ -8,8 +8,8 @@ cd "$(dirname "$0")/.."
 export DOCKER_BUILDKIT=1
 # the name of the build: a release tag or the commit, with -devbuild for changes that are not committed
 ZUGPANEL_BUILD_ID="${ZUGPANEL_BUILD_ID:-$(git describe --tags --always --dirty=-devbuild 2>/dev/null || echo unknown)}"
-# Eastern Time, whatever time zone this machine is set to
-ZUGPANEL_BUILD_TIME="${ZUGPANEL_BUILD_TIME:-$(TZ=America/New_York date "+%Y-%m-%d %H:%M %Z")}"
+# UTC, whatever time zone this machine is set to
+ZUGPANEL_BUILD_TIME="${ZUGPANEL_BUILD_TIME:-$(date -u "+%Y-%m-%d %H:%M UTC")}"
 
 # the build time has spaces in it, so the arguments are quoted here and not kept in a variable
 docker_build() {

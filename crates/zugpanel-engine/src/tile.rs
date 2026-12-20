@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use zugpanel_data::{Climate, HistoryPoint, LogEntry, Reading};
 
-use crate::widgets::{Button, DebugInfo, HardwareInfo, NetworkInfo, SystemInfo};
+use crate::widgets::{Button, HardwareInfo, NetworkInfo, PanelInfo, SystemInfo};
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
 
 // how long a toggle ignores answers that still say the old state, when the source did not say the new one
@@ -45,8 +45,8 @@ pub struct Tile {
     // the target before the last change that the source did not confirm, and when it was answered
     // answers that still say it are ignored for a while, a device may report its new target late
     pub(crate) target_before_unconfirmed_change: Option<(f64, Instant)>,
-    // what the debug widget shows, the main loop sets it after each frame
-    pub(crate) debug_info: DebugInfo,
+    // what the Zugpanel info widget shows, the main loop sets it after each frame
+    pub(crate) panel_info: PanelInfo,
     // system info tile
     pub(crate) system_info: SystemInfo,
     // what the network widget shows, the main loop sets it before a frame
@@ -73,7 +73,7 @@ impl Tile {
             target_requests: 0,
             target_before_requests: None,
             target_before_unconfirmed_change: None,
-            debug_info: DebugInfo::default(),
+            panel_info: PanelInfo::default(),
             system_info: SystemInfo::default(),
             network_info: NetworkInfo::default(),
             hardware_info: HardwareInfo::default(),
@@ -87,9 +87,9 @@ impl Tile {
         self
     }
 
-    /// Gives the debug widget the numbers of the latest frame
-    pub fn set_debug_info(&mut self, debug_info: DebugInfo) {
-        self.debug_info = debug_info;
+    /// Gives the Zugpanel info widget the numbers of the latest frame
+    pub fn set_panel_info(&mut self, panel_info: PanelInfo) {
+        self.panel_info = panel_info;
     }
 
     pub fn set_system_info(&mut self, system_info: SystemInfo) {

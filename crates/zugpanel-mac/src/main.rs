@@ -4,13 +4,13 @@ use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
-use zugpanel_config::{load, metrics_device_name};
+use zugpanel_config::{config_modified, load, metrics_device_name};
 use zugpanel_data::{
     FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
 };
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer,
-    Theme, Tile, Widget, render,
+    Theme, Tile, Uptime, Widget, render,
 };
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::{FetchKind, Metrics};
@@ -51,14 +51,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect();
     // which page is shown, and the nav bar when the config has pages
     let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);
-    screen.set_version_label(config.display.show_version.then(|| config.version.clone()));
 
     // everything that happens arrives here: source answers, taps and finished toggles
     let (events_sender, events) = mpsc::channel();
     poll_data_sources(
         config.sources,
         history_requests,
-        config.poll_intervals.clone(),
+        config.poll_intervals,
         events_sender.clone(),
     );
     let tile_requests =
@@ -68,7 +67,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut rotation = PageRotation::new(config.rotate_every, Instant::now());
     let animating = Rc::new(Cell::new(false));
     let mouse_sender = events_sender;
-    let mut frame_stats = FrameStats::new(config.poll_intervals);
+    let mut frame_stats = FrameStats::new(
+        Uptime::from_environment(),
+        config.version.clone(),
+        config_modified(),
+    );
 
     zugpanel_mac::run(
         "zugpanel",
@@ -120,9 +123,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
 
             // the window copies the frame after this returns, so only the drawing is timed here
-            let debug_info = frame_stats.finish_frame(render_started.elapsed());
+            let panel_info = frame_stats.finish_frame(render_started.elapsed());
             for tile in &mut tiles {
-                tile.set_debug_info(debug_info.clone());
+                tile.set_panel_info(panel_info.clone());
             }
             frame
         },

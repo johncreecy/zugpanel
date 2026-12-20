@@ -1,10 +1,10 @@
 use std::net::IpAddr;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tiny_skia::Pixmap;
 use zugpanel_data::{Climate, LogEntry, Reading, TileRequest};
 use zugpanel_engine::{
-    DebugInfo, HardwareInfo, NetworkInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile,
+    HardwareInfo, NetworkInfo, PanelInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile,
     Widget, render, toggle_tile_at,
 };
 
@@ -1002,36 +1002,36 @@ fn a_thermostat_that_has_not_answered_is_drawn_like_any_tile_waiting() {
 }
 
 // ---------------------------------------------------------------------------
-// debug
+// zugpanel info
 // ---------------------------------------------------------------------------
 
-// A debug tile that has been given numbers
-fn debug_tile(render_micros: u64, frames_drawn: u64) -> Tile {
-    let mut tile = Tile::new(Widget::Debug);
-    tile.set_debug_info(DebugInfo {
+// A Zugpanel info tile that has been given numbers
+fn zugpanel_info_tile(render_micros: u64, uptime_seconds: u64) -> Tile {
+    let mut tile = Tile::new(Widget::ZugpanelInfo);
+    tile.set_panel_info(PanelInfo {
+        config_version: String::from("0.7"),
+        config_modified: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_766_187_360)),
         render_time: Duration::from_micros(render_micros),
-        frames_drawn,
-        uptime: Duration::from_secs(3_600),
-        poll_intervals: vec![Duration::from_secs(5)],
+        uptime: Duration::from_secs(uptime_seconds),
     });
     tile
 }
 
 #[test]
-fn a_debug_tile_draws_its_title_and_numbers() {
+fn a_zugpanel_info_tile_draws_its_title_and_numbers() {
     let theme = Theme::dark();
-    let tiles = vec![debug_tile(8_200, 4821)];
+    let tiles = vec![zugpanel_info_tile(8_200, 4_821)];
 
     let frame = drawn(&tiles);
 
-    // a title and three lines of white text
+    // a title and six lines of white text
     assert!(pixels_with_color(&frame, theme.text) > 500);
 }
 
 #[test]
-fn a_debug_tile_with_no_numbers_yet_still_draws_its_zeros() {
+fn a_zugpanel_info_tile_with_no_numbers_yet_still_draws_its_zeros() {
     let theme = Theme::dark();
-    let tiles = vec![Tile::new(Widget::Debug)];
+    let tiles = vec![Tile::new(Widget::ZugpanelInfo)];
 
     let frame = drawn(&tiles);
 
@@ -1039,17 +1039,17 @@ fn a_debug_tile_with_no_numbers_yet_still_draws_its_zeros() {
 }
 
 #[test]
-fn new_numbers_change_what_a_debug_tile_draws() {
-    let before = drawn(&[debug_tile(8_200, 4821)]);
-    let after = drawn(&[debug_tile(9_900, 4822)]);
+fn new_numbers_change_what_a_zugpanel_info_tile_draws() {
+    let before = drawn(&[zugpanel_info_tile(8_200, 4_821)]);
+    let after = drawn(&[zugpanel_info_tile(9_900, 4_822)]);
 
     assert_ne!(before.data(), after.data());
 }
 
 #[test]
-fn the_same_numbers_draw_the_same_debug_tile() {
-    let first = drawn(&[debug_tile(8_200, 4821)]);
-    let second = drawn(&[debug_tile(8_200, 4821)]);
+fn the_same_numbers_draw_the_same_zugpanel_info_tile() {
+    let first = drawn(&[zugpanel_info_tile(8_200, 4_821)]);
+    let second = drawn(&[zugpanel_info_tile(8_200, 4_821)]);
 
     assert_eq!(first.data(), second.data());
 }
@@ -1343,11 +1343,11 @@ fn the_same_numbers_draw_the_same_system_tile() {
 }
 
 #[test]
-fn a_system_tile_does_not_draw_like_a_debug_tile() {
+fn a_system_tile_does_not_draw_like_a_zugpanel_info_tile() {
     let system = drawn(&[Tile::new(Widget::System)]);
-    let debug = drawn(&[Tile::new(Widget::Debug)]);
+    let zugpanel_info = drawn(&[Tile::new(Widget::ZugpanelInfo)]);
 
-    assert_ne!(system.data(), debug.data());
+    assert_ne!(system.data(), zugpanel_info.data());
 }
 
 // ---------------------------------------------------------------------------

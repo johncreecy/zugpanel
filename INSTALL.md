@@ -71,7 +71,7 @@ Edit `~/zugpanel/config/local.yaml`. Within a few seconds the panel notices, loa
 
 If the new file is not good, the panel keeps running the old one, writes the reason to the journal and the log tile, and sets `zugpanel_config_reload_failed` to 1 on `/metrics` until the file is fixed. Run `--check` first to catch mistakes.
 
-Every config file starts with a `version`. Raise it each time you change the file: the panel shows it at the right of the nav bar (when the config has pages), so you can see on the screen that the new file arrived. Turn that off with `show_version: false` under `display:`.
+Every config file starts with a `version`. Raise it each time you change the file: the Zugpanel info tile shows it, so you can see on the screen that the new file arrived.
 
 ## Several Pis
 
@@ -82,6 +82,8 @@ for pi in zp-hall zp-kitchen; do
   rsync layouts/$pi.yaml $pi:zugpanel/config/local.yaml
 done
 ```
+
+With this repository checked out, `scripts/push-config.sh zp-hall zp-kitchen` (or `all`, for the Pis in `ZUGPANEL_PIS`) does the same and more: each Pi gets `config/<its name>.local.yaml` (or `config/local.yaml`), has its own program check the file first, so a file that is not good is never installed, and then waits for the panel to say it runs the new config.
 
 To see which config each Pi runs, compare the `fingerprint` that `--check` prints with `zugpanel_config_loaded` on its `/metrics` page (turn metrics on with `metrics: listen: 0.0.0.0:8082` in the config).
 

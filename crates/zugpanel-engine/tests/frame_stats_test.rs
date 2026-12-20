@@ -1,27 +1,7 @@
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use zugpanel_engine::FrameStats;
-
-#[test]
-fn the_first_frame_is_counted() {
-    let mut frame_stats = FrameStats::default();
-
-    let info = frame_stats.finish_frame(Duration::from_millis(8));
-
-    assert_eq!(info.frames_drawn, 1);
-}
-
-#[test]
-fn each_frame_adds_one_to_the_count() {
-    let mut frame_stats = FrameStats::default();
-
-    frame_stats.finish_frame(Duration::from_millis(8));
-    frame_stats.finish_frame(Duration::from_millis(8));
-    let info = frame_stats.finish_frame(Duration::from_millis(8));
-
-    assert_eq!(info.frames_drawn, 3);
-}
+use zugpanel_engine::{FrameStats, Uptime};
 
 #[test]
 fn the_render_time_is_passed_through() {
@@ -33,22 +13,27 @@ fn the_render_time_is_passed_through() {
 }
 
 #[test]
-fn the_poll_intervals_are_passed_on_to_the_numbers() {
-    let intervals = vec![Duration::from_secs(5), Duration::from_secs(30)];
-    let mut frame_stats = FrameStats::new(intervals.clone());
+fn the_config_version_and_date_are_passed_through() {
+    let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(1_766_000_000);
+    let mut frame_stats = FrameStats::new(
+        Uptime::after(Duration::ZERO),
+        String::from("0.7"),
+        Some(modified),
+    );
 
     let info = frame_stats.finish_frame(Duration::from_millis(8));
 
-    assert_eq!(info.poll_intervals, intervals);
+    assert_eq!(info.config_version, "0.7");
+    assert_eq!(info.config_modified, Some(modified));
 }
 
 #[test]
-fn a_frame_counter_made_with_new_starts_at_zero() {
-    let mut frame_stats = FrameStats::new(vec![Duration::from_secs(5)]);
+fn a_config_with_no_known_date_stays_without_one() {
+    let mut frame_stats = FrameStats::new(Uptime::after(Duration::ZERO), String::from("0.7"), None);
 
     let info = frame_stats.finish_frame(Duration::from_millis(8));
 
-    assert_eq!(info.frames_drawn, 1);
+    assert_eq!(info.config_modified, None);
 }
 
 #[test]
@@ -79,4 +64,15 @@ fn the_uptime_keeps_growing_from_frame_to_frame() {
     let second = frame_stats.finish_frame(Duration::from_millis(8));
 
     assert!(second.uptime > first.uptime);
+}
+
+#[test]
+fn the_uptime_of_a_restarted_panel_includes_the_time_before_the_restart() {
+    let uptime = Uptime::after(Duration::from_secs(7_200));
+    let mut frame_stats = FrameStats::new(uptime, String::from("1"), None);
+
+    let info = frame_stats.finish_frame(Duration::from_millis(8));
+
+    assert!(info.uptime >= Duration::from_secs(7_200));
+    assert!(info.uptime < Duration::from_secs(7_260));
 }

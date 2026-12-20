@@ -48,22 +48,12 @@ pub fn metrics_device_name(configured: Option<&str>, hostname: Option<&str>) -> 
         .to_string()
 }
 
-/// Which screen a panel draws on, and what it shows besides the tiles
+/// Which screen a panel draws on
+#[derive(Default)]
 pub struct DisplayConfig {
     /// The framebuffer device to draw on, like /dev/fb1, `None` to use /dev/fb0
     /// Only used by the linux framebuffer panel
     pub framebuffer: Option<String>,
-    /// Whether the version of the config is shown in the nav bar, on unless the config turns it off
-    pub show_version: bool,
-}
-
-impl Default for DisplayConfig {
-    fn default() -> Self {
-        Self {
-            framebuffer: None,
-            show_version: true,
-        }
-    }
 }
 
 /// The layout and datasources
@@ -102,6 +92,11 @@ pub struct Config {
 /// Where the config file is, from ZUGPANEL_CONFIG, else config/local.yaml
 pub fn config_path() -> String {
     env::var(CONFIG_PATH_VARIABLE).unwrap_or_else(|_| DEFAULT_CONFIG_PATH.to_string())
+}
+
+/// When the config file was last changed, `None` when the system does not say
+pub fn config_modified() -> Option<std::time::SystemTime> {
+    fs::metadata(config_path()).ok()?.modified().ok()
 }
 
 /// A short name for the contents of a config file, 16 hex digits
@@ -433,14 +428,11 @@ fn build_display(file_display: Option<&FileDisplay>) -> Result<DisplayConfig, St
         None => None,
     };
 
-    Ok(DisplayConfig {
-        framebuffer,
-        show_version: file_display.show_version.unwrap_or(true),
-    })
+    Ok(DisplayConfig { framebuffer })
 }
 
 // The version is a short name for this edition of the file, like "7" or "summer"
-// It is shown on the screen, so it is kept short and plain
+// It is shown on the screen, in the Zugpanel info tile, so it is kept short and plain
 fn build_version(version: &str) -> Result<String, String> {
     let version = version.trim();
 
@@ -542,13 +534,13 @@ fn build_widget(
 
             Ok(Widget::Dimmer)
         }
-        FileWidget::Debug => {
+        FileWidget::ZugpanelInfo => {
             if tile.graph.is_some() {
                 let message = format!("{tile_name}: graph options need widget: graph");
                 return Err(message);
             }
 
-            Ok(Widget::Debug)
+            Ok(Widget::ZugpanelInfo)
         }
         FileWidget::System => {
             if tile.graph.is_some() {
@@ -616,7 +608,7 @@ fn build_action(
     Ok(Some(Box::new(HomeAssistantToggle::new(url, token, entity))))
 }
 
-// What a debug, system, network, hardware or log tile is given instead of a source
+// What a Zugpanel info, system, network, hardware or log tile is given instead of a source
 // The tile shows numbers of the panel itself and needs nothing from outside
 // The answer only makes the screen redraw each time the sources are asked, so the numbers stay fresh
 struct PanelSource {
@@ -634,7 +626,7 @@ impl CurrentValueSource for PanelSource {
     }
 }
 
-// `kind` names the widget in the error, like "debug"
+// `kind` names the widget in the error, like "zugpanel_info"
 fn build_panel_source(
     tile_name: &str,
     tile: &FileTile,
@@ -823,7 +815,7 @@ fn build_source(
     let tile_name = describe_tile(tile_number, tile);
 
     match tile.widget {
-        FileWidget::Debug => return build_panel_source(&tile_name, tile, "debug"),
+        FileWidget::ZugpanelInfo => return build_panel_source(&tile_name, tile, "zugpanel_info"),
         FileWidget::System => return build_panel_source(&tile_name, tile, "system"),
         FileWidget::Network => return build_panel_source(&tile_name, tile, "network"),
         FileWidget::Log => return build_panel_source(&tile_name, tile, "log"),
@@ -981,7 +973,7 @@ struct FileConfig {
     poll_interval: Option<String>,
     metrics: Option<FileMetrics>,
     display: Option<FileDisplay>,
-    // a config of only debug, system, network, hardware and log tiles needs none
+    // a config of only Zugpanel info, system, network, hardware and log tiles needs none
     #[serde(default)]
     sources: BTreeMap<String, FileSource>,
     // a plain list of tiles, or pages that each have their own tiles, one of the two
@@ -1000,8 +992,6 @@ struct FilePage {
 #[serde(deny_unknown_fields)]
 struct FileDisplay {
     framebuffer: Option<String>,
-    // the version in the nav bar, shown unless this says false
-    show_version: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -1047,7 +1037,8 @@ enum FileWidget {
     Toggle,
     Climate,
     Dimmer,
-    Debug,
+    #[serde(rename = "zugpanel_info")]
+    ZugpanelInfo,
     System,
     Network,
     Log,
@@ -1081,7 +1072,7 @@ enum FileScale {
 #[serde(deny_unknown_fields)]
 struct FileTile {
     label: String,
-    // a debug, system, network, hardware or log tile has no source, every other tile needs one
+    // a Zugpanel info, system, network, hardware or log tile has no source, every other tile needs one
     #[serde(default)]
     source: String,
     #[serde(default)]

@@ -1,5 +1,4 @@
 mod climate;
-mod debug;
 mod dimmer;
 mod fit;
 mod graph;
@@ -8,6 +7,7 @@ mod log;
 mod network;
 mod system;
 mod toggle;
+mod zugpanel_info;
 
 use std::time::Duration;
 
@@ -17,12 +17,12 @@ use zugpanel_data::{HistoryRequest, Reading};
 use crate::{TextRenderer, Theme, Tile};
 
 pub(crate) use climate::{Button, button_at as target_button_at};
-pub use debug::DebugInfo;
 pub use graph::{GraphOptions, History, Scale};
 pub use hardware::HardwareInfo;
 pub use log::LINES_SHOWN as LOG_LINES_SHOWN;
 pub use network::NetworkInfo;
 pub use system::SystemInfo;
+pub use zugpanel_info::PanelInfo;
 
 // layout of the text inside a tile
 const TILE_PADDING: f32 = 32.0;
@@ -50,8 +50,8 @@ pub enum Widget {
     Climate,
     /// A dimmable light, its brightness in percent, with buttons that change it by a step
     Dimmer,
-    /// A debug widget with internal info about zugpanel, like render time
-    Debug,
+    /// A widget with info about zugpanel itself, like its build and how long it has run
+    ZugpanelInfo,
     System,
     /// A network widget with the address of the panel, its gateway and its name server
     Network,
@@ -100,8 +100,8 @@ pub(crate) fn draw(
         Widget::Toggle => toggle::draw(pixmap, theme, text_renderer, rect, tile),
         Widget::Climate => climate::draw(pixmap, theme, text_renderer, rect, tile),
         Widget::Dimmer => dimmer::draw(pixmap, theme, text_renderer, rect, tile),
-        Widget::Debug => {
-            debug::draw(pixmap, theme, text_renderer, rect, tile);
+        Widget::ZugpanelInfo => {
+            zugpanel_info::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
         Widget::System => {
