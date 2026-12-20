@@ -102,7 +102,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let has_hardware_tile = config.widgets.contains(&Widget::Hardware);
 
     // the problems of the panel, for the log tile and for the journal
-    let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels);
+    let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels.clone());
     // the panel runs a changed config file when it loads, and keeps the old one when it does not
     watch_config(
         config_path(),
@@ -116,7 +116,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         .widgets
         .into_iter()
         .zip(config.tile_pages)
-        .map(|(widget, page)| Tile::new(widget).with_page(page))
+        .zip(tile_labels.iter().zip(config.tile_texts))
+        .map(|((widget, page), (label, text))| {
+            Tile::new(widget).with_page(page).with_text(label, text)
+        })
         .collect();
     // which page is shown, and the nav bar when the config has pages
     let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);

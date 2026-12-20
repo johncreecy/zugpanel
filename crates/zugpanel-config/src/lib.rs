@@ -81,6 +81,8 @@ pub struct Config {
     pub metrics: Option<MetricsConfig>,
     pub display: DisplayConfig,
     pub tile_labels: Vec<String>,
+    /// What a text tile says, an empty text for every other tile
+    pub tile_texts: Vec<String>,
     pub widgets: Vec<Widget>,
     pub sources: Vec<Box<dyn CurrentValueSource>>,
     /// What tapping the tile does, `None` for a tile that is not a toggle
@@ -197,6 +199,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
 
     let mut tile_pages = Vec::new();
     let mut tile_labels = Vec::new();
+    let mut tile_texts = Vec::new();
     let mut widgets = Vec::new();
     let mut sources = Vec::new();
     let mut actions = Vec::new();
@@ -215,6 +218,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         )?;
         sources.push(source);
         tile_labels.push(tile.label.clone());
+        tile_texts.push(tile.text.clone().unwrap_or_default());
 
         // a prometheus source loads its history with the query, a postgres tile with a history_query
         let source_can_load_history = match file_config.sources.get(&tile.source) {
@@ -272,6 +276,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         metrics,
         display,
         tile_labels,
+        tile_texts,
         widgets,
         sources,
         actions,
@@ -494,6 +499,11 @@ fn build_widget(
         return Err(message);
     }
 
+    if tile.text.is_some() && !matches!(tile.widget, FileWidget::Text) {
+        let message = format!("{tile_name}: text is for a text tile, it needs widget: text");
+        return Err(message);
+    }
+
     match tile.widget {
         FileWidget::Value => {
             if tile.graph.is_some() {
@@ -574,6 +584,22 @@ fn build_widget(
 
             Ok(Widget::Hardware)
         }
+        FileWidget::Text => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+            let has_text = tile
+                .text
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty());
+            if !has_text {
+                let message = format!("{tile_name}: a text tile needs a text");
+                return Err(message);
+            }
+
+            Ok(Widget::Text)
+        }
     }
 }
 
@@ -616,7 +642,7 @@ fn build_action(
     Ok(Some(Box::new(toggle)))
 }
 
-// What a Zugpanel info, system, network, hardware or log tile is given instead of a source
+// What a Zugpanel info, system, network, hardware, log or text tile is given instead of a source
 // The tile shows numbers of the panel itself and needs nothing from outside
 // The answer only makes the screen redraw each time the sources are asked, so the numbers stay fresh
 struct PanelSource {
@@ -834,6 +860,7 @@ fn build_source(
         FileWidget::Network => return build_panel_source(&tile_name, tile, "network"),
         FileWidget::Log => return build_panel_source(&tile_name, tile, "log"),
         FileWidget::Hardware => return build_panel_source(&tile_name, tile, "hardware"),
+        FileWidget::Text => return build_panel_source(&tile_name, tile, "text"),
         _ => {}
     }
 
@@ -1008,7 +1035,7 @@ struct FileConfig {
     poll_interval: Option<String>,
     metrics: Option<FileMetrics>,
     display: Option<FileDisplay>,
-    // a config of only Zugpanel info, system, network, hardware and log tiles needs none
+    // a config of only Zugpanel info, system, network, hardware, log and text tiles needs none
     #[serde(default)]
     sources: BTreeMap<String, FileSource>,
     // a plain list of tiles, or pages that each have their own tiles, one of the two
@@ -1082,6 +1109,7 @@ enum FileWidget {
     Network,
     Log,
     Hardware,
+    Text,
 }
 
 #[derive(Deserialize)]
@@ -1111,7 +1139,7 @@ enum FileScale {
 #[serde(deny_unknown_fields)]
 struct FileTile {
     label: String,
-    // a Zugpanel info, system, network, hardware or log tile has no source, every other tile needs one
+    // a Zugpanel info, system, network, hardware, log or text tile has no source, every other tile needs one
     #[serde(default)]
     source: String,
     #[serde(default)]
@@ -1126,4 +1154,6 @@ struct FileTile {
     poll_interval: Option<String>,
     // a dimmer only, how many percent a press of a button changes the brightness by
     step: Option<f64>,
+    // a text tile only, what it says
+    text: Option<String>,
 }

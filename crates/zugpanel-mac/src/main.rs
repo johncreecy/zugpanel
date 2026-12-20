@@ -41,13 +41,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let has_log_tile = config.widgets.contains(&Widget::Log);
 
     // the problems of the panel, for the log tile and for the terminal
-    let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels);
+    let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels.clone());
     let history_requests = config.widgets.iter().map(Widget::history_request).collect();
     let mut tiles: Vec<Tile> = config
         .widgets
         .into_iter()
         .zip(config.tile_pages)
-        .map(|(widget, page)| Tile::new(widget).with_page(page))
+        .zip(tile_labels.iter().zip(config.tile_texts))
+        .map(|((widget, page), (label, text))| {
+            Tile::new(widget).with_page(page).with_text(label, text)
+        })
         .collect();
     // which page is shown, and the nav bar when the config has pages
     let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);

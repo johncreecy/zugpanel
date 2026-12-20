@@ -79,7 +79,7 @@ pub fn render_config_error(
 
 // Breaks text into lines that are no wider than `max_width`, at spaces where it can
 // A line break in the text stays one, and a word wider than a line is broken where it has to be
-fn wrap_text(
+pub(crate) fn wrap_text(
     text_renderer: &mut TextRenderer,
     text: &str,
     font_size: f32,
@@ -141,7 +141,7 @@ fn break_word(
 }
 
 // Keeps the first `room` lines, with ... at the end of the last one when lines were left out
-fn fit_lines(mut lines: Vec<String>, room: usize) -> Vec<String> {
+pub(crate) fn fit_lines(mut lines: Vec<String>, room: usize) -> Vec<String> {
     if lines.len() <= room {
         return lines;
     }

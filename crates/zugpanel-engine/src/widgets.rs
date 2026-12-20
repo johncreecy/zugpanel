@@ -6,6 +6,7 @@ mod hardware;
 mod log;
 mod network;
 mod system;
+mod text;
 mod toggle;
 mod zugpanel_info;
 
@@ -59,6 +60,8 @@ pub enum Widget {
     Log,
     /// A hardware widget with the board, its cpu and how fast it runs
     Hardware,
+    /// A title and a text that does not change, it is as wide as the screen
+    Text,
 }
 
 impl Widget {
@@ -118,6 +121,10 @@ pub(crate) fn draw(
         }
         Widget::Hardware => {
             hardware::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
+        Widget::Text => {
+            text::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
     }

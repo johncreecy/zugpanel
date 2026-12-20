@@ -1321,6 +1321,7 @@ mod tests {
     #[test]
     fn only_a_log_tile_spans_the_row() {
         assert!(Tile::new(Widget::Log).spans_row());
+        assert!(Tile::new(Widget::Text).spans_row());
         assert!(!Tile::new(Widget::Value).spans_row());
         assert!(!Tile::new(Widget::System).spans_row());
     }

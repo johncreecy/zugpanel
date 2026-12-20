@@ -48,11 +48,11 @@ sources:
     url: http://your-homeassistant:8123
     # for a server with https and a certificate of your own authority, the file of that authority in pem format
     # a certificate from a public authority needs nothing, the name in the url must be one the certificate is made for
-    # ca_cert: /home/pi/zugpanel/config/home-ca.pem
+    # ca_cert: /opt/zugpanel/config/home-ca.pem
   prometheus:
     kind: prometheus
     url: http://your-prom-host:9090
-    # ca_cert: /home/pi/zugpanel/config/home-ca.pem
+    # ca_cert: /opt/zugpanel/config/home-ca.pem
     # ask for the values of the tiles of this source less often than the rest
     # poll_interval: 30s
   # a postgres database, the user needs a password only when the database asks for one
@@ -63,7 +63,7 @@ sources:
     # the connection is encrypted, and the certificate of the server and its name are always checked
     # the name in the url must be one the certificate is made for, an address needs a certificate for that address
     # a certificate from a private authority needs that authority in a file, in pem format
-    # ca_cert: /home/pi/zugpanel/config/db-ca.pem
+    # ca_cert: /opt/zugpanel/config/db-ca.pem
     # to connect without encryption, a database that has no TLS, end the url with ?sslmode=disable
 
 # one tile per entry
@@ -138,6 +138,13 @@ tiles:
   # it is redrawn each time the sources are asked, so its numbers are a few seconds old
   - label: Zugpanel info
     widget: zugpanel_info
+  # a title and a text of your own, like a note or a reminder, it does not change and needs no source
+  # it is as wide as the screen, so it has a row of its own, and has room for about five lines
+  # - label: Note
+  #   widget: text
+  #   text: |
+  #     Whatever you want to say.
+  #     A line break in the text is a line break on the screen.
   # the most recent problems of the panel, like a source that cannot be reached, with how long ago and why
   # it has no source either, and is as wide as the screen, so it has a row of its own below the others
   - label: Error log

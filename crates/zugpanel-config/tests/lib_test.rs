@@ -2326,3 +2326,90 @@ fn a_dimmer_rejects_graph_options_and_a_unit() {
     );
     assert!(unit_message.contains("remove unit"), "got: {unit_message}");
 }
+
+// ---------------------------------------------------------------------------
+// text
+// ---------------------------------------------------------------------------
+
+const TEXT_TILE: &str = "  - label: Help\n    widget: text\n    text: Edit config/local.yaml";
+
+#[test]
+fn a_text_tile_needs_no_source_and_keeps_its_text() {
+    let yaml_text = format!("tiles:\n{TEXT_TILE}\n");
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(config.widgets, vec![Widget::Text]);
+    assert_eq!(config.tile_labels, vec![String::from("Help")]);
+    assert_eq!(
+        config.tile_texts,
+        vec![String::from("Edit config/local.yaml")]
+    );
+}
+
+#[test]
+fn a_text_can_have_several_lines() {
+    let tile =
+        "  - label: Help\n    widget: text\n    text: |\n      first line\n      second line";
+    let yaml_text = format!("tiles:\n{tile}\n");
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(
+        config.tile_texts,
+        vec![String::from("first line\nsecond line\n")]
+    );
+}
+
+#[test]
+fn every_other_tile_has_an_empty_text() {
+    let config = config_from(&config_with(HOME_SOURCE, LOG_TILE), TOKEN);
+
+    assert_eq!(config.tile_texts, vec![String::new()]);
+}
+
+#[test]
+fn a_text_tile_needs_a_text() {
+    for tile in [
+        "  - label: Help\n    widget: text",
+        "  - label: Help\n    widget: text\n    text: \"   \"",
+    ] {
+        let message = error_from(&format!("tiles:\n{tile}\n"), None);
+
+        assert!(
+            message.contains("a text tile needs a text"),
+            "got: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_text_is_only_for_a_text_tile() {
+    let tile = "  - label: errors\n    widget: log\n    text: hello";
+
+    let message = error_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert!(
+        message.contains("text is for a text tile, it needs widget: text"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn a_text_tile_refuses_the_settings_it_cannot_use() {
+    for (setting, line) in [
+        ("source", "    source: home"),
+        ("entity", "    entity: sensor.example"),
+        ("query", "    query: up"),
+        ("unit", "    unit: ms"),
+    ] {
+        let tile = format!("{TEXT_TILE}\n{line}");
+
+        let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+        assert!(
+            message.contains(&format!("a text tile has no {setting}")),
+            "{setting}: got: {message}"
+        );
+    }
+}

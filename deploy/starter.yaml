@@ -1,0 +1,31 @@
+# The config a new install starts with, so the panel shows something useful from the first minute
+# install.sh and install-pi.sh put it in config/local.yaml when there is no config yet
+# Add your sources and your own pages, config/example.yaml explains every setting
+# Keep or delete the Help and Info pages as you like, they are only tiles
+
+# Raise this each time you change the file, the Zugpanel info tile shows it, so you can see that a change arrived
+version: starter
+
+pages:
+  - name: Help
+    tiles:
+      - label: Welcome to zugpanel
+        widget: text
+        text: |
+          Edit config/local.yaml on your computer, raise its version, then run scripts/push-config.sh <your pi>.
+          Secrets go in /opt/zugpanel/.env.pi, never in the config.
+          Use a read only user for every source.
+          Docs: github.com/johncreecy/zugpanel
+
+  - name: Info
+    tiles:
+      - label: Zugpanel info
+        widget: zugpanel_info
+      - label: System
+        widget: system
+      - label: Network
+        widget: network
+      - label: Hardware
+        widget: hardware
+      - label: Error log
+        widget: log

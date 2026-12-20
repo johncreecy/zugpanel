@@ -55,6 +55,9 @@ pub struct Tile {
     pub(crate) hardware_info: HardwareInfo,
     // what the log widget shows, the newest problem first, the main loop sets it before a frame
     pub(crate) log_entries: Vec<LogEntry>,
+    // what the text widget shows, its title and its text
+    pub(crate) text_title: String,
+    pub(crate) text: String,
 }
 
 impl Tile {
@@ -78,12 +81,21 @@ impl Tile {
             network_info: NetworkInfo::default(),
             hardware_info: HardwareInfo::default(),
             log_entries: Vec::new(),
+            text_title: String::new(),
+            text: String::new(),
         }
     }
 
     /// Puts the tile on a page, tiles are on the first page unless this says otherwise
     pub fn with_page(mut self, page: usize) -> Self {
         self.page = page;
+        self
+    }
+
+    /// Gives the text widget its title and its text
+    pub fn with_text(mut self, title: impl Into<String>, text: impl Into<String>) -> Self {
+        self.text_title = title.into();
+        self.text = text.into();
         self
     }
 
@@ -108,7 +120,7 @@ impl Tile {
 
     /// Whether the tile is as wide as the screen, it has a row of its own
     pub fn spans_row(&self) -> bool {
-        self.widget == Widget::Log
+        matches!(self.widget, Widget::Log | Widget::Text)
     }
 
     /// Whether the tile shows the log
