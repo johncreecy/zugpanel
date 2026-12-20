@@ -2,7 +2,7 @@
 # Stops the test Home Assistant
 # Pass --reset to also forget its users and history, so the next start is a fresh one
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 docker compose -f dev/ha/docker-compose.yml down
 

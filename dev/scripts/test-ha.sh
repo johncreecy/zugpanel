@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the live tests against the test Home Assistant, which is started first if needed
-# It is left running afterwards, scripts/ha-down.sh stops it
+# It is left running afterwards, dev/scripts/ha-down.sh stops it
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 ./scripts/ha-up.sh
 

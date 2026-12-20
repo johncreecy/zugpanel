@@ -3,7 +3,7 @@
 # Starts the test servers if needed, nothing real is attached
 # It does not read .env.local, the token and the password are the throwaway ones of the test servers
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 ./scripts/tls-up.sh
 ./scripts/pg-up.sh

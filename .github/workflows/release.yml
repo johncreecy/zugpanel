@@ -1,7 +1,7 @@
 # Every push to main is tested, built and published as a pre-release v0.0.N.
 # Pushing a v*.*.* tag (the real release, e.g. v0.1.0) runs the same steps with that version.
 # Separate from ci.yml so run_number only counts main (and tag) runs, not pull requests.
-# No marketplace actions: plain shell on the runner, the work is done by scripts/build.sh.
+# No marketplace actions: plain shell on the runner, the work is done by dev/scripts/build.sh.
 name: release
 
 on:
@@ -40,13 +40,14 @@ jobs:
       - run: docker buildx create --use
 
       - name: test
-        run: scripts/build.sh test
+        run: dev/scripts/build.sh test
 
       - name: binaries
         run: |
-          ZUGPANEL_BUILD_ID="v$VERSION" scripts/build.sh binaries
-          # the service file goes with the programs, so a release has everything needed to set up a pi
-          cp deploy/zugpanel.service out/
+          ZUGPANEL_BUILD_ID="v$VERSION" dev/scripts/build.sh binaries
+          # the files that set up a pi go with the programs, so a release has everything needed
+          # install.sh is the one that is run on a pi, with curl, the others are what it fetches
+          cp deploy/zugpanel.service deploy/prepare-pi.sh deploy/starter.yaml deploy/install.sh deploy/uninstall.sh out/
           cd out && sha256sum * > SHA256SUMS
 
       - name: release

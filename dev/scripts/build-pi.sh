@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 RUST_VERSION="${RUST_VERSION:-1.97}"
 PACKAGE="${PACKAGE:-zugpanel-linuxfb}"

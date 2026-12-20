@@ -1,5 +1,5 @@
 // Helpers for the live tests, which talk to the real Home Assistant that runs in docker
-// Start it with scripts/ha-up.sh
+// Start it with dev/scripts/ha-up.sh
 
 use std::sync::OnceLock;
 use std::thread;
@@ -37,7 +37,7 @@ pub fn token() -> String {
             Ok(token) => token,
             Err(message) => panic!(
                 "could not get a token from the test home assistant at {}: {message}\n\
-                 start it with scripts/ha-up.sh",
+                 start it with dev/scripts/ha-up.sh",
                 url()
             ),
         })

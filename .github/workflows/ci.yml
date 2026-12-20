@@ -1,6 +1,6 @@
 # Checks pull requests. Pushes to main are checked by release.yml.
 # No marketplace actions: everything is plain shell on the runner, and the real work is
-# scripts/build.sh, the same script used on a developer machine.
+# dev/scripts/build.sh, the same script used on a developer machine.
 name: ci
 
 on:
@@ -27,4 +27,4 @@ jobs:
           git -c "http.extraheader=Authorization: Basic $auth" fetch -q --depth 1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
       - run: docker buildx create --use
-      - run: scripts/build.sh test
+      - run: dev/scripts/build.sh test

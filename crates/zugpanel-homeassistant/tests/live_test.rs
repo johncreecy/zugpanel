@@ -1,5 +1,5 @@
 // These talk to a real Home Assistant that runs in docker, with the entities in dev/ha/config
-// They are ignored in a normal cargo test, scripts/test-ha.sh starts Home Assistant and runs them
+// They are ignored in a normal cargo test, dev/scripts/test-ha.sh starts Home Assistant and runs them
 // They share the same entities, so they have to run one at a time
 
 mod common;
@@ -30,7 +30,7 @@ fn toggle_for(entity_id: &str) -> HomeAssistantToggle {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_switch_that_is_on_reads_one() {
     settle(SWITCH, true);
 
@@ -38,7 +38,7 @@ fn a_switch_that_is_on_reads_one() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_switch_that_is_off_reads_zero() {
     settle(SWITCH, false);
 
@@ -46,13 +46,13 @@ fn a_switch_that_is_off_reads_zero() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_number_reads_as_a_number() {
     assert_eq!(read_value(NUMBER), Ok(42.0));
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn an_unavailable_entity_is_an_error() {
     let Err(message) = source_for(UNAVAILABLE_SENSOR).current_value() else {
         panic!("expected an error for an unavailable entity");
@@ -62,7 +62,7 @@ fn an_unavailable_entity_is_an_error() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn an_entity_that_does_not_exist_is_an_error() {
     let Err(message) = source_for(UNKNOWN_ENTITY).current_value() else {
         panic!("expected an error for an unknown entity");
@@ -72,7 +72,7 @@ fn an_entity_that_does_not_exist_is_an_error() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn reading_with_a_wrong_token_is_an_error() {
     let source = HomeAssistantSource::new(&url(), "wrong-token", SWITCH, "test");
 
@@ -88,7 +88,7 @@ fn reading_with_a_wrong_token_is_an_error() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn toggling_a_switch_gives_its_new_state() {
     settle(SWITCH, false);
     let toggle = toggle_for(SWITCH);
@@ -101,7 +101,7 @@ fn toggling_a_switch_gives_its_new_state() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn toggling_a_light_gives_its_new_state() {
     settle(LIGHT, false);
     let toggle = toggle_for(LIGHT);
@@ -113,7 +113,7 @@ fn toggling_a_light_gives_its_new_state() {
 // The reply to a toggle of this light lists a script and not the light, because the light has
 // not changed yet. So nothing is known about its new state, and it shows up two seconds later.
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn toggling_a_light_that_reports_late_gives_nothing_and_changes_later() {
     settle(SLOW_DIMMER, false);
 
@@ -128,13 +128,13 @@ fn toggling_a_light_that_reports_late_gives_nothing_and_changes_later() {
 
 // home assistant does not complain about an entity it does not know
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn toggling_an_entity_that_does_not_exist_is_not_an_error_and_gives_nothing() {
     assert_eq!(toggle_for(UNKNOWN_ENTITY).toggle(), Ok(None));
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn toggling_with_a_wrong_token_is_an_error() {
     let toggle = HomeAssistantToggle::new(&url(), "wrong-token", SWITCH);
 
@@ -146,7 +146,7 @@ fn toggling_with_a_wrong_token_is_an_error() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn toggling_works_when_the_url_has_a_trailing_slash() {
     settle(SWITCH, false);
     let toggle = HomeAssistantToggle::new(&format!("{}/", url()), &token(), SWITCH);
@@ -184,7 +184,7 @@ fn reset_target() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_thermostat_reads_its_temperature_and_settings() {
     reset_target();
 
@@ -211,7 +211,7 @@ fn a_thermostat_reads_its_temperature_and_settings() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn setting_the_target_gives_the_new_target_and_it_stays() {
     reset_target();
 
@@ -224,7 +224,7 @@ fn setting_the_target_gives_the_new_target_and_it_stays() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_target_in_steps_of_a_half_is_kept_exactly() {
     reset_target();
 
@@ -236,7 +236,7 @@ fn a_target_in_steps_of_a_half_is_kept_exactly() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_target_out_of_range_is_refused_with_the_reason() {
     reset_target();
 
@@ -253,7 +253,7 @@ fn a_target_out_of_range_is_refused_with_the_reason() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn setting_the_target_of_a_thermostat_that_does_not_exist_gives_nothing() {
     // like toggling an entity that does not exist, home assistant answers with an empty list
     assert_eq!(
@@ -263,7 +263,7 @@ fn setting_the_target_of_a_thermostat_that_does_not_exist_gives_nothing() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn setting_the_target_with_a_wrong_token_is_an_error() {
     let target = HomeAssistantTarget::new(&url(), "not a token", THERMOSTAT);
 
@@ -276,7 +276,7 @@ fn setting_the_target_with_a_wrong_token_is_an_error() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_thermostat_that_is_not_one_is_an_error() {
     // a light has no current temperature
     let source =
@@ -291,7 +291,7 @@ fn a_thermostat_that_is_not_one_is_an_error() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_thermostat_that_does_not_exist_is_an_error() {
     let source = HomeAssistantSource::climate(&url(), &token(), "climate.nothing_here", "x", None);
 
@@ -346,7 +346,7 @@ fn turn_off_and_wait(entity_id: &str) {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_dimmer_that_is_off_reads_zero_with_its_settings() {
     turn_off_and_wait(INSTANT_DIMMER);
 
@@ -363,7 +363,7 @@ fn a_dimmer_that_is_off_reads_zero_with_its_settings() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn setting_the_brightness_gives_the_new_level_and_it_stays() {
     turn_off_and_wait(INSTANT_DIMMER);
     let target = dimmer_target(INSTANT_DIMMER);
@@ -375,7 +375,7 @@ fn setting_the_brightness_gives_the_new_level_and_it_stays() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_brightness_of_zero_turns_the_light_off() {
     turn_off_and_wait(INSTANT_DIMMER);
     let target = dimmer_target(INSTANT_DIMMER);
@@ -388,7 +388,7 @@ fn a_brightness_of_zero_turns_the_light_off() {
 
 // The reply lists a script and not the light, because the light has not changed yet
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn a_dimmer_that_reports_late_gives_nothing_and_changes_later() {
     turn_off_and_wait(SLOW_LEVEL_DIMMER);
 
@@ -402,7 +402,7 @@ fn a_dimmer_that_reports_late_gives_nothing_and_changes_later() {
 }
 
 #[test]
-#[ignore = "needs the test home assistant, run scripts/test-ha.sh"]
+#[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
 fn setting_the_brightness_with_a_wrong_token_is_an_error() {
     let target = HomeAssistantTarget::dimmer(&url(), "not a token", INSTANT_DIMMER);
 
@@ -417,7 +417,7 @@ fn setting_the_brightness_with_a_wrong_token_is_an_error() {
 // tls
 // ---------------------------------------------------------------------------
 
-// home assistant with TLS in front of it, scripts/tls-up.sh starts that, and the certificates are made there
+// home assistant with TLS in front of it, dev/scripts/tls-up.sh starts that, and the certificates are made there
 const TLS_URL: &str = "https://localhost:18443";
 
 fn certificate_path(name: &str) -> String {
@@ -445,7 +445,7 @@ fn tls_error_of(ca_name: Option<&str>) -> String {
 }
 
 #[test]
-#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+#[ignore = "needs the TLS proxy of the test home assistant, run dev/scripts/test-tls.sh"]
 fn a_value_is_read_over_tls_with_the_ca_cert() {
     settle(SWITCH, true);
 
@@ -458,7 +458,7 @@ fn a_value_is_read_over_tls_with_the_ca_cert() {
 }
 
 #[test]
-#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+#[ignore = "needs the TLS proxy of the test home assistant, run dev/scripts/test-tls.sh"]
 fn over_tls_the_address_of_the_server_matches_the_certificate_as_well_as_its_name() {
     settle(SWITCH, true);
 
@@ -471,7 +471,7 @@ fn over_tls_the_address_of_the_server_matches_the_certificate_as_well_as_its_nam
 }
 
 #[test]
-#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+#[ignore = "needs the TLS proxy of the test home assistant, run dev/scripts/test-tls.sh"]
 fn over_tls_a_certificate_of_a_private_authority_is_refused_without_the_ca_cert() {
     let message = tls_error_of(None);
 
@@ -483,7 +483,7 @@ fn over_tls_a_certificate_of_a_private_authority_is_refused_without_the_ca_cert(
 }
 
 #[test]
-#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+#[ignore = "needs the TLS proxy of the test home assistant, run dev/scripts/test-tls.sh"]
 fn over_tls_a_certificate_signed_by_another_authority_is_refused() {
     let message = tls_error_of(Some("other-ca.crt"));
 
@@ -495,7 +495,7 @@ fn over_tls_a_certificate_signed_by_another_authority_is_refused() {
 }
 
 #[test]
-#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+#[ignore = "needs the TLS proxy of the test home assistant, run dev/scripts/test-tls.sh"]
 fn a_toggle_works_over_tls() {
     settle(SWITCH, false);
     let toggle = match toggle_for_tls(SWITCH).with_ca_cert(&certificate_path("ca.crt")) {

@@ -10,7 +10,7 @@ CREATE TABLE readings (
 
 CREATE INDEX readings_by_name_and_time ON readings (name, recorded_at);
 
--- a temperature you can change by hand with scripts/pg-set.sh, six hours of it, one reading a minute
+-- a temperature you can change by hand with dev/scripts/pg-set.sh, six hours of it, one reading a minute
 INSERT INTO readings (recorded_at, name, value)
 SELECT moment, 'temperature', round((21.5 + 2 * sin(extract(epoch FROM moment) / 1800))::numeric, 1)
 FROM generate_series(now() - interval '6 hours', now(), interval '1 minute') AS moment;

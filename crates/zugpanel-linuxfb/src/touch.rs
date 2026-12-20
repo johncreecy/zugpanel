@@ -94,6 +94,20 @@ fn scale_to_screen(raw: i32, raw_minimum: i32, raw_maximum: i32, screen_size: u3
     (fraction.clamp(0.0, 1.0) * f64::from(screen_size)) as f32
 }
 
+// Says why no touchscreen was found
+// A device that could not be read is a problem the user can fix, and no device at all is how a panel with a plain screen is
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn why_no_touchscreen(unreadable_devices: &[String]) -> String {
+    match unreadable_devices.first() {
+        Some(path) => format!(
+            "touch input is off: could not read {path} to look for a touchscreen, the user needs to be in the input group"
+        ),
+        None => {
+            String::from("no touchscreen found, so this panel shows values and cannot be tapped")
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub use linux::watch_touch;
 
@@ -102,16 +116,20 @@ pub fn watch_touch(
     _framebuffer: Framebuffer,
     _on_touch: impl FnMut(Touch) + Send + 'static,
 ) -> Result<(), String> {
-    Err(String::from("touch input needs linux"))
+    Err(String::from("touch input is off: touch input needs linux"))
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use std::io::ErrorKind;
+    use std::path::PathBuf;
     use std::thread;
 
     use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode, SynchronizationCode};
 
-    use super::{Framebuffer, RawTouch, Signal, Touch, TouchTracker, scale_to_screen};
+    use super::{
+        Framebuffer, RawTouch, Signal, Touch, TouchTracker, scale_to_screen, why_no_touchscreen,
+    };
 
     // where one touch axis starts and ends, as the touchscreen reports it
     struct AxisRange {
@@ -214,9 +232,44 @@ mod linux {
         }
     }
 
+    // The input devices that can be opened, and the paths of the ones that cannot for lack of permission
+    fn open_input_devices() -> (Vec<(PathBuf, Device)>, Vec<String>) {
+        let mut devices = Vec::new();
+        let mut unreadable = Vec::new();
+
+        let Ok(entries) = std::fs::read_dir("/dev/input") else {
+            return (devices, unreadable);
+        };
+
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("event"))
+            })
+            .collect();
+        paths.sort();
+
+        for path in paths {
+            match Device::open(&path) {
+                Ok(device) => devices.push((path, device)),
+                Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                    unreadable.push(path.display().to_string());
+                }
+                Err(_) => {}
+            }
+        }
+
+        (devices, unreadable)
+    }
+
     /// The first device that reports a position and a touch, with the ranges of its two axes
     fn find_touchscreen() -> Result<(Device, AxisRange, AxisRange), String> {
-        for (path, device) in evdev::enumerate() {
+        let (devices, unreadable_devices) = open_input_devices();
+
+        for (path, device) in devices {
             let has_touch_button = device
                 .supported_keys()
                 .is_some_and(|keys| keys.contains(KeyCode::BTN_TOUCH));
@@ -242,9 +295,7 @@ mod linux {
             }
         }
 
-        Err(String::from(
-            "no touchscreen found, or no permission to read /dev/input (the user needs to be in the input group)",
-        ))
+        Err(why_no_touchscreen(&unreadable_devices))
     }
 
     fn axis_ranges(
@@ -466,5 +517,26 @@ mod tests {
         ]);
 
         assert!(touches.is_empty());
+    }
+
+    #[test]
+    fn a_panel_with_no_touchscreen_is_told_it_cannot_be_tapped_and_that_is_all() {
+        let message = why_no_touchscreen(&[]);
+
+        assert!(message.contains("cannot be tapped"), "got: {message}");
+        assert!(!message.contains("input group"), "got: {message}");
+    }
+
+    #[test]
+    fn a_device_that_cannot_be_read_is_named_with_the_group_to_join() {
+        let unreadable = [
+            String::from("/dev/input/event4"),
+            String::from("/dev/input/event5"),
+        ];
+
+        let message = why_no_touchscreen(&unreadable);
+
+        assert!(message.contains("/dev/input/event4"), "got: {message}");
+        assert!(message.contains("input group"), "got: {message}");
     }
 }

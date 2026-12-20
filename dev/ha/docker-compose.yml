@@ -1,5 +1,5 @@
 # A real Home Assistant for testing zugpanel, with throwaway data and dummy entities
-# Start it with scripts/ha-up.sh
+# Start it with dev/scripts/ha-up.sh
 services:
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:2026.12.2

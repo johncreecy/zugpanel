@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes the certificates of the TLS test harness, it runs inside a throwaway alpine container
-# (scripts/tls-up.sh starts it), because a Mac has an old openssl
+# (dev/scripts/tls-up.sh starts it), because a Mac has an old openssl
 #
 # They go to /out, which is dev/tls/certs on this computer
 #   ca.crt        the certificate authority that signed the certificate of the server, for ca_cert

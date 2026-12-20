@@ -1,5 +1,5 @@
 // Tests against the test Prometheus, which has TLS in front of it
-// Start it with scripts/tls-up.sh, scripts/test-tls.sh does that and runs these
+// Start it with dev/scripts/tls-up.sh, dev/scripts/test-tls.sh does that and runs these
 
 use zugpanel_data::{CurrentValueSource, HistoryPoint, HistoryRequest};
 use zugpanel_prometheus::PrometheusSource;
@@ -30,7 +30,7 @@ fn error_of(ca_name: Option<&str>) -> String {
 }
 
 #[test]
-#[ignore = "needs the test prometheus, run scripts/test-tls.sh"]
+#[ignore = "needs the test prometheus, run dev/scripts/test-tls.sh"]
 fn a_query_is_answered_over_tls_with_the_ca_cert() {
     // the test prometheus scrapes itself, so it is up
     let reading = match source(TLS_URL, "up", Some("ca.crt")).current_value() {
@@ -43,7 +43,7 @@ fn a_query_is_answered_over_tls_with_the_ca_cert() {
 }
 
 #[test]
-#[ignore = "needs the test prometheus, run scripts/test-tls.sh"]
+#[ignore = "needs the test prometheus, run dev/scripts/test-tls.sh"]
 fn the_address_of_the_server_matches_the_certificate_as_well_as_its_name() {
     let reading = source("https://127.0.0.1:19443", "up", Some("ca.crt")).current_value();
 
@@ -51,7 +51,7 @@ fn the_address_of_the_server_matches_the_certificate_as_well_as_its_name() {
 }
 
 #[test]
-#[ignore = "needs the test prometheus, run scripts/test-tls.sh"]
+#[ignore = "needs the test prometheus, run dev/scripts/test-tls.sh"]
 fn history_comes_over_tls_too() {
     // the test prometheus has only just started, so the range has few points, but it has some
     let request = HistoryRequest {
@@ -68,7 +68,7 @@ fn history_comes_over_tls_too() {
 }
 
 #[test]
-#[ignore = "needs the test prometheus, run scripts/test-tls.sh"]
+#[ignore = "needs the test prometheus, run dev/scripts/test-tls.sh"]
 fn a_certificate_of_a_private_authority_is_refused_without_the_ca_cert() {
     let message = error_of(None);
 
@@ -80,7 +80,7 @@ fn a_certificate_of_a_private_authority_is_refused_without_the_ca_cert() {
 }
 
 #[test]
-#[ignore = "needs the test prometheus, run scripts/test-tls.sh"]
+#[ignore = "needs the test prometheus, run dev/scripts/test-tls.sh"]
 fn a_certificate_signed_by_another_authority_is_refused() {
     let message = error_of(Some("other-ca.crt"));
 
@@ -92,7 +92,7 @@ fn a_certificate_signed_by_another_authority_is_refused() {
 }
 
 #[test]
-#[ignore = "needs the test prometheus, run scripts/test-tls.sh"]
+#[ignore = "needs the test prometheus, run dev/scripts/test-tls.sh"]
 fn plain_http_to_the_tls_port_is_an_error() {
     let message = match source("http://localhost:19443", "up", None).current_value() {
         Ok(reading) => panic!("expected an error, got {}", reading.value),

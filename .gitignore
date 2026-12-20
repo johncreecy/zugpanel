@@ -2,6 +2,10 @@ target/
 .env
 .env.*
 *.local.yaml
+# the certificate authorities of your own, named by ca_cert, they are copied to the pis with the config
+config/fleet.local.txt
+config/*.pem
+config/*.crt
 config/local.yaml
 .vscode/
 .DS_Store
@@ -26,5 +30,5 @@ dev/postgres/tls/
 # the certificates of the TLS test harness, made when it starts
 dev/tls/certs/
 
-# release binaries built by scripts/build.sh
+# release binaries built by dev/scripts/build.sh
 out/

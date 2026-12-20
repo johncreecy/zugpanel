@@ -1,5 +1,5 @@
 # A real PostgreSQL for testing zugpanel, with throwaway data
-# Start it with scripts/pg-up.sh
+# Start it with dev/scripts/pg-up.sh
 services:
   postgres:
     image: postgres:17-alpine
@@ -34,7 +34,7 @@ services:
       retries: 30
       start_period: 3s
 
-# made by scripts/pg-up.sh before the server starts, and kept when it stops so ca.crt on this computer stays the right one
+# made by dev/scripts/pg-up.sh before the server starts, and kept when it stops so ca.crt on this computer stays the right one
 volumes:
   tls:
     external: true

@@ -1,6 +1,22 @@
 # Installing zugpanel on a Raspberry Pi
 
-For a Raspberry Pi running Raspberry Pi OS Lite (no desktop), with a screen on the HDMI or DSI port. If your Pi boots to a desktop, read [If your Pi boots to a desktop](#if-your-pi-boots-to-a-desktop) first.
+## The quick way
+
+For a Raspberry Pi running Raspberry Pi OS Lite (no desktop). If your Pi boots to a desktop, read [If your Pi boots to a desktop](#if-your-pi-boots-to-a-desktop) first.
+
+On the Pi, run this. It does everything on this page for you:
+
+```
+curl -fsSL https://github.com/johncreecy/zugpanel/releases/latest/download/install.sh | bash
+```
+
+It downloads the newest release, checks it, makes the `zugpanel` user and `/opt/zugpanel`, puts in a starter config and starts the service. The [README](README.md) says what to do next, and how to read the script before you run it.
+
+## The same steps by hand
+
+The rest of this page does what that command does, one step at a time, for when you want to see each one, or the one line cannot be used.
+
+The Pi has a screen on the HDMI or DSI port.
 
 ## 1. Get the program
 
@@ -11,37 +27,47 @@ VERSION=v0.1.0
 ARCH=arm64
 BASE=https://github.com/johncreecy/zugpanel/releases/download/$VERSION
 
-mkdir -p ~/zugpanel/config && cd ~/zugpanel
-curl -fL -O $BASE/zugpanel-linuxfb-linux-$ARCH -O $BASE/zugpanel.service -O $BASE/SHA256SUMS
+mkdir -p /tmp/zugpanel-install && cd /tmp/zugpanel-install
+curl -fL -O $BASE/zugpanel-linuxfb-linux-$ARCH -O $BASE/zugpanel.service -O $BASE/prepare-pi.sh -O $BASE/starter.yaml -O $BASE/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
-mv zugpanel-linuxfb-linux-$ARCH zugpanel-linuxfb && chmod +x zugpanel-linuxfb
 ```
 
-The checksum line must say `OK`.
+Every line must say `OK`.
 
-## 2. Your secrets
+## 2. The user and the folder
 
-Tokens and passwords never go in the config file. Put them in `~/zugpanel/.env.pi`, readable by you only:
-
-```
-nano ~/zugpanel/.env.pi      # HA_TOKEN=...   POSTGRES_PASSWORD=...
-chmod 600 ~/zugpanel/.env.pi
-```
-
-## 3. Your config
+zugpanel runs as a user of its own, `zugpanel`, that has no password and cannot log in. It is only in the groups that let it draw on the screen (`video`) and read the touch screen (`input`). Its folder is `/opt/zugpanel`, and you are put in its group so you can change the config and the secrets without `sudo`.
 
 ```
-curl -fL -o config/local.yaml https://raw.githubusercontent.com/johncreecy/zugpanel/main/config/example.yaml
-nano config/local.yaml
-./zugpanel-linuxfb --check config/local.yaml
+sudo bash prepare-pi.sh $USER
 ```
 
-`--check` prints `ok: ...` when the file is good, and the problem when it is not. It does not need your secrets.
+Log out and in again once, so your new group counts. That script is short, read it if you want to see exactly what it does. By hand it is a `useradd --system`, a `usermod` for the groups, a folder with the `zugpanel` group on it, and an empty `.env.pi` that only the owner and the group can read.
 
-## 4. Run it as a service
+## 3. Put the files in place
+
+This is for a first install: the starter config replaces any `local.yaml` that is there. To update, only the first line is needed.
 
 ```
-sed -e "s#@USER@#$USER#g" -e "s#@FOLDER@#$HOME/zugpanel#g" zugpanel.service | sudo tee /etc/systemd/system/zugpanel.service > /dev/null
+sudo install -o zugpanel -g zugpanel -m 755 zugpanel-linuxfb-linux-$ARCH /opt/zugpanel/zugpanel-linuxfb
+sudo install -o zugpanel -g zugpanel -m 664 starter.yaml /opt/zugpanel/config/local.yaml
+/opt/zugpanel/zugpanel-linuxfb --check /opt/zugpanel/config/local.yaml
+```
+
+`--check` prints `ok: ...` when the file is good, and the problem when it is not. It does not need your secrets. The starter config shows a Help page and an Info page, and is what you edit to show your own data. `config/example.yaml` in this repository explains every setting.
+
+## 4. Your secrets
+
+Tokens and passwords never go in the config file. Put them in `/opt/zugpanel/.env.pi`, which only you and the panel can read:
+
+```
+nano /opt/zugpanel/.env.pi      # HA_TOKEN=...   POSTGRES_PASSWORD=...
+```
+
+## 5. Run it as a service
+
+```
+sed -e "s#@USER@#zugpanel#g" -e "s#@FOLDER@#/opt/zugpanel#g" zugpanel.service | sudo tee /etc/systemd/system/zugpanel.service > /dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable --now zugpanel
 ```
@@ -67,7 +93,7 @@ You can check that the Pi has a framebuffer to draw on with `ls /dev/fb0`. A scr
 
 ## Changing the config
 
-Edit `~/zugpanel/config/local.yaml`. Within a few seconds the panel notices, loads the new file and restarts itself to run it. No `systemctl` needed.
+Edit `/opt/zugpanel/config/local.yaml`. Within a few seconds the panel notices, loads the new file and restarts itself to run it. No `systemctl` needed.
 
 A config that does not load when the panel starts is shown on the screen, in red, with the reason. The panel stays there, looks at the file every second, and starts by itself when it loads.
 
@@ -79,21 +105,21 @@ Every config file starts with a `version`. Raise it each time you change the fil
 
 Every source can use TLS. For Home Assistant and Prometheus end `url` with `https://`, for PostgreSQL it is the default. The certificate of the server and its host name are always checked.
 
-A certificate from a public authority needs nothing more. For one from your own authority, copy the certificate of that authority to the Pi, in pem format, and name it with `ca_cert` on the source. One file can serve all three sources, when one authority signed all three certificates. With `ca_cert` only that authority is trusted. The file is read when the config loads, so a file that is missing is an error of the config.
+A certificate from a public authority needs nothing more. For one from your own authority, copy the certificate of that authority to `/opt/zugpanel/config/` on the Pi, in pem format, and name it with `ca_cert` on the source. One file can serve all three sources, when one authority signed all three certificates. With `ca_cert` only that authority is trusted. The file is read when the config loads, so a file that is missing is an error of the config.
 
 ```
 sources:
   home:
     kind: homeassistant
     url: https://home.example.lan:8123
-    ca_cert: /home/pi/zugpanel/config/home-ca.pem
+    ca_cert: /opt/zugpanel/config/home-ca.pem
 ```
 
 The name in the url must be one the certificate is made for. An address in the url needs a certificate for that address.
 
 ### PostgreSQL
 
-The server needs `ssl = on` in `postgresql.conf`, with a certificate and a key. A database with no TLS is connected to by ending the url with `?sslmode=disable`. Anyone on the network can then read the queries and the answers, and the password is sent in a way that is easy to listen in on.
+The server needs `ssl = on` in `postgresql.conf`, with a certificate and a key. A database with no TLS is connected to by ending the url with `?sslmode=disable`. Anyone on the network can then read the queries and the answers, and the password too unless the server uses `scram-sha-256`.
 
 ## Several Pis
 
@@ -101,14 +127,16 @@ Keep the layouts in a git repository, one file per Pi, and copy them out:
 
 ```
 for pi in zp-hall zp-kitchen; do
-  rsync layouts/$pi.yaml $pi:zugpanel/config/local.yaml
+  rsync layouts/$pi.yaml $pi:/opt/zugpanel/config/local.yaml
 done
 ```
 
-With this repository checked out, `scripts/push-config.sh zp-hall zp-kitchen` (or `all`, for the Pis in `ZUGPANEL_PIS`) does the same and more: each Pi gets `config/<its name>.local.yaml` (or `config/local.yaml`), has its own program check the file first, so a file that is not good is never installed, and then waits for the panel to say it runs the new config.
+With this repository checked out, `scripts/push-config.sh zp-hall zp-kitchen` (or `all`, for the Pis in your fleet inventory, see the [README](README.md)) does the same and more: each Pi gets `config/<its name>.local.yaml` (or `config/local.yaml`), has its own program check the file first, so a file that is not good is never installed, and then waits for the panel to say it runs the new config.
 
-To see which config each Pi runs, compare the `fingerprint` that `--check` prints with `zugpanel_config_loaded` on its `/metrics` page (turn metrics on with `metrics: listen: 0.0.0.0:8082` in the config).
+`scripts/update-fleet.sh` puts a release on all the Pis of the inventory, see the [README](README.md).
+
+To see which config each Pi runs, compare the `fingerprint` that `--check` prints with `zugpanel_config_loaded` on its `/metrics` page (turn metrics on with `metrics: listen: <the address of the Pi>:8082` in the config, see [SECURITY.md](SECURITY.md)).
 
 ## Updating the program
 
-Repeat step 1 with the new `VERSION`, then `sudo systemctl restart zugpanel`.
+Repeat step 1 with the new `VERSION`, then the first line of step 3 (the program only, your config stays), then `sudo systemctl restart zugpanel`. The one line install of the [README](README.md) does all of that when it is run again, and so does `scripts/install-pi.sh <pi>` from a computer with this repository.

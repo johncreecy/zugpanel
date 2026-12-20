@@ -31,13 +31,13 @@ release_folder="target/pi-releases"
 
 print_usage() {
   echo "Usage:"
-  echo "  scripts/run-pi.sh zugpanel2             # single pi"
-  echo "  scripts/run-pi.sh zugpanel zugpanel2    # multi pi"
-  echo "  scripts/run-pi.sh all                   # all pis in ZUGPANEL_PIS"
-  echo "  scripts/run-pi.sh --no-run zugpanel2    # copy only"
-  echo "  scripts/run-pi.sh --service zugpanel2   # copy, then install and (re)start the systemd service, asks for sudo on the pi"
-  echo "  scripts/run-pi.sh --latest --service zugpanel2          # deploy the newest GitHub release, a pre-release too, nothing is built here"
-  echo "  scripts/run-pi.sh --release=v0.0.6 --service zugpanel2  # deploy that release, needs the gh tool, logged in"
+  echo "  dev/scripts/run-pi.sh zugpanel2             # single pi"
+  echo "  dev/scripts/run-pi.sh zugpanel zugpanel2    # multi pi"
+  echo "  dev/scripts/run-pi.sh all                   # all pis in ZUGPANEL_PIS"
+  echo "  dev/scripts/run-pi.sh --no-run zugpanel2    # copy only"
+  echo "  dev/scripts/run-pi.sh --service zugpanel2   # copy, then install and (re)start the systemd service, asks for sudo on the pi"
+  echo "  dev/scripts/run-pi.sh --latest --service zugpanel2          # deploy the newest GitHub release, a pre-release too, nothing is built here"
+  echo "  dev/scripts/run-pi.sh --release=v0.0.6 --service zugpanel2  # deploy that release, needs the gh tool, logged in"
   echo "  a pi with a config/<its name>.local.yaml gets that file, the others get config/local.yaml"
   echo "  each pi is asked what it is (aarch64 or armv7l), and only the builds that are needed are made"
 }
@@ -136,7 +136,7 @@ build_for_the_pis() {
     if [ -n "$release_tag" ]; then
       download_release_build "$pi_architecture"
     else
-      ARCH="$pi_architecture" scripts/build-pi.sh
+      ARCH="$pi_architecture" dev/scripts/build-pi.sh
     fi
   done
 }
@@ -339,7 +339,7 @@ deploy_to_pi() {
 main() {
   read_pis_from_arguments "$@"
 
-  cd "$(dirname "$0")/.."
+  cd "$(dirname "$0")/../.."
 
   if [ -n "$release_tag" ]; then
     if [ "$binary_name" != "zugpanel-linuxfb" ]; then

@@ -149,7 +149,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let _ = tap_sender.send(event);
     });
     if let Err(message) = touch_started {
-        eprintln!("touch input is off: {message}");
+        eprintln!("{message}");
     }
 
     let mut frame_stats = FrameStats::new(uptime, config.version.clone(), config_modified());

@@ -1,0 +1,14 @@
+# The Pis of your fleet, one on each line, for scripts/update-fleet.sh
+# Copy this file to config/fleet.local.txt and put your own Pis in it, git ignores that one
+#
+# A line is the name of a Pi, the way ssh knows it, then optionally what release it should run:
+#
+#   zp-hall                 follows the release you ask for, the newest one unless you say another
+#   zp-kitchen v0.1.0       stays on v0.1.0, whatever release you ask for
+#   zp-garage hold          is left alone, it is not looked at or changed
+#
+# Lines that start with # and empty lines are ignored
+
+zp-hall
+zp-kitchen v0.1.0
+zp-garage hold

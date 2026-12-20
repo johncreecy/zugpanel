@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the live tests against the test PostgreSQL, which is started first if needed
-# It is left running afterwards, scripts/pg-down.sh stops it
+# It is left running afterwards, dev/scripts/pg-down.sh stops it
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 ./scripts/pg-up.sh
 

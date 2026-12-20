@@ -2,14 +2,34 @@
 
 set -euo pipefail
 
-# the pis that "all" means, set ZUGPANEL_PIS in your shell, like ZUGPANEL_PIS="zugpanel1 zugpanel2"
+# the inventory of the fleet, and the reading of it, are shared with update-fleet.sh
+source "$(dirname "$0")/fleet-inventory.sh"
+
+# the pis that "all" means: the ones in the inventory of the fleet that are not held, or else ZUGPANEL_PIS
 known_pis_as_text="${ZUGPANEL_PIS:-}"
 read -ra known_pis <<< "$known_pis_as_text"
 
-pi_folder="zugpanel"
-pi_binary_path="$pi_folder/zugpanel-linuxfb"
-pi_config_path="$pi_folder/config/local.yaml"
-pi_new_config_path="$pi_folder/config/local.yaml.new"
+# the Pis of the inventory, without the ones that are held, when there is an inventory
+use_inventory_for_all() {
+  local index
+
+  if [ ! -f "$inventory_path" ]; then
+    return 0
+  fi
+
+  read_inventory
+  known_pis=()
+  for index in "${!pi_names[@]}"; do
+    if [ "${pi_pins[$index]}" != hold ]; then
+      known_pis+=("${pi_names[$index]}")
+    fi
+  done
+}
+
+# where zugpanel is on a pi, found for each pi: /opt/zugpanel where install-pi.sh or install.sh put it, else ~/zugpanel
+pi_folder=""
+pi_config_path=""
+pi_new_config_path=""
 local_config_path="config/local.yaml"
 
 wait_for_reload=true
@@ -18,12 +38,12 @@ seconds_to_wait=40
 
 print_usage() {
   echo "Sends a changed config to running panels, they restart themselves to run it."
-  echo "The program and the service are not touched, use scripts/run-pi.sh for those."
+  echo "The program and the service are not touched, use scripts/install-pi.sh for those."
   echo
   echo "Usage:"
   echo "  scripts/push-config.sh zugpanel2             # single pi"
   echo "  scripts/push-config.sh zugpanel zugpanel2    # multi pi"
-  echo "  scripts/push-config.sh all                   # all pis in ZUGPANEL_PIS"
+  echo "  scripts/push-config.sh all                   # all pis in config/fleet.local.txt, or in ZUGPANEL_PIS"
   echo "  scripts/push-config.sh --no-wait zugpanel2   # do not wait for the panel to say it runs the new config"
   echo
   echo "  a pi with a config/<its name>.local.yaml gets that file, the others get config/local.yaml"
@@ -47,8 +67,9 @@ read_pis_from_arguments() {
         wait_for_reload=false
         ;;
       all)
+        use_inventory_for_all
         if [ ${#known_pis[@]} -eq 0 ]; then
-          echo "all needs the pis in ZUGPANEL_PIS, like ZUGPANEL_PIS=\"zugpanel1 zugpanel2\"" >&2
+          echo "all needs the pis of your fleet, list them in config/fleet.local.txt (see config/fleet.example.txt) or set ZUGPANEL_PIS, like ZUGPANEL_PIS=\"zugpanel1 zugpanel2\"" >&2
           exit 2
         fi
         pis_to_update+=("${known_pis[@]}")
@@ -63,6 +84,19 @@ read_pis_from_arguments() {
         ;;
     esac
   done
+}
+
+# says where zugpanel is on the pi, and sets the paths of its config files
+find_folder_on_pi() {
+  local pi_name=$1
+
+  if ! pi_folder=$(ssh -o BatchMode=yes "$pi_name" 'if [ -d /opt/zugpanel ]; then echo /opt/zugpanel; else echo "$HOME/zugpanel"; fi'); then
+    echo "    could not reach $pi_name over ssh" >&2
+    return 1
+  fi
+
+  pi_config_path="$pi_folder/config/local.yaml"
+  pi_new_config_path="$pi_folder/config/local.yaml.new"
 }
 
 # the config a pi gets, its own when it has one
@@ -109,7 +143,7 @@ check_new_config_on_pi() {
   local config_path=$2
   local check_output
 
-  if ! ssh "$pi_name" "mkdir -p ~/$pi_folder/config"; then
+  if ! ssh "$pi_name" "mkdir -p $pi_folder/config"; then
     echo "    could not reach $pi_name" >&2
     return 1
   fi
@@ -119,10 +153,10 @@ check_new_config_on_pi() {
     return 1
   fi
 
-  if ! check_output=$(ssh "$pi_name" "cd ~/$pi_folder && ./zugpanel-linuxfb --check config/local.yaml.new" 2>&1); then
+  if ! check_output=$(ssh "$pi_name" "cd $pi_folder && ./zugpanel-linuxfb --check config/local.yaml.new" 2>&1); then
     echo "    the program on $pi_name does not accept $config_path, nothing was changed:" >&2
     echo "$check_output" | sed 's/^/      /' >&2
-    ssh "$pi_name" "rm -f ~/$pi_new_config_path" || true
+    ssh "$pi_name" "rm -f $pi_new_config_path" || true
     return 1
   fi
 
@@ -134,7 +168,7 @@ check_new_config_on_pi() {
 install_new_config_on_pi() {
   local pi_name=$1
 
-  if ! ssh "$pi_name" "mv ~/$pi_new_config_path ~/$pi_config_path"; then
+  if ! ssh "$pi_name" "mv $pi_new_config_path $pi_config_path"; then
     echo "    could not put the new config in place on $pi_name" >&2
     return 1
   fi
@@ -176,6 +210,8 @@ update_pi() {
   local running_fingerprint=""
   local new_fingerprint
 
+  find_folder_on_pi "$pi_name" || return 1
+
   config_path=$(config_file_for_pi "$pi_name")
   if [ ! -f "$config_path" ]; then
     echo "    no $config_path, copy config/example.yaml to it and fill in your values" >&2
@@ -192,7 +228,7 @@ update_pi() {
 
   if [ -n "$running_fingerprint" ] && [ "$running_fingerprint" = "$new_fingerprint" ]; then
     echo "    the panel already runs this config, nothing to do"
-    ssh "$pi_name" "rm -f ~/$pi_new_config_path" || true
+    ssh "$pi_name" "rm -f $pi_new_config_path" || true
     return 0
   fi
 

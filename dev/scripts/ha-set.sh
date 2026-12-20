@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Changes a value in the test home assistant, so a running panel can be watched reacting
 #
-#   scripts/ha-set.sh input_number.test_number 80
-#   scripts/ha-set.sh input_boolean.test_switch on
-#   scripts/ha-set.sh sensor.fake_temp 21.5 C     # a made up entity, its name has to start with fake_, the unit is optional
+#   dev/scripts/ha-set.sh input_number.test_number 80
+#   dev/scripts/ha-set.sh input_boolean.test_switch on
+#   dev/scripts/ha-set.sh sensor.fake_temp 21.5 C     # a made up entity, its name has to start with fake_, the unit is optional
 #
 # A made up entity has no device behind it and is gone when home assistant restarts
 # The fake_ rule keeps a typo from overwriting a real entity
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 URL="${HA_TEST_URL:-http://127.0.0.1:18123}"
 
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-  echo "Usage: scripts/ha-set.sh <entity> <value> [unit]" >&2
+  echo "Usage: dev/scripts/ha-set.sh <entity> <value> [unit]" >&2
   exit 2
 fi
 

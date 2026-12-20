@@ -1,6 +1,7 @@
 # The zugpanel service for a Pi that boots to the console (Raspberry Pi OS Lite)
 #
-# scripts/run-pi.sh --service <pi> fills in @USER@ and @FOLDER@ and installs this as /etc/systemd/system/zugpanel.service
+# scripts/install-pi.sh <pi> fills in @USER@ and @FOLDER@ and installs this as /etc/systemd/system/zugpanel.service
+# (dev/scripts/run-pi.sh --service <pi> does the same for a program built on this machine)
 #
 # The screen: the kernel console draws on the same framebuffer
 #   - Conflicts with getty on tty1, so no login prompt is started there

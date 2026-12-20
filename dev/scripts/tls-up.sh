@@ -3,7 +3,7 @@
 # They listen on 127.0.0.1:18443 (home assistant) and 127.0.0.1:19443 (prometheus)
 # The certificates are made the first time, in dev/tls/certs
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 # the test home assistant is what the proxy leads to
 ./scripts/ha-up.sh

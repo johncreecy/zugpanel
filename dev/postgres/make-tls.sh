@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes the certificates the test PostgreSQL needs for TLS, it runs inside a throwaway alpine container
-# (scripts/pg-up.sh starts it), because the postgres image has no openssl and a Mac has an old one
+# (dev/scripts/pg-up.sh starts it), because the postgres image has no openssl and a Mac has an old one
 #
 # /certs is a docker volume that the server reads: its own certificate and key
 # /hostcerts is dev/postgres/tls on this computer, it gets the certificates that are not secret

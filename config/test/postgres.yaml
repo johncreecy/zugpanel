@@ -1,4 +1,4 @@
-# Tiles for the test postgres, scripts/run-pg.sh uses this one
+# Tiles for the test postgres, dev/scripts/run-pg.sh uses this one
 # The data is made in dev/postgres/init, the password is the POSTGRES_PASSWORD that run-pg.sh sets
 
 version: 0.1
@@ -10,11 +10,11 @@ sources:
   database:
     kind: postgres
     url: postgres://zugpanel_reader@127.0.0.1:15432/zugpanel
-    # the test server has a certificate of its own authority, scripts/pg-up.sh makes it
+    # the test server has a certificate of its own authority, dev/scripts/pg-up.sh makes it
     ca_cert: dev/postgres/tls/ca.crt
 
 tiles:
-  # the last reading in a table, change it with scripts/pg-set.sh temperature 25.5
+  # the last reading in a table, change it with dev/scripts/pg-set.sh temperature 25.5
   - label: Temperature
     source: database
     query: >-

@@ -1,4 +1,4 @@
-// Tests against the test postgres, start it with scripts/test-pg.sh
+// Tests against the test postgres, start it with dev/scripts/test-pg.sh
 // They only read, the test database has a role that can only read
 
 use std::time::Duration;
@@ -6,7 +6,7 @@ use std::time::Duration;
 use zugpanel_data::{CurrentValueSource, HistoryPoint, HistoryRequest};
 use zugpanel_postgres::PostgresSource;
 
-const IGNORE_REASON: &str = "needs the test postgres, run scripts/test-pg.sh";
+const IGNORE_REASON: &str = "needs the test postgres, run dev/scripts/test-pg.sh";
 
 fn url() -> String {
     std::env::var("PG_TEST_URL")
@@ -15,7 +15,7 @@ fn url() -> String {
 
 const PASSWORD: &str = "zugpanel-test-password";
 
-// A certificate that scripts/pg-up.sh made, the test server has one signed by its own authority
+// A certificate that dev/scripts/pg-up.sh made, the test server has one signed by its own authority
 fn certificate_path(name: &str) -> String {
     format!(
         "{}/../../dev/postgres/tls/{name}",
@@ -81,7 +81,7 @@ fn history_error_of(query: &str) -> String {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_query_gives_its_number_with_the_label_and_unit() {
     let reading = match source("select 42.5::float8", None).current_value() {
         Ok(reading) => reading,
@@ -94,7 +94,7 @@ fn a_query_gives_its_number_with_the_label_and_unit() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn the_whole_number_types_and_floats_are_accepted() {
     assert_eq!(value_of("select 7::int2"), Ok(7.0));
     assert_eq!(value_of("select 70000::int4"), Ok(70000.0));
@@ -104,7 +104,7 @@ fn the_whole_number_types_and_floats_are_accepted() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn the_latest_reading_in_a_table_can_be_read() {
     let query =
         "select value from readings where name = 'temperature' order by recorded_at desc limit 1";
@@ -118,7 +118,7 @@ fn the_latest_reading_in_a_table_can_be_read() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn numeric_is_refused_with_a_hint_to_cast_it() {
     let message = error_of("select 1.5::numeric");
 
@@ -127,7 +127,7 @@ fn numeric_is_refused_with_a_hint_to_cast_it() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn text_is_refused() {
     let message = error_of("select 'hello'::text");
 
@@ -135,7 +135,7 @@ fn text_is_refused() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn null_is_an_error_not_zero() {
     let message = error_of("select null::float8");
 
@@ -143,7 +143,7 @@ fn null_is_an_error_not_zero() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_number_that_is_not_finite_is_an_error() {
     let message = error_of("select 'NaN'::float8");
 
@@ -151,7 +151,7 @@ fn a_number_that_is_not_finite_is_an_error() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn no_rows_says_there_is_no_data() {
     let message = error_of("select value from readings where name = 'nothing like this'");
 
@@ -159,7 +159,7 @@ fn no_rows_says_there_is_no_data() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn more_than_one_row_is_an_error_that_suggests_limit() {
     let message = error_of("select value from readings where name = 'temperature'");
 
@@ -168,7 +168,7 @@ fn more_than_one_row_is_an_error_that_suggests_limit() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn more_than_one_column_is_an_error() {
     let message = error_of("select 1::float8, 2::float8");
 
@@ -176,7 +176,7 @@ fn more_than_one_column_is_an_error() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_mistake_in_the_query_gives_the_message_of_the_database() {
     let message = error_of("select value from a_table_that_is_not_there");
 
@@ -188,7 +188,7 @@ fn a_mistake_in_the_query_gives_the_message_of_the_database() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_wrong_password_is_an_error() {
     let source = match PostgresSource::new(
         &url(),
@@ -211,7 +211,7 @@ fn a_wrong_password_is_an_error() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn the_connection_cannot_write() {
     let message =
         error_of("insert into readings (name, value) values ('sneaky', 1) returning value");
@@ -220,7 +220,7 @@ fn the_connection_cannot_write() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_query_cannot_switch_off_the_read_only_transaction_to_write() {
     // tries to turn read only off, and then to write in the same statement
     let message = error_of(
@@ -231,7 +231,7 @@ fn a_query_cannot_switch_off_the_read_only_transaction_to_write() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn nothing_was_written_by_the_refused_queries() {
     let query = "select count(*)::int4 from readings where name = 'sneaky'";
 
@@ -239,7 +239,7 @@ fn nothing_was_written_by_the_refused_queries() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_slow_query_is_stopped() {
     let started = std::time::Instant::now();
 
@@ -250,7 +250,7 @@ fn a_slow_query_is_stopped() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_lost_connection_is_opened_again() {
     let victim = source("select 42::float8", None);
     assert!(victim.current_value().is_ok());
@@ -274,7 +274,7 @@ fn a_lost_connection_is_opened_again() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_connection_is_reused_between_reads() {
     let source = source(
         "select count(*)::int4 from pg_stat_activity where usename = 'zugpanel_reader'",
@@ -295,7 +295,7 @@ fn a_connection_is_reused_between_reads() {
 const WAVE: &str = "select t, 50 + 40 * sin(extract(epoch from t) / 60) from generate_series($1::timestamptz, now(), ($2::float8 * interval '1 second')) as t";
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_uses_the_start_time_and_the_step() {
     let points = match history_of(WAVE, 600) {
         Ok(points) => points,
@@ -320,7 +320,7 @@ fn history_uses_the_start_time_and_the_step() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_can_come_from_a_table_with_only_the_start_time() {
     let query = "select recorded_at, value from readings where name = 'temperature' and recorded_at > $1 order by recorded_at";
 
@@ -339,7 +339,7 @@ fn history_can_come_from_a_table_with_only_the_start_time() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_needs_no_parameters() {
     let query =
         "select now() - interval '2 minutes', 1.0::float8 union all select now(), 3.0::float8";
@@ -355,7 +355,7 @@ fn history_needs_no_parameters() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_is_oldest_first_whatever_order_the_query_gives() {
     let query = "select now(), 3.0::float8 union all select now() - interval '2 minutes', 1.0::float8 union all select now() - interval '1 minute', 2.0::float8";
 
@@ -369,7 +369,7 @@ fn history_is_oldest_first_whatever_order_the_query_gives() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_skips_rows_with_no_number() {
     let query =
         "select now() - interval '1 minute', null::float8 union all select now(), 5.0::float8";
@@ -384,7 +384,7 @@ fn history_skips_rows_with_no_number() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_with_no_rows_is_empty_not_an_error() {
     let points = history_of("select now(), 1.0::float8 where false", 600);
 
@@ -392,7 +392,7 @@ fn history_with_no_rows_is_empty_not_an_error() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_needs_two_columns() {
     let message = history_error_of("select now()");
 
@@ -400,7 +400,7 @@ fn history_needs_two_columns() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_needs_a_time_in_the_first_column() {
     let message = history_error_of("select 1.0::float8, 2.0::float8");
 
@@ -408,7 +408,7 @@ fn history_needs_a_time_in_the_first_column() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_refuses_a_numeric_column_with_a_hint() {
     let message = history_error_of("select now(), 1.5::numeric");
 
@@ -416,7 +416,7 @@ fn history_refuses_a_numeric_column_with_a_hint() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_with_a_parameter_of_the_wrong_type_says_how_to_cast() {
     let message = history_error_of("select now(), 1.0::float8 where $1 = 'x'");
 
@@ -424,7 +424,7 @@ fn history_with_a_parameter_of_the_wrong_type_says_how_to_cast() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_cannot_write_either() {
     let message = history_error_of(
         "insert into readings (name, value) values ('sneaky', 1) returning recorded_at, value",
@@ -434,7 +434,7 @@ fn history_cannot_write_either() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn history_and_the_current_value_share_one_connection() {
     let source = source("select 42::float8", Some("select now(), 1.0::float8"));
     let request = HistoryRequest {
@@ -492,7 +492,7 @@ fn error_of_connecting(url: &str, ca_cert: Option<&str>) -> String {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_connection_is_encrypted_unless_the_url_says_otherwise() {
     let ca = certificate_path("ca.crt");
 
@@ -500,7 +500,7 @@ fn a_connection_is_encrypted_unless_the_url_says_otherwise() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn sslmode_disable_connects_without_encryption() {
     let ca = certificate_path("ca.crt");
 
@@ -511,7 +511,7 @@ fn sslmode_disable_connects_without_encryption() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn sslmode_prefer_encrypts_when_the_server_can() {
     let ca = certificate_path("ca.crt");
 
@@ -522,7 +522,7 @@ fn sslmode_prefer_encrypts_when_the_server_can() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn the_host_name_localhost_matches_the_certificate() {
     let ca = certificate_path("ca.crt");
     let by_name = url().replace("127.0.0.1", "localhost");
@@ -531,7 +531,7 @@ fn the_host_name_localhost_matches_the_certificate() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_certificate_no_public_authority_signed_is_refused_and_ca_cert_is_the_hint() {
     let message = error_of_connecting(&url(), None);
 
@@ -540,7 +540,7 @@ fn a_certificate_no_public_authority_signed_is_refused_and_ca_cert_is_the_hint()
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_certificate_signed_by_another_authority_is_refused() {
     let other = certificate_path("other-ca.crt");
 
@@ -550,7 +550,7 @@ fn a_certificate_signed_by_another_authority_is_refused() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_certificate_for_another_host_name_is_refused() {
     let ca = certificate_path("ca.crt");
     // the name in the url is checked against the certificate, the address is where the connection goes
@@ -567,7 +567,7 @@ fn a_certificate_for_another_host_name_is_refused() {
 }
 
 #[test]
-#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+#[ignore = "needs the test postgres, run dev/scripts/test-pg.sh"]
 fn a_ca_cert_file_that_is_missing_is_an_error_when_the_source_is_made() {
     let source = match PostgresSource::new(&url(), Some(PASSWORD), "select 1", None, "x", None) {
         Ok(source) => source,

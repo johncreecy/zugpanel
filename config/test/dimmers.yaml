@@ -1,4 +1,4 @@
-# Dimmers for the test home assistant, scripts/run-ha.sh dimmers uses this one
+# Dimmers for the test home assistant, dev/scripts/run-ha.sh dimmers uses this one
 # The entities are made up in dev/ha/config
 
 version: 0.1

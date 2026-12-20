@@ -1,8 +1,8 @@
-# A thermostat for the test home assistant, scripts/run-ha.sh climate uses this one
+# A thermostat for the test home assistant, dev/scripts/run-ha.sh climate uses this one
 # The entities are made up in dev/ha/config
 #
 # The thermostat heats when the room is colder than its target, and turns the heater on
-# Change the room with scripts/ha-set.sh input_number.test_temperature 17
+# Change the room with dev/scripts/ha-set.sh input_number.test_temperature 17
 
 version: 0.1
 

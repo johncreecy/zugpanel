@@ -1,9 +1,9 @@
 #!/bin/sh
 # Container build, the same one CI uses. Only needs Docker.
-#   scripts/build.sh test        fmt, clippy, tests and docs
-#   scripts/build.sh binaries    the pi programs for 64-bit and 32-bit into ./out
+#   dev/scripts/build.sh test        fmt, clippy, tests and docs
+#   dev/scripts/build.sh binaries    the pi programs for 64-bit and 32-bit into ./out
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 export DOCKER_BUILDKIT=1
 # the name of the build: a release tag or the commit, with -devbuild for changes that are not committed

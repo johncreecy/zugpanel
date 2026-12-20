@@ -1,5 +1,5 @@
 # TLS in front of the test Home Assistant, and a test Prometheus with TLS, for trying zugpanel with TLS on all its sources
-# Start it with scripts/tls-up.sh, the test Home Assistant (scripts/ha-up.sh) has to run too
+# Start it with dev/scripts/tls-up.sh, the test Home Assistant (dev/scripts/ha-up.sh) has to run too
 # The certificates are made by dev/tls/make-certs.sh, they are throwaway
 services:
   tlsproxy:

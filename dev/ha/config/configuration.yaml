@@ -17,7 +17,7 @@ input_boolean:
   test_heater:
     name: Test heater
 
-# numbers, change them with scripts/ha-set.sh
+# numbers, change them with dev/scripts/ha-set.sh
 input_number:
   # the brightness of the dimmers, home assistant gives it from 0 to 255
   instant_brightness:

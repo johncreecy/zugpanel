@@ -1,6 +1,6 @@
 # Tiles from Home Assistant, Prometheus and PostgreSQL, all three over TLS
-# scripts/run-tls.sh starts the test servers and opens the window with this
-# The certificate authorities are the ones of the test servers, they are made when scripts/tls-up.sh and pg-up.sh start
+# dev/scripts/run-tls.sh starts the test servers and opens the window with this
+# The certificate authorities are the ones of the test servers, they are made when dev/scripts/tls-up.sh and pg-up.sh start
 # The paths are from the folder of the repository, where the script runs
 
 version: 0.1

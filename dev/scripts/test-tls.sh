@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the TLS live tests of the Home Assistant, Prometheus and PostgreSQL sources
-# The test servers are started first if needed, and left running, scripts/tls-down.sh, ha-down.sh and pg-down.sh stop them
+# The test servers are started first if needed, and left running, dev/scripts/tls-down.sh, ha-down.sh and pg-down.sh stop them
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 ./scripts/tls-up.sh
 ./scripts/pg-up.sh

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Records a new reading in the test PostgreSQL, so you can change what a tile shows
-#   scripts/pg-set.sh temperature 25.5
+#   dev/scripts/pg-set.sh temperature 25.5
 # Only a name like temperature and a number are accepted
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 if [ "$#" -ne 2 ]; then
-  echo "Usage: scripts/pg-set.sh <name> <number>" >&2
+  echo "Usage: dev/scripts/pg-set.sh <name> <number>" >&2
   exit 2
 fi
 
