@@ -69,7 +69,9 @@ You can check that the Pi has a framebuffer to draw on with `ls /dev/fb0`. A scr
 
 Edit `~/zugpanel/config/local.yaml`. Within a few seconds the panel notices, loads the new file and restarts itself to run it. No `systemctl` needed.
 
-If the new file is not good, the panel keeps running the old one, writes the reason to the journal and the log tile, and sets `zugpanel_config_reload_failed` to 1 on `/metrics` until the file is fixed. Run `--check` first to catch mistakes.
+A config that does not load when the panel starts is shown on the screen, in red, with the reason. The panel stays there, looks at the file every second, and starts by itself when it loads.
+
+If the new file is not good while the panel runs, the panel keeps running the old one, writes the reason to the journal and the log tile, and sets `zugpanel_config_reload_failed` to 1 on `/metrics` until the file is fixed. Run `--check` first to catch mistakes.
 
 Every config file starts with a `version`. Raise it each time you change the file: the Zugpanel info tile shows it, so you can see on the screen that the new file arrived.
 

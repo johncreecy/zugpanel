@@ -9,10 +9,11 @@ use zugpanel_data::{
 };
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer,
-    Theme, Tile, Uptime, Widget, render,
+    Theme, Tile, Uptime, Widget, render, render_config_error,
 };
 use zugpanel_linuxfb::{
-    Action, CpuMeter, Framebuffer, HELP, Touch, parse_arguments, read_hostname, watch_config,
+    Action, CpuMeter, Framebuffer, HELP, Touch, parse_arguments, read_hostname,
+    wait_for_a_config_that_loads, watch_config,
 };
 use zugpanel_metrics::{FetchKind, Metrics};
 
@@ -58,7 +59,22 @@ fn main() -> Result<(), Box<dyn Error>> {
     let theme = Theme::dark();
     let mut text_renderer = TextRenderer::new();
 
-    let config = load()?;
+    // how long zugpanel has run, a config reload restarts the program but not this
+    let uptime = Uptime::from_environment();
+
+    // a config that does not load is shown on the screen, a black one cannot be told from a broken panel
+    // the panel waits there, and runs the config when the file is fixed
+    let config = match load() {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("{message}");
+            // the config is what names another screen, so the usual one is used
+            let framebuffer = Framebuffer::default();
+            wait_for_a_config_that_loads(config_path(), message, uptime, |reason| {
+                show_config_error(&framebuffer, &theme, &mut text_renderer, reason);
+            })
+        }
+    };
 
     // optional prom metrics server, start if configured
     let metrics = match &config.metrics {
@@ -87,8 +103,6 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // the problems of the panel, for the log tile and for the journal
     let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels);
-    // how long zugpanel has run, a config reload restarts the program but not this
-    let uptime = Uptime::from_environment();
     // the panel runs a changed config file when it loads, and keeps the old one when it does not
     watch_config(
         config_path(),
@@ -269,6 +283,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         if rotation.flip_if_due(&mut screen, Instant::now()) {
             want_frame_by(&mut next_frame_at, Instant::now());
         }
+    }
+}
+
+// Draws the reason the config did not load on the screen
+// a screen that cannot be drawn on is told in the journal, the reason is there as well
+fn show_config_error(
+    framebuffer: &Framebuffer,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    reason: &str,
+) {
+    let drawn = zugpanel_linuxfb::render(framebuffer, |width, height| {
+        render_config_error(width, height, theme, text_renderer, reason)
+    });
+
+    if let Err(error) = drawn {
+        eprintln!("could not show the config error on the screen: {error}");
     }
 }
 

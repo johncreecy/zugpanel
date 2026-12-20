@@ -72,6 +72,56 @@ pub fn watch_config(
     });
 }
 
+/// For a panel whose config did not load when it started: waits for the file to be fixed
+///
+/// `show` is given the reason the config does not load, now and again each time the file
+/// changes to something else that does not load, so the screen always says what is wrong now
+/// When the file loads the panel restarts to run it, the way `watch_config` does, and this never returns
+pub fn wait_for_a_config_that_loads(
+    config_path: String,
+    reason: String,
+    uptime: Uptime,
+    mut show: impl FnMut(&str),
+) -> ! {
+    show(&reason);
+
+    // what is in the file now is what did not load, a file that cannot be read has no fingerprint
+    let failed_fingerprint = fs::read_to_string(&config_path)
+        .map(|text| fingerprint(&text))
+        .unwrap_or_default();
+    let mut watch = ConfigWatch::new(failed_fingerprint);
+
+    loop {
+        thread::sleep(LOOK_EVERY);
+
+        // a file that is being replaced may be missing for a moment
+        let Ok(text) = fs::read_to_string(&config_path) else {
+            continue;
+        };
+        let current_fingerprint = fingerprint(&text);
+
+        if watch.look(&current_fingerprint) != WatchAction::Reload {
+            continue;
+        }
+
+        match load() {
+            Ok(_) => {
+                eprintln!("config loads now, restarting to run it");
+                let error = restart_in_place(uptime);
+                // only reached when the restart did not happen
+                show(&format!(
+                    "the config loads now, but the panel could not restart: {error}"
+                ));
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                show(&message);
+            }
+        }
+        watch.load_failed(&current_fingerprint);
+    }
+}
+
 // Runs the program again in this same process, with the same arguments
 // The program is told how long zugpanel has run, so its uptime does not start over
 // This only returns when that did not work

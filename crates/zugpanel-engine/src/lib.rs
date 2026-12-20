@@ -1,4 +1,5 @@
 mod build_id;
+mod error_screen;
 mod frame_stats;
 mod nav;
 mod presses;
@@ -11,6 +12,7 @@ mod uptime;
 mod widgets;
 
 pub use build_id::{BUILD_ID, BUILD_TIME};
+pub use error_screen::render_config_error;
 pub use frame_stats::FrameStats;
 pub use presses::Presses;
 pub use rotation::PageRotation;

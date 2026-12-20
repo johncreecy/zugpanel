@@ -13,7 +13,7 @@ pub use hardware::{
     parse_board_model, parse_core_count, parse_cpu_name, parse_kilohertz, read_hardware_info,
 };
 pub use network::{DefaultRoute, parse_default_route, parse_first_name_server, read_network_info};
-pub use reload::watch_config;
+pub use reload::{wait_for_a_config_that_loads, watch_config};
 pub use screen::Framebuffer;
 pub use system::{
     CpuMeter, CpuTimes, cpu_used_percent, parse_cpu_temperature, parse_cpu_times, parse_hostname,
