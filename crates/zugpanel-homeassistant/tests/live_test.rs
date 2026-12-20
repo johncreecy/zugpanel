@@ -412,3 +412,103 @@ fn setting_the_brightness_with_a_wrong_token_is_an_error() {
 
     assert!(message.contains("401"), "got: {message}");
 }
+
+// ---------------------------------------------------------------------------
+// tls
+// ---------------------------------------------------------------------------
+
+// home assistant with TLS in front of it, scripts/tls-up.sh starts that, and the certificates are made there
+const TLS_URL: &str = "https://localhost:18443";
+
+fn certificate_path(name: &str) -> String {
+    format!("{}/../../dev/tls/certs/{name}", env!("CARGO_MANIFEST_DIR"))
+}
+
+fn trusting(source: HomeAssistantSource, ca_name: &str) -> HomeAssistantSource {
+    match source.with_ca_cert(&certificate_path(ca_name)) {
+        Ok(source) => source,
+        Err(message) => panic!("{message}"),
+    }
+}
+
+fn tls_error_of(ca_name: Option<&str>) -> String {
+    let source = HomeAssistantSource::new(TLS_URL, &token(), SWITCH, "test");
+    let source = match ca_name {
+        Some(name) => trusting(source, name),
+        None => source,
+    };
+
+    match source.current_value() {
+        Ok(reading) => panic!("expected an error, got {}", reading.value),
+        Err(message) => message,
+    }
+}
+
+#[test]
+#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+fn a_value_is_read_over_tls_with_the_ca_cert() {
+    settle(SWITCH, true);
+
+    let source = trusting(
+        HomeAssistantSource::new(TLS_URL, &token(), SWITCH, "test"),
+        "ca.crt",
+    );
+
+    assert_eq!(source.current_value().map(|reading| reading.value), Ok(1.0));
+}
+
+#[test]
+#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+fn over_tls_the_address_of_the_server_matches_the_certificate_as_well_as_its_name() {
+    settle(SWITCH, true);
+
+    let source = trusting(
+        HomeAssistantSource::new("https://127.0.0.1:18443", &token(), SWITCH, "test"),
+        "ca.crt",
+    );
+
+    assert_eq!(source.current_value().map(|reading| reading.value), Ok(1.0));
+}
+
+#[test]
+#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+fn over_tls_a_certificate_of_a_private_authority_is_refused_without_the_ca_cert() {
+    let message = tls_error_of(None);
+
+    assert!(message.contains("request failed"), "got: {message}");
+    assert!(
+        message.to_lowercase().contains("certificate") || message.contains("UnknownIssuer"),
+        "got: {message}"
+    );
+}
+
+#[test]
+#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+fn over_tls_a_certificate_signed_by_another_authority_is_refused() {
+    let message = tls_error_of(Some("other-ca.crt"));
+
+    assert!(message.contains("request failed"), "got: {message}");
+    assert!(
+        message.to_lowercase().contains("certificate") || message.contains("UnknownIssuer"),
+        "got: {message}"
+    );
+}
+
+#[test]
+#[ignore = "needs the TLS proxy of the test home assistant, run scripts/test-tls.sh"]
+fn a_toggle_works_over_tls() {
+    settle(SWITCH, false);
+    let toggle = match toggle_for_tls(SWITCH).with_ca_cert(&certificate_path("ca.crt")) {
+        Ok(toggle) => toggle,
+        Err(message) => panic!("{message}"),
+    };
+
+    assert_eq!(toggle.toggle(), Ok(Some(1.0)));
+    assert_eq!(read_value(SWITCH), Ok(1.0));
+
+    assert_eq!(toggle.toggle(), Ok(Some(0.0)));
+}
+
+fn toggle_for_tls(entity_id: &str) -> HomeAssistantToggle {
+    HomeAssistantToggle::new(TLS_URL, &token(), entity_id)
+}

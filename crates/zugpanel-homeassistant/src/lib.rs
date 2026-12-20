@@ -6,6 +6,18 @@ use zugpanel_data::{Climate, CurrentValueSource, Reading, TargetAction, ToggleAc
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
+// An agent that trusts only the certificate authority in this file, for a server with a private certificate
+// `keep_error_responses` is for the ones that read the reason in the body of an error answer
+fn agent_trusting(path: &str, keep_error_responses: bool) -> Result<Agent, String> {
+    let config = Agent::config_builder()
+        .timeout_global(Some(REQUEST_TIMEOUT))
+        .http_status_as_error(!keep_error_responses)
+        .tls_config(zugpanel_http::tls_trusting(path)?)
+        .build();
+
+    Ok(config.into())
+}
+
 /// What the entity of a source is, which decides how its state is read
 enum EntityKind {
     // a number, or on and off
@@ -26,6 +38,13 @@ pub struct HomeAssistantSource {
 }
 
 impl HomeAssistantSource {
+    /// Trusts only the certificate authority in this file, for a server with a private certificate
+    /// The file is in pem format, it is read now, so a file that is missing is an error of the config
+    pub fn with_ca_cert(mut self, path: &str) -> Result<Self, String> {
+        self.agent = agent_trusting(path, false)?;
+        Ok(self)
+    }
+
     pub fn new(base_url: &str, token: &str, entity_id: &str, label: &str) -> Self {
         Self::with_kind(base_url, token, entity_id, label, EntityKind::State)
     }
@@ -123,6 +142,13 @@ pub struct HomeAssistantTarget {
 }
 
 impl HomeAssistantTarget {
+    /// Trusts only the certificate authority in this file, for a server with a private certificate
+    /// The file is in pem format, it is read now, so a file that is missing is an error of the config
+    pub fn with_ca_cert(mut self, path: &str) -> Result<Self, String> {
+        self.agent = agent_trusting(path, true)?;
+        Ok(self)
+    }
+
     /// For a thermostat, a `climate` entity
     pub fn new(base_url: &str, token: &str, entity_id: &str) -> Self {
         Self::with_kind(base_url, token, entity_id, TargetKind::Temperature)
@@ -216,6 +242,13 @@ pub struct HomeAssistantToggle {
 }
 
 impl HomeAssistantToggle {
+    /// Trusts only the certificate authority in this file, for a server with a private certificate
+    /// The file is in pem format, it is read now, so a file that is missing is an error of the config
+    pub fn with_ca_cert(mut self, path: &str) -> Result<Self, String> {
+        self.agent = agent_trusting(path, false)?;
+        Ok(self)
+    }
+
     pub fn new(base_url: &str, token: &str, entity_id: &str) -> Self {
         let agent_config = Agent::config_builder()
             .timeout_global(Some(REQUEST_TIMEOUT))

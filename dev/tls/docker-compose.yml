@@ -1,0 +1,37 @@
+# TLS in front of the test Home Assistant, and a test Prometheus with TLS, for trying zugpanel with TLS on all its sources
+# Start it with scripts/tls-up.sh, the test Home Assistant (scripts/ha-up.sh) has to run too
+# The certificates are made by dev/tls/make-certs.sh, they are throwaway
+services:
+  tlsproxy:
+    image: nginx:1.29-alpine
+    ports:
+      # home assistant with TLS, and prometheus with TLS, on this computer only
+      - "127.0.0.1:18443:8443"
+      - "127.0.0.1:19443:9443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/certs:ro
+    # the way to the home assistant that runs on this computer, docker desktop has the name already
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    restart: "no"
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    # a short time to keep, nothing here is worth keeping
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=1h
+    restart: "no"
+    # ready when it answers, compose waits for this
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 3s

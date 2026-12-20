@@ -6,6 +6,18 @@ use zugpanel_data::{CurrentValueSource, HistoryPoint, HistoryRequest, Reading};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
+// An agent that trusts only the certificate authority in this file, for a server with a private certificate
+// `keep_error_responses` is for the ones that read the reason in the body of an error answer
+fn agent_trusting(path: &str, keep_error_responses: bool) -> Result<Agent, String> {
+    let config = Agent::config_builder()
+        .timeout_global(Some(REQUEST_TIMEOUT))
+        .http_status_as_error(!keep_error_responses)
+        .tls_config(zugpanel_http::tls_trusting(path)?)
+        .build();
+
+    Ok(config.into())
+}
+
 /// Reads one number from Prometheus by running a PromQL query that returns a single series
 pub struct PrometheusSource {
     query_url: String,
@@ -17,6 +29,13 @@ pub struct PrometheusSource {
 }
 
 impl PrometheusSource {
+    /// Trusts only the certificate authority in this file, for a server with a private certificate
+    /// The file is in pem format, it is read now, so a file that is missing is an error of the config
+    pub fn with_ca_cert(mut self, path: &str) -> Result<Self, String> {
+        self.agent = agent_trusting(path, true)?;
+        Ok(self)
+    }
+
     pub fn new(base_url: &str, query: &str, label: &str, unit: Option<&str>) -> Self {
         // keep 4xx and 5xx responses so we can read the error message Prometheus sends
         let agent_config = Agent::config_builder()

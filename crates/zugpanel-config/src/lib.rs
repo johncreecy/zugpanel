@@ -591,7 +591,8 @@ fn build_action(
     let tile_name = describe_tile(tile_number, tile);
 
     // the source was already checked to exist when it was built
-    let Some(FileSource::HomeAssistant { url, .. }) = file_sources.get(&tile.source) else {
+    let Some(FileSource::HomeAssistant { url, ca_cert, .. }) = file_sources.get(&tile.source)
+    else {
         let message = format!("{tile_name}: a toggle needs a home assistant source");
         return Err(message);
     };
@@ -605,7 +606,14 @@ fn build_action(
         return Err(message);
     };
 
-    Ok(Some(Box::new(HomeAssistantToggle::new(url, token, entity))))
+    let mut toggle = HomeAssistantToggle::new(url, token, entity);
+    if let Some(path) = ca_cert_path(&tile_name, ca_cert)? {
+        toggle = toggle
+            .with_ca_cert(path)
+            .map_err(|message| format!("{tile_name}: {message}"))?;
+    }
+
+    Ok(Some(Box::new(toggle)))
 }
 
 // What a Zugpanel info, system, network, hardware or log tile is given instead of a source
@@ -684,7 +692,8 @@ fn build_target_action(
     };
 
     // the source was already checked to exist when it was built
-    let Some(FileSource::HomeAssistant { url, .. }) = file_sources.get(&tile.source) else {
+    let Some(FileSource::HomeAssistant { url, ca_cert, .. }) = file_sources.get(&tile.source)
+    else {
         let message = format!("{tile_name}: {kind} needs a home assistant source");
         return Err(message);
     };
@@ -698,13 +707,18 @@ fn build_target_action(
         return Err(message);
     };
 
-    if is_dimmer {
-        return Ok(Some(Box::new(HomeAssistantTarget::dimmer(
-            url, token, entity,
-        ))));
+    let mut target = if is_dimmer {
+        HomeAssistantTarget::dimmer(url, token, entity)
+    } else {
+        HomeAssistantTarget::new(url, token, entity)
+    };
+    if let Some(path) = ca_cert_path(&tile_name, ca_cert)? {
+        target = target
+            .with_ca_cert(path)
+            .map_err(|message| format!("{tile_name}: {message}"))?;
     }
 
-    Ok(Some(Box::new(HomeAssistantTarget::new(url, token, entity))))
+    Ok(Some(Box::new(target)))
 }
 
 fn build_graph_options(
@@ -843,7 +857,7 @@ fn build_source(
     };
 
     match file_source {
-        FileSource::HomeAssistant { url, .. } => {
+        FileSource::HomeAssistant { url, ca_cert, .. } => {
             let Some(entity) = &tile.entity else {
                 let message = format!("{tile_name}: a home assistant tile with no entity");
                 return Err(message);
@@ -873,35 +887,29 @@ fn build_source(
                 return Err(message);
             };
 
-            if matches!(tile.widget, FileWidget::Dimmer) {
-                return Ok(Box::new(HomeAssistantSource::dimmer(
+            let mut source = if matches!(tile.widget, FileWidget::Dimmer) {
+                HomeAssistantSource::dimmer(
                     url,
                     token,
                     entity,
                     &tile.label,
                     build_dimmer_step(&tile_name, tile)?,
-                )));
+                )
+            } else if is_thermostat {
+                HomeAssistantSource::climate(url, token, entity, &tile.label, tile.unit.as_deref())
+            } else {
+                HomeAssistantSource::new(url, token, entity, &tile.label)
+            };
+            if let Some(path) = ca_cert_path(&tile_name, ca_cert)? {
+                source = source
+                    .with_ca_cert(path)
+                    .map_err(|message| format!("{tile_name}: {message}"))?;
             }
 
-            if is_thermostat {
-                return Ok(Box::new(HomeAssistantSource::climate(
-                    url,
-                    token,
-                    entity,
-                    &tile.label,
-                    tile.unit.as_deref(),
-                )));
-            }
-
-            Ok(Box::new(HomeAssistantSource::new(
-                url,
-                token,
-                entity,
-                &tile.label,
-            )))
+            Ok(Box::new(source))
         }
 
-        FileSource::Prometheus { url, .. } => {
+        FileSource::Prometheus { url, ca_cert, .. } => {
             let Some(query) = &tile.query else {
                 let message = format!("{tile_name}: a prometheus tile needs a query");
                 return Err(message);
@@ -917,15 +925,17 @@ fn build_source(
                 return Err(message);
             }
 
-            Ok(Box::new(PrometheusSource::new(
-                url,
-                query,
-                &tile.label,
-                tile.unit.as_deref(),
-            )))
+            let mut source = PrometheusSource::new(url, query, &tile.label, tile.unit.as_deref());
+            if let Some(path) = ca_cert_path(&tile_name, ca_cert)? {
+                source = source
+                    .with_ca_cert(path)
+                    .map_err(|message| format!("{tile_name}: {message}"))?;
+            }
+
+            Ok(Box::new(source))
         }
 
-        FileSource::Postgres { url, .. } => {
+        FileSource::Postgres { url, ca_cert, .. } => {
             let Some(query) = &tile.query else {
                 let message = format!("{tile_name}: a postgres tile needs a query");
                 return Err(message);
@@ -945,7 +955,7 @@ fn build_source(
                 return Err(message);
             }
 
-            let source = PostgresSource::new(
+            let mut source = PostgresSource::new(
                 url,
                 postgres_password,
                 query,
@@ -955,9 +965,34 @@ fn build_source(
             )
             .map_err(|message| format!("{tile_name}: {message}"))?;
 
+            if let Some(path) = ca_cert_path(&tile_name, ca_cert)? {
+                source = source
+                    .with_ca_cert(path)
+                    .map_err(|message| format!("{tile_name}: {message}"))?;
+            }
+
             Ok(Box::new(source))
         }
     }
+}
+
+// The file of the certificate authority a source names, `None` when it names none
+// A ca_cert with nothing in it is a mistake, it would otherwise quietly mean the public authorities
+fn ca_cert_path<'a>(
+    tile_name: &str,
+    ca_cert: &'a Option<String>,
+) -> Result<Option<&'a str>, String> {
+    let Some(path) = ca_cert else {
+        return Ok(None);
+    };
+
+    let path = path.trim();
+    if path.is_empty() {
+        let message = format!("{tile_name}: the ca_cert of the source is empty");
+        return Err(message);
+    }
+
+    Ok(Some(path))
 }
 
 // Config YAML structure
@@ -1017,14 +1052,18 @@ enum FileSource {
     HomeAssistant {
         url: String,
         poll_interval: Option<String>,
+        // a file with the certificate authority that signed the certificate of the server, for a private one
+        ca_cert: Option<String>,
     },
     Prometheus {
         url: String,
         poll_interval: Option<String>,
+        ca_cert: Option<String>,
     },
     Postgres {
         url: String,
         poll_interval: Option<String>,
+        ca_cert: Option<String>,
     },
 }
 

@@ -46,9 +46,13 @@ sources:
   homeassistant:
     kind: homeassistant
     url: http://your-homeassistant:8123
+    # for a server with https and a certificate of your own authority, the file of that authority in pem format
+    # a certificate from a public authority needs nothing, the name in the url must be one the certificate is made for
+    # ca_cert: /home/pi/zugpanel/config/home-ca.pem
   prometheus:
     kind: prometheus
     url: http://your-prom-host:9090
+    # ca_cert: /home/pi/zugpanel/config/home-ca.pem
     # ask for the values of the tiles of this source less often than the rest
     # poll_interval: 30s
   # a postgres database, the user needs a password only when the database asks for one
@@ -56,6 +60,11 @@ sources:
   database:
     kind: postgres
     url: postgres://your_user@your-db-host:5432/your_database
+    # the connection is encrypted, and the certificate of the server and its name are always checked
+    # the name in the url must be one the certificate is made for, an address needs a certificate for that address
+    # a certificate from a private authority needs that authority in a file, in pem format
+    # ca_cert: /home/pi/zugpanel/config/db-ca.pem
+    # to connect without encryption, a database that has no TLS, end the url with ?sslmode=disable
 
 # one tile per entry
 # graph options only go with widget: graph

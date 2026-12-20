@@ -15,6 +15,14 @@ fn url() -> String {
 
 const PASSWORD: &str = "zugpanel-test-password";
 
+// A certificate that scripts/pg-up.sh made, the test server has one signed by its own authority
+fn certificate_path(name: &str) -> String {
+    format!(
+        "{}/../../dev/postgres/tls/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    )
+}
+
 fn source(query: &str, history_query: Option<&str>) -> PostgresSource {
     let result = PostgresSource::new(
         &url(),
@@ -26,6 +34,14 @@ fn source(query: &str, history_query: Option<&str>) -> PostgresSource {
     );
 
     match result {
+        Ok(source) => trusting_the_test_authority(source),
+        Err(message) => panic!("{message}"),
+    }
+}
+
+// the connection is encrypted, and the server has a certificate of its own authority
+fn trusting_the_test_authority(source: PostgresSource) -> PostgresSource {
+    match source.with_ca_cert(&certificate_path("ca.crt")) {
         Ok(source) => source,
         Err(message) => panic!("{message}"),
     }
@@ -182,7 +198,7 @@ fn a_wrong_password_is_an_error() {
         "x",
         None,
     ) {
-        Ok(source) => source,
+        Ok(source) => trusting_the_test_authority(source),
         Err(message) => panic!("{message}"),
     };
 
@@ -434,4 +450,134 @@ fn history_and_the_current_value_share_one_connection() {
 #[allow(dead_code)]
 fn reason() -> &'static str {
     IGNORE_REASON
+}
+
+// ---------------------------------------------------------------------------
+// tls
+// ---------------------------------------------------------------------------
+
+// A source for the url and the certificate authority given, `None` trusts only the public ones
+fn source_for(url: &str, ca_cert: Option<&str>, query: &str) -> PostgresSource {
+    let source = match PostgresSource::new(url, Some(PASSWORD), query, None, "x", None) {
+        Ok(source) => source,
+        Err(message) => panic!("{message}"),
+    };
+
+    match ca_cert {
+        Some(path) => match source.with_ca_cert(path) {
+            Ok(source) => source,
+            Err(message) => panic!("{message}"),
+        },
+        None => source,
+    }
+}
+
+// 1 when the connection that runs the query is encrypted, 0 when it is not
+const IS_ENCRYPTED: &str =
+    "select coalesce((select ssl::int from pg_stat_ssl where pid = pg_backend_pid()), 0)::float8";
+
+fn encrypted(url: &str, ca_cert: Option<&str>) -> Result<bool, String> {
+    source_for(url, ca_cert, IS_ENCRYPTED)
+        .current_value()
+        .map(|reading| reading.value == 1.0)
+}
+
+fn error_of_connecting(url: &str, ca_cert: Option<&str>) -> String {
+    match encrypted(url, ca_cert) {
+        Ok(is_encrypted) => {
+            panic!("expected an error, the connection worked, encrypted: {is_encrypted}")
+        }
+        Err(message) => message,
+    }
+}
+
+#[test]
+#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+fn a_connection_is_encrypted_unless_the_url_says_otherwise() {
+    let ca = certificate_path("ca.crt");
+
+    assert_eq!(encrypted(&url(), Some(&ca)), Ok(true));
+}
+
+#[test]
+#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+fn sslmode_disable_connects_without_encryption() {
+    let ca = certificate_path("ca.crt");
+
+    assert_eq!(
+        encrypted(&format!("{}?sslmode=disable", url()), Some(&ca)),
+        Ok(false)
+    );
+}
+
+#[test]
+#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+fn sslmode_prefer_encrypts_when_the_server_can() {
+    let ca = certificate_path("ca.crt");
+
+    assert_eq!(
+        encrypted(&format!("{}?sslmode=prefer", url()), Some(&ca)),
+        Ok(true)
+    );
+}
+
+#[test]
+#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+fn the_host_name_localhost_matches_the_certificate() {
+    let ca = certificate_path("ca.crt");
+    let by_name = url().replace("127.0.0.1", "localhost");
+
+    assert_eq!(encrypted(&by_name, Some(&ca)), Ok(true));
+}
+
+#[test]
+#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+fn a_certificate_no_public_authority_signed_is_refused_and_ca_cert_is_the_hint() {
+    let message = error_of_connecting(&url(), None);
+
+    assert!(message.contains("could not connect"), "got: {message}");
+    assert!(message.contains("ca_cert"), "got: {message}");
+}
+
+#[test]
+#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+fn a_certificate_signed_by_another_authority_is_refused() {
+    let other = certificate_path("other-ca.crt");
+
+    let message = error_of_connecting(&url(), Some(&other));
+
+    assert!(message.contains("could not connect"), "got: {message}");
+}
+
+#[test]
+#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+fn a_certificate_for_another_host_name_is_refused() {
+    let ca = certificate_path("ca.crt");
+    // the name in the url is checked against the certificate, the address is where the connection goes
+    let other_name =
+        "postgres://zugpanel_reader@not-the-name.example:15432/zugpanel?hostaddr=127.0.0.1";
+
+    let message = error_of_connecting(other_name, Some(&ca));
+
+    assert!(message.contains("could not connect"), "got: {message}");
+    assert!(
+        message.contains("NotValidForName") || message.contains("not valid for"),
+        "got: {message}"
+    );
+}
+
+#[test]
+#[ignore = "needs the test postgres, run scripts/test-pg.sh"]
+fn a_ca_cert_file_that_is_missing_is_an_error_when_the_source_is_made() {
+    let source = match PostgresSource::new(&url(), Some(PASSWORD), "select 1", None, "x", None) {
+        Ok(source) => source,
+        Err(message) => panic!("{message}"),
+    };
+
+    let message = match source.with_ca_cert("/no/such/folder/ca.crt") {
+        Ok(_) => panic!("expected an error"),
+        Err(message) => message,
+    };
+
+    assert!(message.contains("could not read ca_cert"), "got: {message}");
 }

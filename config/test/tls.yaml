@@ -1,0 +1,70 @@
+# Tiles from Home Assistant, Prometheus and PostgreSQL, all three over TLS
+# scripts/run-tls.sh starts the test servers and opens the window with this
+# The certificate authorities are the ones of the test servers, they are made when scripts/tls-up.sh and pg-up.sh start
+# The paths are from the folder of the repository, where the script runs
+
+version: 0.1
+
+layout:
+  columns: 3
+
+sources:
+  # home assistant, with TLS in front of it
+  home:
+    kind: homeassistant
+    url: https://localhost:18443
+    ca_cert: dev/tls/certs/ca.crt
+  # prometheus, which has TLS in front of it too
+  metrics:
+    kind: prometheus
+    url: https://localhost:19443
+    ca_cert: dev/tls/certs/ca.crt
+  # postgres, which has TLS of its own
+  database:
+    kind: postgres
+    url: postgres://zugpanel_reader@localhost:15432/zugpanel
+    ca_cert: dev/postgres/tls/ca.crt
+
+tiles:
+  # home assistant, a switch that toggles and a number
+  - label: Home Assistant, switch
+    source: home
+    widget: toggle
+    entity: light.instant_light
+  - label: Home Assistant, number
+    source: home
+    entity: input_number.test_temperature
+
+  # a wave that home assistant moves by itself
+  - label: Home Assistant, wave
+    source: home
+    widget: graph
+    entity: sensor.test_wave
+    graph:
+      history: local
+      range: 5m
+      min: 0
+      max: 100
+
+  # prometheus, it scrapes itself, so these are its own numbers
+  - label: Prometheus, series
+    source: metrics
+    query: prometheus_tsdb_head_series
+  - label: Prometheus, samples a second
+    source: metrics
+    widget: graph
+    graph:
+      history: query
+      range: 2m
+      min: 0
+      scale: linear
+    query: sum(rate(prometheus_tsdb_head_samples_appended_total[10s]))
+
+  # postgres
+  - label: Postgres, temperature
+    source: database
+    query: >-
+      SELECT value FROM readings
+      WHERE name = 'temperature'
+      ORDER BY recorded_at DESC LIMIT 1
+    unit: C

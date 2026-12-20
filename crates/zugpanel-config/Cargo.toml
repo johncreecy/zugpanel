@@ -15,3 +15,6 @@ zugpanel-prometheus = { version = "0.1.0", path = "../zugpanel-prometheus" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }

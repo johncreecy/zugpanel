@@ -1,8 +1,13 @@
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use postgres::config::SslMode;
 use postgres::types::{ToSql, Type};
 use postgres::{Client, Config, NoTls, Row, Transaction};
+use rustls::{ClientConfig, RootCertStore};
+use rustls_pki_types::CertificateDer;
+use rustls_pki_types::pem::PemObject;
+use tokio_postgres_rustls::MakeRustlsConnect;
 use zugpanel_data::{CurrentValueSource, HistoryPoint, HistoryRequest, Reading};
 
 // the longest the panel waits to connect, and for the network to answer once connected
@@ -18,9 +23,14 @@ const QUERY_TIMEOUT_MILLISECONDS: u32 = 5000;
 /// `history_query` must return rows of a time and a number, that is the past values
 ///
 /// Every query runs in a read only transaction, so a query that tries to change data fails
-/// It is not encrypted, the connection suits a database on the same network
+///
+/// The connection is encrypted with TLS unless the url says `sslmode=disable`
+/// The certificate of the server and its host name are always checked, against the certificate
+/// authorities every browser knows, or against the one in the `ca_cert` file for a private one
 pub struct PostgresSource {
     config: Config,
+    // checks the certificate of the server, against the public authorities or the one from `with_ca_cert`
+    tls: MakeRustlsConnect,
     query: String,
     history_query: Option<String>,
     label: String,
@@ -33,6 +43,8 @@ impl PostgresSource {
     /// Checks the address, but does not connect yet
     ///
     /// `url` looks like postgres://user@host:5432/database
+    /// It is encrypted unless the url ends with ?sslmode=disable, ?sslmode=prefer encrypts when the
+    /// server can and falls back to no encryption when it cannot, which an attacker can force
     /// `password` is used instead of one in the url, it is better kept out of the url
     pub fn new(
         url: &str,
@@ -61,6 +73,11 @@ impl PostgresSource {
             config.password(password);
         }
 
+        // a url that says nothing about it gets the safe choice, the library would pick prefer
+        if !url.contains("sslmode=") {
+            config.ssl_mode(SslMode::Require);
+        }
+
         config.connect_timeout(CONNECT_TIMEOUT);
         config.tcp_user_timeout(NETWORK_TIMEOUT);
         // a query cannot run for long, and nothing is written unless a query is allowed to switch that off
@@ -71,12 +88,33 @@ impl PostgresSource {
 
         Ok(Self {
             config,
+            tls: tls_connector(None)?,
             query: query.to_string(),
             history_query: history_query.map(String::from),
             label: label.to_string(),
             unit: unit.map(String::from),
             client: Mutex::new(None),
         })
+    }
+
+    /// Trusts only the certificate authority in this file for the server, in place of the public ones
+    /// The file is in pem format, it is read now, so a file that is missing is an error of the config
+    pub fn with_ca_cert(mut self, path: &str) -> Result<Self, String> {
+        self.tls = tls_connector(Some(path))?;
+        Ok(self)
+    }
+
+    // Opens a connection, with TLS unless the url turned it off
+    fn connect(&self) -> Result<Client, String> {
+        let ssl_mode = self.config.get_ssl_mode();
+
+        let result = if ssl_mode == SslMode::Disable {
+            self.config.connect(NoTls)
+        } else {
+            self.config.connect(self.tls.clone())
+        };
+
+        result.map_err(|error| describe_connect_error(&error, ssl_mode))
     }
 
     // Runs `work` in a read only transaction, connecting first if there is no connection
@@ -92,11 +130,7 @@ impl PostgresSource {
 
         let connection_is_usable = slot.as_ref().is_some_and(|client| !client.is_closed());
         if !connection_is_usable {
-            let client = self
-                .config
-                .connect(NoTls)
-                .map_err(|error| describe_error("could not connect to postgres", &error))?;
-            *slot = Some(client);
+            *slot = Some(self.connect()?);
         }
 
         let Some(client) = slot.as_mut() else {
@@ -356,6 +390,81 @@ fn history_point(recorded_at: SystemTime, now: SystemTime, value: f64) -> Histor
     HistoryPoint { age, value }
 }
 
+// The certificates the server may be trusted with: the one file, or the public authorities
+// The certificate of the server and its host name are checked against them
+fn tls_connector(ca_cert: Option<&str>) -> Result<MakeRustlsConnect, String> {
+    let mut trusted = RootCertStore::empty();
+
+    match ca_cert {
+        Some(path) => {
+            let certificates = CertificateDer::pem_file_iter(path)
+                .map_err(|error| format!("could not read ca_cert {path}: {error}"))?;
+
+            let mut added = 0;
+            for certificate in certificates {
+                let certificate = certificate.map_err(|error| {
+                    format!("ca_cert {path} is not a certificate file in pem format: {error}")
+                })?;
+                trusted.add(certificate).map_err(|error| {
+                    format!("ca_cert {path} has a certificate that cannot be used: {error}")
+                })?;
+                added += 1;
+            }
+
+            if added == 0 {
+                return Err(format!("ca_cert {path} has no certificate in it"));
+            }
+        }
+        None => trusted.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
+    }
+
+    // the same crypto library the http sources use, so the build has one
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|error| format!("could not set up TLS: {error}"))?
+        .with_root_certificates(trusted)
+        .with_no_client_auth();
+
+    Ok(MakeRustlsConnect::new(config))
+}
+
+// Like `describe_error` for a connection that could not be made, with what to do about a TLS problem
+fn describe_connect_error(error: &postgres::Error, ssl_mode: SslMode) -> String {
+    let message = describe_error("could not connect to postgres", error);
+
+    match tls_hint(&message, ssl_mode) {
+        Some(hint) => format!("{message} ({hint})"),
+        None => message,
+    }
+}
+
+// What to try when the connection failed for a reason of TLS
+fn tls_hint(message: &str, ssl_mode: SslMode) -> Option<&'static str> {
+    if message.contains("server does not support TLS") {
+        return Some(
+            "this server has no TLS, add ?sslmode=disable to the url to connect without encryption",
+        );
+    }
+
+    // the certificate is fine, but it is for another name than the one in the url
+    if message.contains("not valid for name") || message.contains("NotValidForName") {
+        return Some(
+            "the host name in the url must be one the certificate of the server is made for",
+        );
+    }
+
+    let certificate_problem =
+        message.contains("invalid peer certificate") || message.contains("UnknownIssuer");
+    if certificate_problem && ssl_mode != SslMode::Disable {
+        return Some(
+            "the certificate of the server is checked, a private authority needs ca_cert in the source",
+        );
+    }
+
+    None
+}
+
 // The message of the database when there is one, it says what is wrong with a query
 fn describe_error(what: &str, error: &postgres::Error) -> String {
     match error.as_db_error() {
@@ -507,6 +616,111 @@ mod tests {
             Ok(_) => panic!("expected an error"),
             Err(message) => assert!(message.contains("needs a user"), "got: {message}"),
         }
+    }
+
+    fn ssl_mode_of(url: &str) -> SslMode {
+        match PostgresSource::new(url, None, "select 1", None, "x", None) {
+            Ok(source) => source.config.get_ssl_mode(),
+            Err(message) => panic!("{message}"),
+        }
+    }
+
+    #[test]
+    fn a_url_that_says_nothing_about_encryption_requires_it() {
+        assert_eq!(ssl_mode_of("postgres://user@host/db"), SslMode::Require);
+    }
+
+    #[test]
+    fn a_url_can_turn_encryption_off() {
+        assert_eq!(
+            ssl_mode_of("postgres://user@host/db?sslmode=disable"),
+            SslMode::Disable
+        );
+    }
+
+    #[test]
+    fn a_url_can_ask_for_encryption_when_the_server_can() {
+        assert_eq!(
+            ssl_mode_of("postgres://user@host/db?sslmode=prefer"),
+            SslMode::Prefer
+        );
+    }
+
+    #[test]
+    fn the_public_authorities_are_trusted_when_there_is_no_ca_cert() {
+        assert!(tls_connector(None).is_ok());
+    }
+
+    #[test]
+    fn a_ca_cert_that_is_missing_names_its_path() {
+        match tls_connector(Some("/no/such/folder/ca.pem")) {
+            Ok(_) => panic!("expected an error"),
+            Err(message) => {
+                assert!(message.contains("/no/such/folder/ca.pem"), "got: {message}");
+                assert!(message.contains("could not read ca_cert"), "got: {message}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_ca_cert_with_no_certificate_in_it_is_rejected() {
+        let path =
+            std::env::temp_dir().join(format!("zugpanel-empty-ca-{}.pem", std::process::id()));
+        if let Err(error) = std::fs::write(&path, "this is not a certificate\n") {
+            panic!("could not write the test file: {error}");
+        }
+
+        let result = tls_connector(path.to_str());
+        let _ = std::fs::remove_file(&path);
+
+        match result {
+            Ok(_) => panic!("expected an error"),
+            Err(message) => assert!(
+                message.contains("has no certificate in it"),
+                "got: {message}"
+            ),
+        }
+    }
+
+    #[test]
+    fn a_server_without_tls_says_how_to_connect_without_it() {
+        let hint = tls_hint(
+            "could not connect to postgres: server does not support TLS",
+            SslMode::Require,
+        );
+
+        assert!(hint.is_some_and(|text| text.contains("sslmode=disable")));
+    }
+
+    #[test]
+    fn a_certificate_nobody_trusts_says_to_use_ca_cert() {
+        let hint = tls_hint(
+            "could not connect to postgres: invalid peer certificate: UnknownIssuer",
+            SslMode::Require,
+        );
+
+        assert!(hint.is_some_and(|text| text.contains("ca_cert")));
+    }
+
+    #[test]
+    fn a_certificate_for_another_name_says_which_name_to_use() {
+        let hint = tls_hint(
+            "could not connect to postgres: invalid peer certificate: certificate not valid for name \"db.example\"",
+            SslMode::Require,
+        );
+
+        assert!(hint.is_some_and(|text| text.contains("host name")));
+    }
+
+    #[test]
+    fn an_error_that_is_not_about_tls_gets_no_hint() {
+        assert_eq!(
+            tls_hint(
+                "could not connect to postgres: password authentication failed",
+                SslMode::Require
+            ),
+            None
+        );
     }
 
     #[test]

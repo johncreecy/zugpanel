@@ -9,8 +9,19 @@ services:
       # throwaway, this database only listens on this computer
       POSTGRES_PASSWORD: zugpanel-test-admin
       POSTGRES_DB: zugpanel
+    # TLS is on, with the certificate that dev/postgres/make-tls.sh made in the volume
+    # a connection with no TLS still works, a test turns TLS off with sslmode=disable and looks at the difference
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
     volumes:
       - ./init:/docker-entrypoint-initdb.d:ro
+      - tls:/certs:ro
     # the data is kept in memory, so every start is a fresh database with the data from init
     tmpfs:
       - /var/lib/postgresql/data
@@ -22,3 +33,9 @@ services:
       timeout: 3s
       retries: 30
       start_period: 3s
+
+# made by scripts/pg-up.sh before the server starts, and kept when it stops so ca.crt on this computer stays the right one
+volumes:
+  tls:
+    external: true
+    name: zugpanel-test-pg-tls

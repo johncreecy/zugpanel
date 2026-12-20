@@ -1,4 +1,8 @@
+use std::fs;
+use std::sync::OnceLock;
 use std::time::Duration;
+
+use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, KeyPair};
 use zugpanel_config::{
     CheckSummary, Config, Secrets, check_file, fingerprint, metrics_device_name, parse_config,
 };
@@ -949,6 +953,131 @@ fn a_postgres_source_needs_no_token_but_can_take_a_password() {
     };
 
     assert!(parse_config(&with_version(&yaml_text), &secrets).is_ok());
+}
+
+// ca_cert, the certificate authority of a source with a certificate of its own
+
+// A throwaway certificate authority, made when the tests run, so there is a file to read
+// It signs nothing and its key is dropped as soon as it is made
+fn test_ca_path() -> String {
+    static PATH: OnceLock<String> = OnceLock::new();
+
+    PATH.get_or_init(|| {
+        let mut parameters = match CertificateParams::new(Vec::<String>::new()) {
+            Ok(parameters) => parameters,
+            Err(error) => panic!("could not set up a certificate: {error}"),
+        };
+        parameters.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        parameters
+            .distinguished_name
+            .push(DnType::CommonName, "zugpanel test only");
+
+        let key = match KeyPair::generate() {
+            Ok(key) => key,
+            Err(error) => panic!("could not make a key: {error}"),
+        };
+        let certificate = match parameters.self_signed(&key) {
+            Ok(certificate) => certificate,
+            Err(error) => panic!("could not make a certificate: {error}"),
+        };
+
+        // cargo gives the tests a folder of their own inside target
+        let path = format!("{}/test-ca.pem", env!("CARGO_TARGET_TMPDIR"));
+        if let Err(error) = fs::write(&path, certificate.pem()) {
+            panic!("could not write {path}: {error}");
+        }
+
+        path
+    })
+    .clone()
+}
+
+// A config with one source of this kind, with the ca_cert line given, and a tile that uses it
+fn config_with_ca_cert(source_kind: &str, ca_cert_line: &str) -> String {
+    let (url, tile) = match source_kind {
+        "homeassistant" => (
+            "https://home.example:8123",
+            "  - label: t\n    source: s\n    entity: sensor.a",
+        ),
+        "prometheus" => (
+            "https://metrics.example:9090",
+            "  - label: t\n    source: s\n    query: up",
+        ),
+        _ => (
+            "postgres://panel@db.example:5432/readings",
+            "  - label: t\n    source: s\n    query: select 1",
+        ),
+    };
+
+    format!(
+        "sources:\n  s:\n    kind: {source_kind}\n    url: {url}\n{ca_cert_line}\ntiles:\n{tile}\n"
+    )
+}
+
+const SOURCE_KINDS: [&str; 3] = ["homeassistant", "prometheus", "postgres"];
+
+#[test]
+fn every_kind_of_source_can_name_a_ca_cert_file() {
+    for kind in SOURCE_KINDS {
+        let line = format!("    ca_cert: {}", test_ca_path());
+        let yaml_text = config_with_ca_cert(kind, &line);
+
+        let result = parse_config(&with_version(&yaml_text), &secrets_with_token(TOKEN));
+
+        assert!(result.is_ok(), "{kind}: {:?}", result.err());
+    }
+}
+
+#[test]
+fn a_toggle_and_a_thermostat_and_a_dimmer_use_the_ca_cert_too() {
+    for widget in ["toggle", "climate", "dimmer"] {
+        let yaml_text = format!(
+            "sources:\n  s:\n    kind: homeassistant\n    url: https://home.example:8123\n    ca_cert: {}\ntiles:\n  - label: t\n    source: s\n    entity: light.a\n    widget: {widget}\n",
+            test_ca_path()
+        );
+
+        let result = parse_config(&with_version(&yaml_text), &secrets_with_token(TOKEN));
+
+        assert!(result.is_ok(), "{widget}: {:?}", result.err());
+    }
+}
+
+#[test]
+fn a_ca_cert_file_that_is_missing_names_the_tile_and_the_path() {
+    for kind in SOURCE_KINDS {
+        let yaml_text = config_with_ca_cert(kind, "    ca_cert: /no/such/folder/ca.pem");
+
+        let message = error_from(&yaml_text, TOKEN);
+
+        assert!(message.contains("tile 1 (t)"), "{kind}: {message}");
+        assert!(
+            message.contains("/no/such/folder/ca.pem"),
+            "{kind}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_ca_cert_with_nothing_in_it_is_rejected() {
+    for kind in SOURCE_KINDS {
+        let yaml_text = config_with_ca_cert(kind, "    ca_cert: \"  \"");
+
+        let message = error_from(&yaml_text, TOKEN);
+
+        assert!(message.contains("ca_cert"), "{kind}: {message}");
+        assert!(message.contains("empty"), "{kind}: {message}");
+    }
+}
+
+#[test]
+fn a_source_with_no_ca_cert_trusts_the_public_authorities() {
+    for kind in SOURCE_KINDS {
+        let yaml_text = config_with_ca_cert(kind, "");
+
+        let result = parse_config(&with_version(&yaml_text), &secrets_with_token(TOKEN));
+
+        assert!(result.is_ok(), "{kind}: {:?}", result.err());
+    }
 }
 
 #[test]
