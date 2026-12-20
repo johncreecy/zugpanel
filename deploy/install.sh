@@ -183,10 +183,15 @@ install_program_and_config() {
 
 install_and_start_service() {
   say "the service"
+  # the filled in unit gets another name than the template, or the shell empties the template before sed reads it
+  local unit_path="$download_folder/filled-in-$service_name.service"
   sed -e "s#@USER@#$service_user#g" -e "s#@FOLDER@#$install_folder#g" \
-    "$download_folder/zugpanel.service" > "$download_folder/$service_name.service"
+    "$download_folder/zugpanel.service" > "$unit_path"
+  if [ ! -s "$unit_path" ] || grep -q '@USER@\|@FOLDER@' "$unit_path"; then
+    stop_with "could not fill in the service file"
+  fi
 
-  use_sudo install -m 644 "$download_folder/$service_name.service" "/etc/systemd/system/$service_name.service"
+  use_sudo install -m 644 "$unit_path" "/etc/systemd/system/$service_name.service"
   use_sudo systemctl daemon-reload
   use_sudo systemctl enable "$service_name"
   use_sudo systemctl restart "$service_name"

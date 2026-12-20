@@ -179,8 +179,6 @@ scripts/update-fleet.sh --config                       # the program first, then
 
 A Pi that already runs the release is left alone, so its panel is not restarted for nothing. A line in the inventory can pin a Pi to a release (`zp-kitchen v0.1.0`) or hold it (`zp-garage hold`, not touched by either command), see `config/fleet.example.txt`. Without an inventory, `all` means the Pis in the `ZUGPANEL_PIS` variable.
 
-Certificate files for a server with a certificate of your own (`ca_cert`) go in `config/` as `.pem` or `.crt`, and are copied to the Pi with the config. See [INSTALL.md](INSTALL.md).
-
 ## When something is wrong
 
 ```
@@ -191,7 +189,7 @@ shows what the panel says. A tile that cannot get its value shows the reason on 
 
 ## More
 
-- [INSTALL.md](INSTALL.md): installing by hand, a Pi that boots to a desktop, TLS to your servers (a certificate of your own authority, PostgreSQL)
+- [INSTALL.md](INSTALL.md): installing by hand, a Pi that boots to a desktop, TLS to your servers
 - [SECURITY.md](SECURITY.md): how to report a problem, and what to know about secrets and the network
 - `config/example.yaml`: every setting, explained
 - `dev/`: for working on zugpanel itself (test servers in Docker, build and test scripts)

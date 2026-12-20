@@ -2,7 +2,6 @@ target/
 .env
 .env.*
 *.local.yaml
-# the certificate authorities of your own, named by ca_cert, they are copied to the pis with the config
 config/fleet.local.txt
 config/*.pem
 config/*.crt

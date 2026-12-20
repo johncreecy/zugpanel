@@ -43,7 +43,6 @@ print_usage() {
   echo "  the program runs as its own user, zugpanel, from /opt/zugpanel, and you are put in its group to change the files there"
   echo "  a pi with a config/<its name>.local.yaml gets that file, the others get config/local.yaml"
   echo "  a pi with no config at all gets the starter config, with a Help page and an Info page"
-  echo "  the pem and crt files in config/ go with the config, for a certificate authority of your own (ca_cert)"
   echo "  the secrets come from .env.local, see .env.example, and are kept in /opt/zugpanel/.env.pi on the pi"
   echo "  the config is checked by the new program before anything is changed, and a config that is not good stops the update of that pi"
 }
@@ -250,7 +249,6 @@ prepare_pi() {
 stage_files_on_pi() {
   local pi_name=$1
   local check_output
-  local certificate_file
 
   if ! rsync -t "$program_path" "$pi_name:$pi_folder/$binary_name.new"; then
     echo "    the copy of the program to $pi_name failed" >&2
@@ -261,14 +259,6 @@ stage_files_on_pi() {
     echo "    could not copy $config_path to $pi_name" >&2
     return 1
   fi
-
-  # the certificate authorities of your own that the config names with ca_cert
-  for certificate_file in config/*.pem config/*.crt; do
-    if [ -f "$certificate_file" ]; then
-      echo "    $certificate_file"
-      rsync -t "$certificate_file" "$pi_name:$pi_folder/config/" || return 1
-    fi
-  done
 
   if ! check_output=$(ssh "$pi_name" "cd $pi_folder && chmod 755 $binary_name.new && ./$binary_name.new --check config/local.yaml.new" 2>&1); then
     echo "    the new program does not accept $config_path, nothing was changed:" >&2

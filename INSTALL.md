@@ -103,23 +103,11 @@ Every config file starts with a `version`. Raise it each time you change the fil
 
 ## TLS to the servers
 
-Every source can use TLS. For Home Assistant and Prometheus end `url` with `https://`, for PostgreSQL it is the default. The certificate of the server and its host name are always checked.
+zugpanel checks the certificate and the host name of a server whenever it uses TLS. For Home Assistant and Prometheus that is when the `url` starts with `https://`, for PostgreSQL it is the default.
 
-A certificate from a public authority needs nothing more. For one from your own authority, copy the certificate of that authority to `/opt/zugpanel/config/` on the Pi, in pem format, and name it with `ca_cert` on the source. One file can serve all three sources, when one authority signed all three certificates. With `ca_cert` only that authority is trusted. The file is read when the config loads, so a file that is missing is an error of the config.
+Setting up TLS on your servers, and getting a certificate file onto the Pi, is up to you. The test servers in `dev/tls` and `dev/postgres` are a working example of each, with the scripts that make their certificates. A source can name the file of an authority of your own with `ca_cert`, see `config/example.yaml`, and then only that authority is trusted.
 
-```
-sources:
-  home:
-    kind: homeassistant
-    url: https://home.example.lan:8123
-    ca_cert: /opt/zugpanel/config/home-ca.pem
-```
-
-The name in the url must be one the certificate is made for. An address in the url needs a certificate for that address.
-
-### PostgreSQL
-
-The server needs `ssl = on` in `postgresql.conf`, with a certificate and a key. A database with no TLS is connected to by ending the url with `?sslmode=disable`. Anyone on the network can then read the queries and the answers, and the password too unless the server uses `scram-sha-256`.
+A PostgreSQL database with no TLS is connected to by ending the url with `?sslmode=disable`. Anyone on the network can then read the queries and the answers, and the password too unless the server uses `scram-sha-256`.
 
 ## Several Pis
 
