@@ -304,13 +304,20 @@ copy_secrets_to_pi() {
 install_and_start_on_pi() {
   local pi_name=$1
   local unit_text
+  local unit_size
+  local installed_size
   # a config that was sent is put in place with the program
   local move_config="true"
   if [ -n "$config_path" ]; then
     move_config="mv $pi_folder/config/local.yaml.new $pi_folder/config/local.yaml"
   fi
 
-  unit_text=$(sed -e "s#@USER@#$service_user#g" -e "s#@FOLDER@#$pi_folder#g" "$service_template_path")
+  unit_text=$(sed -e "s#@USER@#$service_user#g" -e "s#@FOLDER@#$pi_folder#g" "$service_template_path") || unit_text=""
+  if [ -z "$unit_text" ] || printf '%s\n' "$unit_text" | grep -q '@USER@\|@FOLDER@'; then
+    echo "    could not fill in the service file from $service_template_path" >&2
+    return 1
+  fi
+  unit_size=$(printf '%s\n' "$unit_text" | wc -c | tr -d ' ')
 
   if ! printf '%s\n' "$unit_text" | ssh "$pi_name" "cat > /tmp/$service_name.service"; then
     echo "    could not copy the service file to $pi_name" >&2
@@ -324,10 +331,18 @@ install_and_start_on_pi() {
       && $move_config \
       && sudo install -m 644 /tmp/$service_name.service /etc/systemd/system/$service_name.service \
       && rm /tmp/$service_name.service \
+      && sync \
       && sudo systemctl daemon-reload \
       && sudo systemctl enable $service_name \
       && sudo systemctl restart $service_name"; then
     echo "    could not install the service on $pi_name" >&2
+    return 1
+  fi
+
+  # a service file that is empty makes systemd treat the service as masked
+  installed_size=$(ssh "$pi_name" "stat -c %s /etc/systemd/system/$service_name.service") || installed_size="unknown"
+  if [ "$installed_size" != "$unit_size" ]; then
+    echo "    the service file on $pi_name is $installed_size bytes, it should be $unit_size, run the installer again" >&2
     return 1
   fi
 }

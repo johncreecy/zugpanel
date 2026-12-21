@@ -192,6 +192,11 @@ install_and_start_service() {
   fi
 
   use_sudo install -m 644 "$unit_path" "/etc/systemd/system/$service_name.service"
+  # a service file that is empty makes systemd treat the service as masked
+  if [ "$(stat -c %s "/etc/systemd/system/$service_name.service")" != "$(stat -c %s "$unit_path")" ]; then
+    stop_with "the service file was not written in full, run the installer again"
+  fi
+  sync
   use_sudo systemctl daemon-reload
   use_sudo systemctl enable "$service_name"
   use_sudo systemctl restart "$service_name"
