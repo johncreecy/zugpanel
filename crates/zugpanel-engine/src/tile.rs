@@ -57,8 +57,10 @@ pub struct Tile {
     pub(crate) screen_info: ScreenInfo,
     // what the log widget shows, the newest problem first, the main loop sets it before a frame
     pub(crate) log_entries: Vec<LogEntry>,
-    // what the text widget shows, its title and its text
-    pub(crate) text_title: String,
+    // the name of the tile, from the config, the text and sleep widgets show it as their title
+    // an error shows it too, so the tile can be told apart
+    pub(crate) label: String,
+    // what the text widget shows below its title
     pub(crate) text: String,
 }
 
@@ -84,7 +86,7 @@ impl Tile {
             hardware_info: HardwareInfo::default(),
             screen_info: ScreenInfo::default(),
             log_entries: Vec::new(),
-            text_title: String::new(),
+            label: String::new(),
             text: String::new(),
         }
     }
@@ -97,7 +99,7 @@ impl Tile {
 
     /// Gives the text widget its title and its text
     pub fn with_text(mut self, title: impl Into<String>, text: impl Into<String>) -> Self {
-        self.text_title = title.into();
+        self.label = title.into();
         self.text = text.into();
         self
     }

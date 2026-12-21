@@ -22,12 +22,7 @@ pub(super) fn draw(
     let text_left = rect.left() + TILE_PADDING;
     let room_for_text = rect.width() - 2.0 * TILE_PADDING;
 
-    let title = fit_text(
-        text_renderer,
-        &tile.text_title,
-        LABEL_FONT_SIZE,
-        room_for_text,
-    );
+    let title = fit_text(text_renderer, &tile.label, LABEL_FONT_SIZE, room_for_text);
     text_renderer.draw(
         pixmap,
         &title,

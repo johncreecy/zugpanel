@@ -103,7 +103,14 @@ pub(crate) fn draw(
 ) -> Option<()> {
     match tile.widget {
         Widget::Value => {
-            draw_value(pixmap, theme, text_renderer, rect, tile.latest.as_ref());
+            draw_value(
+                pixmap,
+                theme,
+                text_renderer,
+                rect,
+                &tile.label,
+                tile.latest.as_ref(),
+            );
             Some(())
         }
         Widget::LineGraph(options) => {
@@ -152,16 +159,19 @@ fn draw_value(
     theme: &Theme,
     text_renderer: &mut TextRenderer,
     rect: Rect,
+    label: &str,
     latest: Option<&Result<Reading, String>>,
 ) {
+    // an error keeps the name of its tile, so it can be told from the others
     let (label_text, value_text, value_font_size) = match latest {
         None => (String::new(), String::from("..."), VALUE_FONT_SIZE),
         Some(Ok(reading)) => (reading.label.clone(), reading.value_text(), VALUE_FONT_SIZE),
-        Some(Err(message)) => (
+        Some(Err(message)) if label.is_empty() => (
             String::from("Unavailable"),
             message.clone(),
             ERROR_FONT_SIZE,
         ),
+        Some(Err(message)) => (label.to_string(), message.clone(), ERROR_FONT_SIZE),
     };
 
     let text_left = rect.left() + TILE_PADDING;
@@ -292,8 +302,8 @@ mod tests {
         })
     }
 
-    // a tile that shows this error, drawn on its own
-    fn tile_with_error(message: &str) -> Result<Pixmap, String> {
+    // a tile with this label that shows this error, drawn on its own
+    fn labelled_tile_with_error(label: &str, message: &str) -> Result<Pixmap, String> {
         let mut pixmap = Pixmap::new(440, 300).ok_or("no pixmap")?;
         let rect = Rect::from_xywh(0.0, 0.0, 440.0, 300.0).ok_or("no rect")?;
         let latest = Err(String::from(message));
@@ -303,9 +313,44 @@ mod tests {
             &Theme::dark(),
             &mut TextRenderer::new(),
             rect,
+            label,
             Some(&latest),
         );
         Ok(pixmap)
+    }
+
+    fn tile_with_error(message: &str) -> Result<Pixmap, String> {
+        labelled_tile_with_error("", message)
+    }
+
+    // the pixels of the rows of the title, as they were drawn
+    fn title_rows(pixmap: &Pixmap) -> Vec<u8> {
+        let row_bytes = pixmap.width() as usize * 4;
+        let first = TILE_PADDING as usize * row_bytes;
+        let last = (TILE_PADDING + LABEL_FONT_SIZE) as usize * row_bytes;
+
+        pixmap.data()[first..last].to_vec()
+    }
+
+    #[test]
+    fn an_error_shows_the_label_of_its_tile_as_the_title() -> Result<(), String> {
+        let unnamed = tile_with_error("home assistant has no entity")?;
+        let named = labelled_tile_with_error("Garage light", "home assistant has no entity")?;
+        let other = labelled_tile_with_error("Porch light", "home assistant has no entity")?;
+
+        assert_ne!(title_rows(&named), title_rows(&unnamed));
+        assert_ne!(title_rows(&named), title_rows(&other));
+        Ok(())
+    }
+
+    #[test]
+    fn an_error_of_a_tile_with_no_label_has_the_title_unavailable() -> Result<(), String> {
+        let unnamed = tile_with_error("home assistant has no entity")?;
+        let called_unavailable =
+            labelled_tile_with_error("Unavailable", "home assistant has no entity")?;
+
+        assert_eq!(title_rows(&unnamed), title_rows(&called_unavailable));
+        Ok(())
     }
 
     const FIRST_MESSAGE_ROW: u32 = (TILE_PADDING + VALUE_TOP_OFFSET) as u32;

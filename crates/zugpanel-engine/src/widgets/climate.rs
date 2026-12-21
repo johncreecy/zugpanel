@@ -72,11 +72,25 @@ pub(super) fn draw(
 ) -> Option<()> {
     // before the first answer, or when the source fails, show the same thing as the value widget
     let (Some(Ok(reading)), true) = (&tile.latest, tile.is_climate()) else {
-        draw_value(pixmap, theme, text_renderer, rect, tile.latest.as_ref());
+        draw_value(
+            pixmap,
+            theme,
+            text_renderer,
+            rect,
+            &tile.label,
+            tile.latest.as_ref(),
+        );
         return Some(());
     };
     let Some(climate) = &reading.climate else {
-        draw_value(pixmap, theme, text_renderer, rect, tile.latest.as_ref());
+        draw_value(
+            pixmap,
+            theme,
+            text_renderer,
+            rect,
+            &tile.label,
+            tile.latest.as_ref(),
+        );
         return Some(());
     };
 
