@@ -1,0 +1,255 @@
+use std::sync::mpsc::{self, Sender};
+use std::time::Duration;
+
+use zugpanel_data::{FailureLog, Log, PanelEvent, Reading, SourceUpdate, TileRequest};
+use zugpanel_engine::{Presses, Screen, Tile, Widget, handle_event};
+
+// two pages with one tile each, the first page is shown
+struct Panel {
+    tiles: Vec<Tile>,
+    screen: Screen,
+    presses: Presses,
+    requests: Sender<TileRequest>,
+    failures: FailureLog,
+}
+
+fn panel() -> Panel {
+    let (requests, _incoming) = mpsc::channel();
+    let page_names = Some(vec![String::from("One"), String::from("Two")]);
+
+    Panel {
+        tiles: vec![
+            Tile::new(Widget::Value).with_page(0),
+            Tile::new(Widget::Toggle).with_page(1),
+        ],
+        screen: Screen::new(2, page_names),
+        presses: Presses::default(),
+        requests,
+        failures: FailureLog::new(
+            Log::new(10),
+            vec![String::from("first"), String::from("second")],
+        ),
+    }
+}
+
+fn handle(panel: &mut Panel, event: PanelEvent) -> bool {
+    handle_event(
+        event,
+        &mut panel.tiles,
+        &mut panel.screen,
+        &mut panel.presses,
+        &None,
+        &panel.requests,
+        &mut panel.failures,
+    )
+}
+
+fn a_value_for(source_index: usize) -> PanelEvent {
+    PanelEvent::Source(SourceUpdate::Value {
+        source_index,
+        result: Ok(Reading {
+            label: String::from("tile"),
+            value: 1.0,
+            unit: None,
+            control: None,
+        }),
+        fetch_duration: Duration::ZERO,
+    })
+}
+
+fn a_history_for(source_index: usize) -> PanelEvent {
+    PanelEvent::Source(SourceUpdate::History {
+        source_index,
+        result: Ok(Vec::new()),
+        fetch_duration: Duration::ZERO,
+    })
+}
+
+fn a_failure_for(source_index: usize, message: &str) -> PanelEvent {
+    PanelEvent::Source(SourceUpdate::Value {
+        source_index,
+        result: Err(message.to_string()),
+        fetch_duration: Duration::ZERO,
+    })
+}
+
+fn logged_messages(panel: &Panel) -> Vec<String> {
+    panel
+        .failures
+        .log()
+        .latest(10)
+        .into_iter()
+        .map(|entry| entry.message)
+        .collect()
+}
+
+#[test]
+fn a_source_that_fails_is_logged_with_the_name_of_its_tile() {
+    let mut panel = panel();
+
+    handle(&mut panel, a_failure_for(0, "connection refused"));
+
+    assert_eq!(logged_messages(&panel), vec!["first: connection refused"]);
+}
+
+#[test]
+fn a_source_that_keeps_failing_the_same_way_is_logged_once() {
+    let mut panel = panel();
+
+    handle(&mut panel, a_failure_for(0, "connection refused"));
+    handle(&mut panel, a_failure_for(0, "connection refused"));
+
+    assert_eq!(logged_messages(&panel).len(), 1);
+}
+
+#[test]
+fn a_source_that_answers_is_not_logged() {
+    let mut panel = panel();
+
+    handle(&mut panel, a_value_for(0));
+
+    assert!(logged_messages(&panel).is_empty());
+}
+
+#[test]
+fn a_failure_on_another_page_redraws_when_a_log_tile_is_shown() {
+    let mut panel = panel();
+    panel.tiles.push(Tile::new(Widget::Log).with_page(0));
+
+    assert!(handle(&mut panel, a_failure_for(1, "connection refused")));
+}
+
+#[test]
+fn a_failure_on_another_page_does_not_redraw_without_a_log_tile() {
+    let mut panel = panel();
+
+    assert!(!handle(&mut panel, a_failure_for(1, "connection refused")));
+}
+
+#[test]
+fn a_failure_that_was_logged_before_does_not_redraw_a_log_tile_again() {
+    let mut panel = panel();
+    panel.tiles.push(Tile::new(Widget::Log).with_page(0));
+    handle(&mut panel, a_failure_for(1, "connection refused"));
+
+    assert!(!handle(&mut panel, a_failure_for(1, "connection refused")));
+}
+
+#[test]
+fn a_toggle_that_failed_is_logged() {
+    let mut panel = panel();
+    let failed = PanelEvent::ToggleFinished {
+        tile_index: 1,
+        result: Err(String::from("http error 500")),
+    };
+
+    handle(&mut panel, failed);
+
+    assert_eq!(
+        logged_messages(&panel),
+        vec!["second: toggle failed: http error 500"]
+    );
+}
+
+#[test]
+fn a_target_that_failed_is_logged() {
+    let mut panel = panel();
+    let failed = PanelEvent::TargetFinished {
+        tile_index: 0,
+        result: Err(String::from("timed out")),
+    };
+
+    handle(&mut panel, failed);
+
+    assert_eq!(
+        logged_messages(&panel),
+        vec!["first: setting the target failed: timed out"]
+    );
+}
+
+#[test]
+fn a_value_for_a_tile_that_is_shown_redraws_the_screen() {
+    let mut panel = panel();
+
+    assert!(handle(&mut panel, a_value_for(0)));
+}
+
+#[test]
+fn a_value_for_a_tile_on_another_page_does_not() {
+    let mut panel = panel();
+
+    assert!(!handle(&mut panel, a_value_for(1)));
+}
+
+#[test]
+fn the_value_for_a_tile_on_another_page_is_still_kept() {
+    let mut panel = panel();
+
+    handle(&mut panel, a_value_for(1));
+
+    assert!(panel.tiles[1].has_value());
+}
+
+#[test]
+fn a_value_for_a_tile_that_is_not_there_changes_nothing() {
+    let mut panel = panel();
+
+    assert!(!handle(&mut panel, a_value_for(7)));
+}
+
+#[test]
+fn history_follows_the_same_rule() {
+    let mut panel = panel();
+
+    assert!(handle(&mut panel, a_history_for(0)));
+    assert!(!handle(&mut panel, a_history_for(1)));
+}
+
+#[test]
+fn a_tap_always_redraws_the_screen() {
+    let mut panel = panel();
+
+    assert!(handle(&mut panel, PanelEvent::Press { x: 10.0, y: 10.0 }));
+    assert!(handle(&mut panel, PanelEvent::Release { x: 10.0, y: 10.0 }));
+}
+
+#[test]
+fn a_tap_on_a_tab_shows_the_page_and_the_values_for_it_then_redraw() {
+    let mut panel = panel();
+
+    // the second tab is at 220 to 440
+    handle(&mut panel, PanelEvent::Press { x: 300.0, y: 10.0 });
+    handle(&mut panel, PanelEvent::Release { x: 300.0, y: 10.0 });
+
+    assert_eq!(panel.screen.active_page(), 1);
+    assert!(handle(&mut panel, a_value_for(1)));
+    assert!(!handle(&mut panel, a_value_for(0)));
+}
+
+#[test]
+fn a_finished_toggle_redraws_only_when_its_tile_is_shown() {
+    let mut panel = panel();
+    let finished = |tile_index| PanelEvent::ToggleFinished {
+        tile_index,
+        result: Ok(Some(1.0)),
+    };
+
+    assert!(!handle(&mut panel, finished(1)));
+
+    panel.screen.show_page(1);
+
+    assert!(handle(&mut panel, finished(1)));
+    assert!(!handle(&mut panel, finished(0)));
+}
+
+#[test]
+fn a_finished_target_redraws_only_when_its_tile_is_shown() {
+    let mut panel = panel();
+    let finished = |tile_index| PanelEvent::TargetFinished {
+        tile_index,
+        result: Ok(Some(21.0)),
+    };
+
+    assert!(handle(&mut panel, finished(0)));
+    assert!(!handle(&mut panel, finished(1)));
+}

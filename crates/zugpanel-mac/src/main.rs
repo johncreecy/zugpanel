@@ -1,19 +1,17 @@
 use std::cell::Cell;
 use std::error::Error;
 use std::rc::Rc;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use zugpanel_config::{load, metrics_device_name};
-use zugpanel_data::{
-    FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
-};
+use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer,
-    Theme, Tile, Uptime, Widget, render,
+    Theme, Tile, Uptime, Widget, handle_event, render,
 };
 use zugpanel_mac::Mouse;
-use zugpanel_metrics::{FetchKind, Metrics};
+use zugpanel_metrics::Metrics;
 
 const LOG_CAPACITY: usize = 50; // how many problems the log keeps, the log tile shows the latest few
 const REDRAW_INTERVAL: Duration = Duration::from_secs(1);
@@ -86,6 +84,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     rotation.restart(Instant::now());
                 }
 
+                // the window is drawn every second, so it does not matter whether the screen changed
                 handle_event(
                     event,
                     &mut tiles,
@@ -143,109 +142,4 @@ fn main() -> Result<(), Box<dyn Error>> {
             let _ = mouse_sender.send(event);
         },
     )
-}
-
-fn handle_event(
-    event: PanelEvent,
-    tiles: &mut [Tile],
-    screen: &mut Screen,
-    presses: &mut Presses,
-    metrics: &Option<Metrics>,
-    tile_requests: &Sender<TileRequest>,
-    failures: &mut FailureLog,
-) {
-    match event {
-        PanelEvent::Source(SourceUpdate::Value {
-            source_index,
-            result,
-            fetch_duration,
-        }) => {
-            record_fetch(
-                metrics,
-                failures.tile_label(source_index),
-                FetchKind::Value,
-                fetch_duration,
-                result.is_ok(),
-            );
-            failures.record_value(source_index, &result);
-            if let Some(tile) = tiles.get_mut(source_index) {
-                tile.record(result);
-            }
-        }
-        PanelEvent::Source(SourceUpdate::History {
-            source_index,
-            result,
-            fetch_duration,
-        }) => {
-            record_fetch(
-                metrics,
-                failures.tile_label(source_index),
-                FetchKind::History,
-                fetch_duration,
-                result.is_ok(),
-            );
-            failures.record_history(source_index, &result);
-            if let Some(tile) = tiles.get_mut(source_index) {
-                tile.set_history(result);
-            }
-        }
-        PanelEvent::Press { x, y } => presses.press(screen, tiles, x, y),
-        PanelEvent::Release { x, y } => {
-            // a switch stays as it was and shows a spinner, until the answer comes back
-            // a thermostat shows its new target at once, and the answer confirms it
-            let Some(request) = presses.release(screen, tiles, x, y) else {
-                return;
-            };
-
-            // without this the tile would wait for an answer that can never come
-            if tile_requests.send(request).is_err() {
-                let message = "the request was not sent, its thread has stopped";
-                match request {
-                    TileRequest::Toggle { tile_index } => {
-                        failures.report(tile_index, message);
-                        if let Some(tile) = tiles.get_mut(tile_index) {
-                            tile.show_toggle_error("could not send the toggle");
-                        }
-                    }
-                    TileRequest::SetTarget { tile_index, .. } => {
-                        failures.report(tile_index, message);
-                        if let Some(tile) = tiles.get_mut(tile_index) {
-                            tile.show_target_error("could not send the new value");
-                        }
-                    }
-                }
-            }
-        }
-        PanelEvent::TargetFinished { tile_index, result } => {
-            failures.record_target(tile_index, &result);
-            if let Some(tile) = tiles.get_mut(tile_index) {
-                tile.finish_target(result);
-            }
-        }
-        PanelEvent::ToggleFinished { tile_index, result } => {
-            failures.record_toggle(tile_index, &result);
-            let Some(tile) = tiles.get_mut(tile_index) else {
-                return;
-            };
-
-            match result {
-                Ok(new_value) => tile.finish_toggle(new_value),
-                Err(message) => tile.show_toggle_error(&message),
-            }
-        }
-    }
-}
-
-fn record_fetch(
-    metrics: &Option<Metrics>,
-    label: Option<&str>,
-    kind: FetchKind,
-    fetch_duration: Duration,
-    succeeded: bool,
-) {
-    let (Some(metrics), Some(label)) = (metrics, label) else {
-        return;
-    };
-
-    metrics.record_fetch(label, kind, fetch_duration, succeeded);
 }
