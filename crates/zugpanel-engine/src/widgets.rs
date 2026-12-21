@@ -17,6 +17,7 @@ use std::time::Duration;
 use tiny_skia::{Pixmap, Rect};
 use zugpanel_data::{HistoryRequest, Reading};
 
+use crate::error_screen::{fit_lines, wrap_text};
 use crate::{TextRenderer, Theme, Tile};
 
 pub(crate) use climate::{Button, button_at as target_button_at};
@@ -35,6 +36,7 @@ const VALUE_TOP_OFFSET: f32 = 120.0;
 const LABEL_FONT_SIZE: f32 = 32.0;
 const VALUE_FONT_SIZE: f32 = 96.0;
 const ERROR_FONT_SIZE: f32 = 24.0;
+const ERROR_LINE_HEIGHT: f32 = 30.0;
 // a long value is shrunk to fit its tile, but never smaller than this
 const SMALLEST_VALUE_FONT_SIZE: f32 = 32.0;
 
@@ -165,18 +167,7 @@ fn draw_value(
     let text_left = rect.left() + TILE_PADDING;
     let label_top = rect.top() + TILE_PADDING;
     let value_top = label_top + VALUE_TOP_OFFSET;
-
-    // an error message is small already, a value shrinks when it is too wide for the tile
-    let value_font_size = if latest.is_some_and(|result| result.is_ok()) {
-        fit_font_size(
-            text_renderer,
-            &value_text,
-            rect.width() - 2.0 * TILE_PADDING,
-            value_font_size,
-        )
-    } else {
-        value_font_size
-    };
+    let room_for_text = rect.width() - 2.0 * TILE_PADDING;
 
     text_renderer.draw(
         pixmap,
@@ -186,6 +177,28 @@ fn draw_value(
         LABEL_FONT_SIZE,
         theme.text,
     );
+
+    // an error message is broken into lines, a value shrinks when it is too wide for the tile
+    if matches!(latest, Some(Err(_))) {
+        let room_for_lines = error_lines_that_fit(rect.height());
+        let lines = wrap_text(text_renderer, &value_text, ERROR_FONT_SIZE, room_for_text);
+
+        let mut line_top = value_top;
+        for line in fit_lines(lines, room_for_lines) {
+            text_renderer.draw(
+                pixmap,
+                &line,
+                text_left,
+                line_top,
+                ERROR_FONT_SIZE,
+                theme.text,
+            );
+            line_top += ERROR_LINE_HEIGHT;
+        }
+        return;
+    }
+
+    let value_font_size = fit_font_size(text_renderer, &value_text, room_for_text, value_font_size);
     text_renderer.draw(
         pixmap,
         &value_text,
@@ -194,6 +207,13 @@ fn draw_value(
         value_font_size,
         theme.text,
     );
+}
+
+// How many lines of an error message go in a tile of this height, at least one
+fn error_lines_that_fit(tile_height: f32) -> usize {
+    let room = tile_height - TILE_PADDING - VALUE_TOP_OFFSET - TILE_PADDING;
+
+    ((room / ERROR_LINE_HEIGHT).floor() as usize).max(1)
 }
 
 // The largest font size up to `wanted` where the text is no wider than `max_width`
@@ -249,6 +269,88 @@ mod tests {
 
         // one size bigger would be too wide, give or take a pixel of rounding
         assert!(text_renderer.measure(text, size + 2.0) > TILE_TEXT_WIDTH);
+    }
+
+    // The last row at or below `from_row` that has something drawn on it, in a pixmap that started empty
+    fn lowest_drawn_row(pixmap: &Pixmap, from_row: u32) -> Option<u32> {
+        (from_row..pixmap.height()).rev().find(|row| {
+            (0..pixmap.width()).any(|column| {
+                pixmap
+                    .pixel(column, *row)
+                    .is_some_and(|pixel| pixel.alpha() > 0)
+            })
+        })
+    }
+
+    fn widest_drawn_column(pixmap: &Pixmap) -> Option<u32> {
+        (0..pixmap.width()).rev().find(|column| {
+            (0..pixmap.height()).any(|row| {
+                pixmap
+                    .pixel(*column, row)
+                    .is_some_and(|pixel| pixel.alpha() > 0)
+            })
+        })
+    }
+
+    // a tile that shows this error, drawn on its own
+    fn tile_with_error(message: &str) -> Result<Pixmap, String> {
+        let mut pixmap = Pixmap::new(440, 300).ok_or("no pixmap")?;
+        let rect = Rect::from_xywh(0.0, 0.0, 440.0, 300.0).ok_or("no rect")?;
+        let latest = Err(String::from(message));
+
+        draw_value(
+            &mut pixmap,
+            &Theme::dark(),
+            &mut TextRenderer::new(),
+            rect,
+            Some(&latest),
+        );
+        Ok(pixmap)
+    }
+
+    const FIRST_MESSAGE_ROW: u32 = (TILE_PADDING + VALUE_TOP_OFFSET) as u32;
+
+    #[test]
+    fn a_short_error_is_on_one_line() -> Result<(), String> {
+        let pixmap = tile_with_error("home assistant request failed")?;
+
+        let lowest = lowest_drawn_row(&pixmap, FIRST_MESSAGE_ROW).ok_or("nothing drawn")?;
+
+        assert!(lowest < FIRST_MESSAGE_ROW + ERROR_LINE_HEIGHT as u32);
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_error_goes_on_to_a_second_line() -> Result<(), String> {
+        let pixmap =
+            tile_with_error("home assistant request failed: http status: 404 for the entity")?;
+
+        let lowest = lowest_drawn_row(&pixmap, FIRST_MESSAGE_ROW).ok_or("nothing drawn")?;
+
+        assert!(lowest >= FIRST_MESSAGE_ROW + ERROR_LINE_HEIGHT as u32);
+        Ok(())
+    }
+
+    #[test]
+    fn a_long_error_stays_inside_the_padding_of_the_tile() -> Result<(), String> {
+        let pixmap =
+            tile_with_error("home assistant request failed: http status: 404 for the entity")?;
+
+        let widest = widest_drawn_column(&pixmap).ok_or("nothing drawn")?;
+
+        assert!(widest <= (440.0 - TILE_PADDING) as u32);
+        Ok(())
+    }
+
+    #[test]
+    fn an_error_too_long_for_the_tile_is_cut_above_its_bottom_padding() -> Result<(), String> {
+        let message = "a very long message ".repeat(40);
+        let pixmap = tile_with_error(&message)?;
+
+        let lowest = lowest_drawn_row(&pixmap, FIRST_MESSAGE_ROW).ok_or("nothing drawn")?;
+
+        assert!(lowest < (300.0 - TILE_PADDING) as u32);
+        Ok(())
     }
 
     #[test]

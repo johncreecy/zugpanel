@@ -68,7 +68,8 @@ fn an_entity_that_does_not_exist_is_an_error() {
         panic!("expected an error for an unknown entity");
     };
 
-    assert!(message.contains("404"), "got: {message}");
+    assert!(message.contains(UNKNOWN_ENTITY), "got: {message}");
+    assert!(message.contains("no entity"), "got: {message}");
 }
 
 #[test]
@@ -126,11 +127,16 @@ fn toggling_a_light_that_reports_late_gives_nothing_and_changes_later() {
     wait_for_value(SLOW_DIMMER, 1.0);
 }
 
-// home assistant does not complain about an entity it does not know
+// home assistant does not complain about an entity it does not know, so the toggle asks for it
 #[test]
 #[ignore = "needs the test home assistant, run dev/scripts/test-ha.sh"]
-fn toggling_an_entity_that_does_not_exist_is_not_an_error_and_gives_nothing() {
-    assert_eq!(toggle_for(UNKNOWN_ENTITY).toggle(), Ok(None));
+fn toggling_an_entity_that_does_not_exist_is_an_error_naming_it() {
+    let Err(message) = toggle_for(UNKNOWN_ENTITY).toggle() else {
+        panic!("expected an error for an unknown entity");
+    };
+
+    assert!(message.contains(UNKNOWN_ENTITY), "got: {message}");
+    assert!(message.contains("no entity"), "got: {message}");
 }
 
 #[test]

@@ -31,6 +31,7 @@ enum EntityKind {
 /// Reads a single numeric or on and off entity, a thermostat or a dimmable light, from Home Assistant's REST API
 pub struct HomeAssistantSource {
     state_url: String,
+    entity_id: String,
     token: String,
     label: String,
     kind: EntityKind,
@@ -90,6 +91,7 @@ impl HomeAssistantSource {
 
         Self {
             state_url: format!("{}/api/states/{entity_id}", base_url.trim_end_matches('/')),
+            entity_id: entity_id.to_string(),
             token: token.to_string(),
             label: label.to_string(),
             kind,
@@ -105,7 +107,10 @@ impl CurrentValueSource for HomeAssistantSource {
             .get(&self.state_url)
             .header("Authorization", format!("Bearer {}", self.token))
             .call()
-            .map_err(|error| format!("home assistant request failed: {error}"))?;
+            .map_err(|error| match error {
+                ureq::Error::StatusCode(404) => no_such_entity(&self.entity_id),
+                error => format!("home assistant request failed: {error}"),
+            })?;
 
         let body = response
             .body_mut()
@@ -236,6 +241,7 @@ impl TargetAction for HomeAssistantTarget {
 /// Flips an entity like a light or a switch, by calling Home Assistant's toggle service
 pub struct HomeAssistantToggle {
     toggle_url: String,
+    state_url: String,
     token: String,
     entity_id: String,
     agent: Agent,
@@ -259,10 +265,23 @@ impl HomeAssistantToggle {
                 "{}/api/services/homeassistant/toggle",
                 base_url.trim_end_matches('/')
             ),
+            state_url: format!("{}/api/states/{entity_id}", base_url.trim_end_matches('/')),
             token: token.to_string(),
             entity_id: entity_id.to_string(),
             agent: agent_config.into(),
         }
+    }
+
+    // Home Assistant answers a toggle of an entity it does not know like any other toggle that worked,
+    // so when the reply says nothing about the entity, this asks for it
+    fn entity_is_missing(&self) -> bool {
+        let result = self
+            .agent
+            .get(&self.state_url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .call();
+
+        matches!(result, Err(ureq::Error::StatusCode(404)))
     }
 }
 
@@ -282,11 +301,17 @@ impl ToggleAction for HomeAssistantToggle {
         let Ok(response_text) = response.body_mut().read_to_string() else {
             return Ok(None);
         };
-        Ok(new_value_from_toggle_response(
-            &self.entity_id,
-            &response_text,
-        ))
+        let new_value = new_value_from_toggle_response(&self.entity_id, &response_text);
+
+        if new_value.is_none() && self.entity_is_missing() {
+            return Err(no_such_entity(&self.entity_id));
+        }
+        Ok(new_value)
     }
+}
+
+fn no_such_entity(entity_id: &str) -> String {
+    format!("home assistant has no entity {entity_id}")
 }
 
 /// Get reading value from JSON
