@@ -7,7 +7,7 @@
 # runs on the build machine's own architecture and cross compiles, so no emulation is needed
 # Debian 12 is the same system the pi build script uses, so the programs run on a pi
 # the digest pins the exact image, Dependabot proposes the next one
-FROM --platform=$BUILDPLATFORM rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97 AS toolchain
+FROM --platform=$BUILDPLATFORM rust:1.99-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS toolchain
 RUN apt-get update -qq \
     && apt-get install -y -qq gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf \
     && rm -rf /var/lib/apt/lists/*
