@@ -3,14 +3,17 @@ use std::fs;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+mod frame;
+
+use frame::{FrameDrawer, LiveTiles};
 use zugpanel_config::{check_file, config_path, load, metrics_device_name};
 use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{
-    BUILD_ID, BUILD_TIME, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer,
-    Theme, Tile, Uptime, Widget, handle_event, render, render_config_error,
+    BUILD_ID, BUILD_TIME, PageRotation, Presses, Screen, TextRenderer, Theme, Tile, Uptime, Widget,
+    handle_event, render_config_error,
 };
 use zugpanel_linuxfb::{
-    Action, Backlight, CpuMeter, Framebuffer, HELP, Touch, parse_arguments, read_hostname,
+    Action, Backlight, Framebuffer, HELP, Touch, parse_arguments, read_hostname,
     wait_for_a_config_that_loads, watch_config,
 };
 use zugpanel_metrics::Metrics;
@@ -97,13 +100,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     let tile_labels = config.tile_labels;
-    let has_system_tile = config.widgets.contains(&Widget::System);
-    let has_network_tile = config.widgets.contains(&Widget::Network);
-    let has_log_tile = config.widgets.contains(&Widget::Log);
-    let has_hardware_tile = config.widgets.contains(&Widget::Hardware);
-    let has_screen_tile = config.widgets.contains(&Widget::ScreenInfo);
+    let mut live_tiles = LiveTiles::new(&config.widgets);
     // a sleeping screen turns its backlight off, when it has one it may change
-    let mut backlight = (config.widgets.contains(&Widget::Sleep) || has_screen_tile)
+    let mut backlight = (config.widgets.contains(&Widget::Sleep) || live_tiles.has_screen_tile())
         .then(Backlight::find)
         .flatten();
     if let Some(backlight) = &mut backlight
@@ -164,13 +163,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("{message}");
     }
 
-    let mut frame_stats = FrameStats::new(uptime, config.version.clone());
+    let mut frame_drawer = FrameDrawer::new(theme, text_renderer, uptime, config.version.clone());
 
-    // the cpu use is the change between two readings, so the first reading is taken here
-    let mut cpu_meter = CpuMeter::default();
-    if has_system_tile {
-        cpu_meter.read();
-    }
+    live_tiles.take_first_cpu_reading();
     // when the next frame is drawn, None when the screen is as it should be
     // the first frame is drawn right away, after that only when something on the screen changed
     let mut next_frame_at = Some(Instant::now());
@@ -180,84 +175,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             next_frame_at = None;
 
             // these tiles show how things are right now, so they are given their numbers before the frame is drawn
-            if has_system_tile {
-                let system_info = zugpanel_linuxfb::read_system_info(&mut cpu_meter);
-                for tile in &mut tiles {
-                    tile.set_system_info(system_info.clone());
-                }
-            }
+            live_tiles.refresh(
+                &mut tiles,
+                &mut screen,
+                &framebuffer,
+                backlight.as_ref(),
+                &failures,
+            );
 
-            if has_network_tile {
-                let network_info = zugpanel_linuxfb::read_network_info();
-                for tile in &mut tiles {
-                    tile.set_network_info(network_info.clone());
-                }
-            }
-
-            if has_hardware_tile {
-                let hardware_info = zugpanel_linuxfb::read_hardware_info();
-                for tile in &mut tiles {
-                    tile.set_hardware_info(hardware_info.clone());
-                }
-            }
-
-            if has_screen_tile {
-                let mut screen_info = framebuffer.read_screen_info(backlight.as_ref());
-                // the grid depends on the size of the screen
-                if let Some((width, height)) = screen_info.size {
-                    screen.set_size(width as f32, height as f32);
-                }
-                screen_info.grid = Some(screen.grid());
-                for tile in &mut tiles {
-                    tile.set_screen_info(screen_info.clone());
-                }
-            }
-
-            if has_log_tile {
-                let entries = failures.log().latest(LOG_LINES_SHOWN);
-                for tile in &mut tiles {
-                    tile.set_log_entries(entries.clone());
-                }
-            }
-
-            let mut render_duration = Duration::ZERO;
-
-            let frame_started = Instant::now();
-            let frame_times = zugpanel_linuxfb::render(&framebuffer, |width, height| {
-                if let Some(metrics) = &metrics {
-                    metrics.set_display_size(width, height);
-                }
-
-                // a screen narrower than the layout shows it made smaller
-                screen.set_size(width as f32, height as f32);
-                // the nav bar counts down to the next page, as of the moment of this frame
-                screen.set_next_page_in(rotation.time_left(Instant::now()));
-
-                let render_started = Instant::now();
-                let frame = render(width, height, &theme, &mut text_renderer, &screen, &tiles);
-                render_duration = render_started.elapsed();
-                frame
-            })?;
-
-            // the Zugpanel info tiles show the numbers of this frame when they are next drawn
-            let mut panel_info = frame_stats.finish_frame(render_duration);
-            let process_status = zugpanel_linuxfb::read_process_status();
-            panel_info.memory_kilobytes = process_status
-                .as_deref()
-                .and_then(zugpanel_linuxfb::parse_resident_kilobytes);
-            panel_info.threads = process_status
-                .as_deref()
-                .and_then(zugpanel_linuxfb::parse_thread_count);
-            for tile in &mut tiles {
-                tile.set_panel_info(panel_info.clone());
-            }
-
-            if let Some(metrics) = &metrics {
-                metrics.record_render(render_duration);
-                // everything in the frame that was not drawing: reading the screen info, converting and writing
-                metrics.record_frame_write(frame_started.elapsed().saturating_sub(render_duration));
-                metrics.record_frame_write_parts(frame_times.convert, frame_times.device_write);
-            }
+            frame_drawer.draw(&framebuffer, &mut screen, &rotation, &mut tiles, &metrics)?;
         }
 
         // the light goes off after the black frame is drawn, and on after the frame that wakes the screen
