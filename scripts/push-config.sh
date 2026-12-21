@@ -174,7 +174,7 @@ check_new_config_on_pi() {
     return 1
   fi
 
-  echo "    $check_output" | sed -E 's/^    ok: [^:]*: /    ok: /' >&2
+  echo "$check_output" | sed -E 's/^/    /; s/^    ok: [^:]*: /    ok: /' >&2
   echo "$check_output" | sed -nE 's/.*fingerprint=([0-9a-f]+).*/\1/p' | head -n 1
 }
 

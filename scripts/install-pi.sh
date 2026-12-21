@@ -281,7 +281,7 @@ stage_files_on_pi() {
     return 1
   fi
 
-  echo "    $check_output" | sed -E 's/^    ok: [^:]*: /    config ok: /'
+  echo "$check_output" | sed -E 's/^/    /; s/^    ok: [^:]*: /    config ok: /'
 }
 
 # the secrets go to the pi when there is a file for them, otherwise the ones on the pi stay
