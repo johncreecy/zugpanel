@@ -1,6 +1,6 @@
 #!/bin/sh
 # Container build, the same one CI uses. Only needs Docker.
-#   dev/scripts/build.sh test        fmt, clippy, tests and docs
+#   dev/scripts/build.sh test        fmt, clippy, tests, docs and the dependency check
 #   dev/scripts/build.sh binaries    the pi programs for 64-bit and 32-bit into ./out
 set -eu
 cd "$(dirname "$0")/../.."
@@ -21,7 +21,7 @@ docker_build() {
 
 case "${1:-}" in
 test)
-	echo "running fmt, clippy, tests and docs ..."
+	echo "running fmt, clippy, tests, docs and the dependency check ..."
 	docker build --progress=plain --target test . >/dev/null
 	echo "checks passed"
 	;;

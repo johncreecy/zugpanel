@@ -133,8 +133,8 @@ tiles:
   # the board the panel runs on, its model, cpu cores, clock speed and architecture
   - label: Hardware
     widget: hardware
-  # zugpanel itself: the version and date of the config file, the version and date of the build, how long
-  # it has run, and how long the last frame took to draw
+  # zugpanel itself: the version of the config file, the build, how long it has run, the memory and threads
+  # it uses, and how long the last frame took to draw
   # it is redrawn each time the sources are asked, so its numbers are a few seconds old
   - label: Zugpanel info
     widget: zugpanel_info
