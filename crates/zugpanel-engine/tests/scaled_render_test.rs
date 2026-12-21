@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use tiny_skia::{Color, Pixmap};
-use zugpanel_data::{Climate, HistoryPoint, LogEntry, Reading};
+use zugpanel_data::{Control, HistoryPoint, LogEntry, Reading};
 use zugpanel_engine::{
     GraphOptions, HardwareInfo, History, NetworkInfo, PanelInfo, Scale, Screen, SystemInfo,
     TextRenderer, Theme, Tile, Widget, render, toggle_tile_at,
@@ -55,17 +55,17 @@ const FAILURES_SHOWN: usize = 8;
 // the tiles, the screen and the frame
 // ---------------------------------------------------------------------------
 
-fn reading(value: f64, climate: Option<Climate>) -> Reading {
+fn reading(value: f64, control: Option<Control>) -> Reading {
     Reading {
         label: String::from("Living room lamp"),
         value,
         unit: Some(String::from("%")),
-        climate,
+        control,
     }
 }
 
-fn climate(target: f64, step: f64, min: f64, max: f64) -> Climate {
-    Climate {
+fn control(target: f64, step: f64, min: f64, max: f64) -> Control {
+    Control {
         target: Some(target),
         mode: String::from("heat"),
         action: Some(String::from("heating")),
@@ -79,8 +79,8 @@ fn tile_for(widget: Widget, page: usize) -> Tile {
     let mut tile = Tile::new(widget).with_page(page);
 
     let reading = match widget {
-        Widget::Climate => reading(20.5, Some(climate(21.0, 0.5, 5.0, 30.0))),
-        Widget::Dimmer => reading(70.0, Some(climate(70.0, 10.0, 0.0, 100.0))),
+        Widget::Climate => reading(20.5, Some(control(21.0, 0.5, 5.0, 30.0))),
+        Widget::Dimmer => reading(70.0, Some(control(70.0, 10.0, 0.0, 100.0))),
         _ => reading(42.5, None),
     };
     tile.record(Ok(reading));

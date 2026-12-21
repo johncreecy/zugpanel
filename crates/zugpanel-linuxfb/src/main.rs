@@ -677,7 +677,7 @@ mod tests {
                 label: String::from("tile"),
                 value: 1.0,
                 unit: None,
-                climate: None,
+                control: None,
             }),
             fetch_duration: Duration::ZERO,
         })

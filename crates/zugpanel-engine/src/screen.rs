@@ -506,7 +506,7 @@ mod tests {
             label: String::from("light"),
             value: 1.0,
             unit: None,
-            climate: None,
+            control: None,
         }
     }
 

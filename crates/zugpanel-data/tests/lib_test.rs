@@ -16,7 +16,7 @@ impl CurrentValueSource for FakeSource {
             label: String::from("fake"),
             value: 1.0,
             unit: None,
-            climate: None,
+            control: None,
         })
     }
 }

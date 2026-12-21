@@ -177,7 +177,7 @@ fn target_for(entity_id: &str) -> HomeAssistantTarget {
 // The target the thermostat has now
 fn current_target() -> Option<f64> {
     match thermostat_source().current_value() {
-        Ok(reading) => reading.climate.and_then(|climate| climate.target),
+        Ok(reading) => reading.control.and_then(|control| control.target),
         Err(message) => panic!("{message}"),
     }
 }
@@ -198,9 +198,9 @@ fn a_thermostat_reads_its_temperature_and_settings() {
         Ok(reading) => reading,
         Err(message) => panic!("{message}"),
     };
-    let climate = match reading.climate {
-        Some(climate) => climate,
-        None => panic!("expected climate details"),
+    let control = match reading.control {
+        Some(control) => control,
+        None => panic!("expected control details"),
     };
 
     // the room temperature is the test temperature, 21.5 unless a test changed it
@@ -210,10 +210,10 @@ fn a_thermostat_reads_its_temperature_and_settings() {
         reading.value
     );
     assert_eq!(reading.unit.as_deref(), Some("°C"));
-    assert_eq!(climate.target, Some(20.0));
-    assert_eq!(climate.mode, "heat");
-    assert!(climate.action.is_some());
-    assert_eq!((climate.min, climate.max, climate.step), (10.0, 30.0, 0.5));
+    assert_eq!(control.target, Some(20.0));
+    assert_eq!(control.mode, "heat");
+    assert!(control.action.is_some());
+    assert_eq!((control.min, control.max, control.step), (10.0, 30.0, 0.5));
 }
 
 #[test]
@@ -359,13 +359,13 @@ fn a_dimmer_that_is_off_reads_zero_with_its_settings() {
     let Ok(reading) = dimmer_source(INSTANT_DIMMER).current_value() else {
         panic!("expected a reading");
     };
-    let Some(climate) = reading.climate else {
+    let Some(control) = reading.control else {
         panic!("a dimmer has a target");
     };
 
     assert_eq!(reading.value, 0.0);
-    assert_eq!(climate.target, Some(0.0));
-    assert_eq!((climate.step, climate.min, climate.max), (10.0, 0.0, 100.0));
+    assert_eq!(control.target, Some(0.0));
+    assert_eq!((control.step, control.min, control.max), (10.0, 0.0, 100.0));
 }
 
 #[test]

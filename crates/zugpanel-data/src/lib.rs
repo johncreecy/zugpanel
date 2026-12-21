@@ -12,18 +12,18 @@ pub struct Reading {
     pub label: String,
     pub value: f64,
     pub unit: Option<String>,
-    /// More that a thermostat reports, `None` for everything else
-    pub climate: Option<Climate>,
+    /// What can be adjusted, a thermostat and a dimmer report it, `None` for everything else
+    pub control: Option<Control>,
 }
 
-/// What a thermostat reports besides the temperature, which is the value of its reading
+/// What a thermostat or a dimmer reports besides its value, the part that taps change
 #[derive(Clone, Debug, PartialEq)]
-pub struct Climate {
-    /// The temperature it is set to reach, `None` when it has no single target, like heat and cool together
+pub struct Control {
+    /// The value it is set to reach, `None` when it has no single target, like a thermostat on heat and cool together
     pub target: Option<f64>,
-    /// What it is set to do, like heat, cool or off
+    /// What it is set to do, like heat, cool or off, a dimmer says on or off
     pub mode: String,
-    /// What it is doing now, like heating or idle, `None` when it does not say
+    /// What it is doing now, like heating or idle, `None` when it does not say, a dimmer never does
     pub action: Option<String>,
     /// How much the target changes by a tap on a button
     pub step: f64,

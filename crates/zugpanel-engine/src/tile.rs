@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use zugpanel_data::{Climate, HistoryPoint, LogEntry, Reading};
+use zugpanel_data::{Control, HistoryPoint, LogEntry, Reading};
 
 use crate::widgets::{Button, HardwareInfo, NetworkInfo, PanelInfo, ScreenInfo, SystemInfo};
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
@@ -218,7 +218,7 @@ impl Tile {
             return false;
         };
 
-        let reported_target = reading.climate.as_ref().and_then(|climate| climate.target);
+        let reported_target = reading.control.as_ref().and_then(|control| control.target);
         let is_old_target =
             reported_target.is_some_and(|target| (target - old_target).abs() < SAME_TARGET);
         let time_is_over = now.saturating_duration_since(answered_at) >= TARGET_SETTLE_TIME;
@@ -307,9 +307,9 @@ impl Tile {
     }
 
     // What the thermostat reports, None for any other tile, and before an answer
-    pub(crate) fn climate(&self) -> Option<&Climate> {
+    pub(crate) fn control(&self) -> Option<&Control> {
         match &self.latest {
-            Some(Ok(reading)) => reading.climate.as_ref(),
+            Some(Ok(reading)) => reading.control.as_ref(),
             _ => None,
         }
     }
@@ -317,7 +317,7 @@ impl Tile {
     // The target to show, one the buttons just set is shown before the thermostat confirms it
     pub(crate) fn displayed_target(&self) -> Option<f64> {
         self.pending_target
-            .or_else(|| self.climate().and_then(|climate| climate.target))
+            .or_else(|| self.control().and_then(|control| control.target))
     }
 
     // Whether a target was sent and the thermostat did not answer yet
@@ -327,13 +327,13 @@ impl Tile {
 
     // Whether the button would change the target, no when there is no target or it is at its limit
     pub(crate) fn button_works(&self, button: Button) -> bool {
-        let (Some(target), Some(climate)) = (self.displayed_target(), self.climate()) else {
+        let (Some(target), Some(control)) = (self.displayed_target(), self.control()) else {
             return false;
         };
 
         match button {
-            Button::Minus => target > climate.min + SAME_TARGET,
-            Button::Plus => target < climate.max - SAME_TARGET,
+            Button::Minus => target > control.min + SAME_TARGET,
+            Button::Plus => target < control.max - SAME_TARGET,
         }
     }
 
@@ -354,8 +354,8 @@ impl Tile {
         }
 
         let target = self.displayed_target()?;
-        let climate = self.climate()?;
-        let (step, min, max) = (climate.step, climate.min, climate.max);
+        let control = self.control()?;
+        let (step, min, max) = (control.step, control.min, control.max);
 
         let direction = match button {
             Button::Minus => -1.0,
@@ -409,9 +409,9 @@ impl Tile {
                 }
 
                 if let (Some(target), Some(Ok(reading))) = (confirmed, &mut self.latest)
-                    && let Some(climate) = &mut reading.climate
+                    && let Some(control) = &mut reading.control
                 {
-                    climate.target = Some(target);
+                    control.target = Some(target);
                 }
             }
             Err(message) => self.show_target_error(&message),
@@ -508,7 +508,7 @@ mod tests {
             label: String::from("test"),
             value,
             unit: None,
-            climate: None,
+            control: None,
         }
     }
 
@@ -926,7 +926,7 @@ mod tests {
             label: String::from("thermostat"),
             value: 68.5,
             unit: Some(String::from("°F")),
-            climate: Some(Climate {
+            control: Some(Control {
                 target,
                 mode: String::from("heat"),
                 action: None,
@@ -944,7 +944,7 @@ mod tests {
     }
 
     fn target_of(tile: &Tile) -> Option<f64> {
-        tile.climate().and_then(|climate| climate.target)
+        tile.control().and_then(|control| control.target)
     }
 
     #[test]
@@ -1182,7 +1182,7 @@ mod tests {
             label: String::from("lamp"),
             value: level,
             unit: Some(String::from("%")),
-            climate: Some(Climate {
+            control: Some(Control {
                 target: Some(level),
                 mode: String::from("on"),
                 action: None,

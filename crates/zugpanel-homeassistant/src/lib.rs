@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use ureq::Agent;
-use zugpanel_data::{Climate, CurrentValueSource, Reading, TargetAction, ToggleAction};
+use zugpanel_data::{Control, CurrentValueSource, Reading, TargetAction, ToggleAction};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -389,7 +389,7 @@ pub fn reading_from_light_json(label: &str, step: f64, json_text: &str) -> Resul
         label: label.to_string(),
         value: level,
         unit: Some(String::from("%")),
-        climate: Some(Climate {
+        control: Some(Control {
             target: Some(level),
             mode: state.to_string(),
             action: None,
@@ -471,7 +471,7 @@ pub fn reading_from_climate_json(
         label: label.to_string(),
         value: current,
         unit: unit.map(String::from),
-        climate: Some(Climate {
+        control: Some(Control {
             target: number("temperature"),
             mode: mode.to_string(),
             action: attributes
@@ -522,7 +522,7 @@ pub fn reading_from_state_json(label: &str, json_text: &str) -> Result<Reading, 
         label: label.to_string(),
         value,
         unit,
-        climate: None,
+        control: None,
     })
 }
 
@@ -689,12 +689,12 @@ mod tests {
         let Ok(reading) = light(r#"{"state": "on", "attributes": {"brightness": 255}}"#) else {
             panic!("expected a reading");
         };
-        let Some(climate) = reading.climate else {
+        let Some(control) = reading.control else {
             panic!("a dimmer has a target");
         };
 
-        assert_eq!(climate.target, Some(100.0));
-        assert_eq!((climate.step, climate.min, climate.max), (10.0, 0.0, 100.0));
+        assert_eq!(control.target, Some(100.0));
+        assert_eq!((control.step, control.min, control.max), (10.0, 0.0, 100.0));
     }
 
     #[test]

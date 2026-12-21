@@ -2,7 +2,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use tiny_skia::Pixmap;
-use zugpanel_data::{Climate, LogEntry, Reading, TileRequest};
+use zugpanel_data::{Control, LogEntry, Reading, TileRequest};
 use zugpanel_engine::{
     HardwareInfo, NetworkInfo, PanelInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile,
     Widget, render, toggle_tile_at,
@@ -21,7 +21,7 @@ fn reading(value: f64) -> Reading {
         label: String::from("light"),
         value,
         unit: None,
-        climate: None,
+        control: None,
     }
 }
 
@@ -700,7 +700,7 @@ fn tile_with_unit(unit: &str) -> Tile {
         label: String::from("flow"),
         value: 0.0,
         unit: Some(unit.to_string()),
-        climate: None,
+        control: None,
     }));
     tile
 }
@@ -722,7 +722,7 @@ fn thermostat(current: f64, target: Option<f64>) -> Tile {
         label: String::from("thermostat"),
         value: current,
         unit: Some(String::from("°F")),
-        climate: Some(Climate {
+        control: Some(Control {
             target,
             mode: String::from("heat"),
             action: Some(String::from("heating")),

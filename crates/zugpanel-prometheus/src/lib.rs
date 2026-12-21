@@ -178,7 +178,7 @@ pub fn reading_from_query_json(
         label: label.to_string(),
         value,
         unit: unit.map(String::from).or(unit_from_series_label),
-        climate: None,
+        control: None,
     })
 }
 

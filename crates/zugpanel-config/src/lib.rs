@@ -723,7 +723,7 @@ impl CurrentValueSource for PanelSource {
             label: self.label.clone(),
             value: 0.0,
             unit: None,
-            climate: None,
+            control: None,
         })
     }
 }

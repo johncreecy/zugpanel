@@ -2,7 +2,7 @@ use tiny_skia::{Color, FillRule, Paint, Pixmap, Rect};
 
 use super::{LABEL_FONT_SIZE, TILE_PADDING, draw_value, fit_font_size};
 use crate::{TextRenderer, Theme, Tile, rounded_rect};
-use zugpanel_data::Climate;
+use zugpanel_data::Control;
 
 // the current temperature, big, under the label
 const TEMPERATURE_TOP_OFFSET: f32 = 64.0;
@@ -82,7 +82,7 @@ pub(super) fn draw(
         );
         return Some(());
     };
-    let Some(climate) = &reading.climate else {
+    let Some(control) = &reading.control else {
         draw_value(
             pixmap,
             theme,
@@ -124,7 +124,7 @@ pub(super) fn draw(
 
     text_renderer.draw(
         pixmap,
-        &mode_text(climate),
+        &mode_text(control),
         text_left,
         rect.top() + MODE_TOP_OFFSET,
         MODE_FONT_SIZE,
@@ -212,12 +212,12 @@ fn temperature_text(value: f64, unit: Option<&str>) -> String {
 }
 
 // What the thermostat is set to do, and what it is doing, like heat and heating
-fn mode_text(climate: &Climate) -> String {
-    match &climate.action {
-        Some(action) if action != &climate.mode && action != "off" => {
-            format!("{} · {action}", climate.mode)
+fn mode_text(control: &Control) -> String {
+    match &control.action {
+        Some(action) if action != &control.mode && action != "off" => {
+            format!("{} · {action}", control.mode)
         }
-        _ => climate.mode.clone(),
+        _ => control.mode.clone(),
     }
 }
 
@@ -290,8 +290,8 @@ mod tests {
         }
     }
 
-    fn climate(mode: &str, action: Option<&str>) -> Climate {
-        Climate {
+    fn control(mode: &str, action: Option<&str>) -> Control {
+        Control {
             target: Some(70.0),
             mode: mode.to_string(),
             action: action.map(String::from),
@@ -375,17 +375,17 @@ mod tests {
     #[test]
     fn the_mode_is_shown_with_what_the_thermostat_is_doing() {
         assert_eq!(
-            mode_text(&climate("heat", Some("heating"))),
+            mode_text(&control("heat", Some("heating"))),
             "heat · heating"
         );
-        assert_eq!(mode_text(&climate("cool", Some("idle"))), "cool · idle");
+        assert_eq!(mode_text(&control("cool", Some("idle"))), "cool · idle");
     }
 
     #[test]
     fn the_mode_is_alone_when_there_is_nothing_to_add() {
-        assert_eq!(mode_text(&climate("heat", None)), "heat");
-        assert_eq!(mode_text(&climate("off", Some("off"))), "off");
-        assert_eq!(mode_text(&climate("heat", Some("heat"))), "heat");
+        assert_eq!(mode_text(&control("heat", None)), "heat");
+        assert_eq!(mode_text(&control("off", Some("off"))), "off");
+        assert_eq!(mode_text(&control("heat", Some("heat"))), "heat");
     }
 
     #[test]

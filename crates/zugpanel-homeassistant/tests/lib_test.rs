@@ -127,15 +127,15 @@ fn a_thermostat_reading_is_its_current_temperature() {
 
 #[test]
 fn a_thermostat_reports_its_target_mode_and_action() {
-    let climate = match climate_of(HEATING, Some("F")).climate {
-        Some(climate) => climate,
-        None => panic!("expected climate details"),
+    let control = match climate_of(HEATING, Some("F")).control {
+        Some(control) => control,
+        None => panic!("expected control details"),
     };
 
-    assert_eq!(climate.target, Some(72.0));
-    assert_eq!(climate.mode, "heat");
-    assert_eq!(climate.action.as_deref(), Some("heating"));
-    assert_eq!((climate.step, climate.min, climate.max), (1.0, 55.0, 85.0));
+    assert_eq!(control.target, Some(72.0));
+    assert_eq!(control.mode, "heat");
+    assert_eq!(control.action.as_deref(), Some("heating"));
+    assert_eq!((control.step, control.min, control.max), (1.0, 55.0, 85.0));
 }
 
 #[test]
@@ -143,9 +143,9 @@ fn a_thermostat_with_no_single_target_has_none() {
     let json_text = r#"{"state": "heat_cool", "attributes": {"current_temperature": 70,
         "temperature": null, "target_temp_low": 68, "target_temp_high": 75}}"#;
 
-    let climate = climate_of(json_text, Some("F")).climate;
+    let control = climate_of(json_text, Some("F")).control;
 
-    assert_eq!(climate.map(|climate| climate.target), Some(None));
+    assert_eq!(control.map(|control| control.target), Some(None));
 }
 
 #[test]
@@ -153,9 +153,9 @@ fn a_thermostat_that_does_not_say_what_it_is_doing_has_no_action() {
     let json_text =
         r#"{"state": "off", "attributes": {"current_temperature": 70, "temperature": 65}}"#;
 
-    let climate = climate_of(json_text, Some("F")).climate;
+    let control = climate_of(json_text, Some("F")).control;
 
-    assert_eq!(climate.map(|climate| climate.action), Some(None));
+    assert_eq!(control.map(|control| control.action), Some(None));
 }
 
 #[test]
@@ -174,9 +174,9 @@ fn the_unit_that_the_thermostat_reports_decides_the_default_step() {
     let fahrenheit = r#"{"state": "heat", "attributes": {"current_temperature": 70,
         "temperature": 71, "temperature_unit": "°F"}}"#;
 
-    let climate = climate_of(fahrenheit, None).climate;
+    let control = climate_of(fahrenheit, None).control;
 
-    assert_eq!(climate.map(|climate| climate.step), Some(1.0));
+    assert_eq!(control.map(|control| control.step), Some(1.0));
 }
 
 #[test]
@@ -184,12 +184,12 @@ fn the_step_and_range_default_by_the_unit_when_the_thermostat_does_not_say() {
     let json_text =
         r#"{"state": "heat", "attributes": {"current_temperature": 20, "temperature": 21}}"#;
 
-    let fahrenheit = climate_of(json_text, Some("F")).climate;
-    let celsius = climate_of(json_text, Some("C")).climate;
-    let no_unit = climate_of(json_text, None).climate;
+    let fahrenheit = climate_of(json_text, Some("F")).control;
+    let celsius = climate_of(json_text, Some("C")).control;
+    let no_unit = climate_of(json_text, None).control;
 
-    let numbers = |climate: Option<zugpanel_data::Climate>| {
-        climate.map(|climate| (climate.step, climate.min, climate.max))
+    let numbers = |control: Option<zugpanel_data::Control>| {
+        control.map(|control| (control.step, control.min, control.max))
     };
     assert_eq!(numbers(fahrenheit), Some((1.0, 45.0, 95.0)));
     assert_eq!(numbers(celsius), Some((0.5, 7.0, 35.0)));
@@ -200,9 +200,9 @@ fn the_step_and_range_default_by_the_unit_when_the_thermostat_does_not_say() {
 fn a_step_of_nothing_is_replaced_by_the_default() {
     let json_text = r#"{"state": "heat", "attributes": {"current_temperature": 70, "temperature": 71, "target_temp_step": 0}}"#;
 
-    let climate = climate_of(json_text, Some("F")).climate;
+    let control = climate_of(json_text, Some("F")).control;
 
-    assert_eq!(climate.map(|climate| climate.step), Some(1.0));
+    assert_eq!(control.map(|control| control.step), Some(1.0));
 }
 
 #[test]
