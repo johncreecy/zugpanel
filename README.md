@@ -53,6 +53,8 @@ What it sets up:
 
 If your Pi boots to a desktop, read [INSTALL.md](INSTALL.md) first. zugpanel needs the Pi to boot to the console.
 
+If you use an AI coding agent, [AGENTS.md](AGENTS.md) can guide it to install and configure zugpanel the right way: what to check on the Pi, how the config is shaped, where the secrets go, and what to do when a tile shows an error. Point your agent at that file.
+
 ## Configure
 
 The config is one file, `/opt/zugpanel/config/local.yaml`. Download the example, which explains every setting, to read next to it, and copy what you need into your own file:
