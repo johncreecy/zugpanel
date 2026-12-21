@@ -1,17 +1,18 @@
 # zugpanel
 
-A small touch panel that displays values from your data sources on a screen, and lets you switch things by touching them. It was designed to be fast and responsive, and to run around the clock without needing attention. It runs on low cost, low power single board computers like the Raspberry Pi, on a minimal Linux OS.
+A small touch panel for your home or homelab that displays values from your data sources on a screen, and lets you switch things by touching them. It was designed to be fast and responsive, and to run around the clock without needing attention. It runs on low cost, low power single board computers like the Raspberry Pi, on a minimal Linux OS.
 
 **What it can show**
 
 - **Live data and history.** A tile can show the current value, or a graph of how it changed. A graph can fill itself from a query of the past, so it is full the moment the panel starts, or it can build up from what the panel sees while it runs.
 - **Controls.** Tap a tile to switch a light or a switch, and use the buttons of a thermostat or a dimmer to change its target or its brightness.
 - **Define your own layout.** You decide the grid, how many columns and rows, and what goes in each tile. Put tiles on as many pages as you want, with tabs to tap between them, or let the pages rotate by themselves on a screen nobody touches. The layout is scaled to fit the screen.
-- **The panel itself.** Tiles for the Pi's own load, temperature and network address, and a log of what has gone wrong.
+- **The panel itself.** Tiles for the Pi's own load, temperature and network address, the screen, a sleep button that blacks the screen out until the next tap, and a log of what has gone wrong.
+- **Its own metrics.** The panel can offer its own numbers (how long a frame takes to draw, how many were drawn, what went wrong fetching) for Prometheus to scrape, so one dashboard can watch every panel. It is off until the config has a `metrics` setting, see `config/example.yaml`.
 
 **Where the data comes from**
 
-The current data sources are [Home Assistant](https://www.home-assistant.io/), [Prometheus](https://prometheus.io/) and PostgreSQL. Each tile says which source it reads from, so one screen can mix them.
+The current data sources are [Home Assistant](https://www.home-assistant.io/), [Prometheus](https://prometheus.io/) and [PostgreSQL](https://www.postgresql.org/). Each tile says which source it reads from, so one screen can mix them.
 
 More data sources may be added in future releases.
 
@@ -35,7 +36,7 @@ On the Pi, run this:
 curl -fsSL https://github.com/johncreecy/zugpanel/releases/latest/download/install.sh | bash
 ```
 
-It downloads the newest release, checks it, and sets it up as a service that starts at boot and comes back if it stops. `sudo` may ask for your password. When it is done the screen shows a **Help** page that says how to configure the panel, and an **Info** page with the Pi's address, load and the log.
+It downloads the newest release, checks it, and sets it up as a service that starts at boot and comes back if it stops. `sudo` may ask for your password. When it is done the screen shows a **Help** page that says how to configure the panel, and a **Zugpanel** page with the config version, the Pi's address and load, the screen, and a sleep button.
 
 To read the script before you run it:
 
@@ -132,6 +133,8 @@ scripts/push-config.sh zp-hall     # send a changed config, it is checked on the
 
 `install-pi.sh` does what the install command does, from your computer. `push-config.sh` has the Pi's own program check the new file first and installs it only when it is good, then waits until the panel says it runs it.
 
+Both take options. `install-pi.sh --release=v0.1.0 zp-hall` installs a release of your choice, and `--program=FILE` installs a program you built yourself. `push-config.sh --config=FILE zp-hall` sends that file for this run only, and `--no-wait` does not wait for the panel to say it runs the new config.
+
 A Pi with no file of its own gets `config/local.yaml`.
 
 ### Set up ssh keys first
@@ -169,6 +172,7 @@ There are two things you do to a fleet, and each is one command.
 scripts/update-fleet.sh --status                       # what each Pi runs, changes nothing
 scripts/update-fleet.sh                                # every Pi to the newest release
 scripts/update-fleet.sh --release=v0.1.0               # every Pi to that release
+scripts/update-fleet.sh --force                        # also reinstall a Pi that already runs the release
 ```
 
 **Send each Pi its own config:**
@@ -181,6 +185,30 @@ scripts/update-fleet.sh --config                       # the program first, then
 
 A Pi that already runs the release is left alone, so its panel is not restarted for nothing. A line in the inventory can pin a Pi to a release (`zp-kitchen v0.1.0`) or hold it (`zp-garage hold`, not touched by either command), see `config/fleet.example.txt`. Without an inventory, `all` means the Pis in the `ZUGPANEL_PIS` variable.
 
+## Tested on
+
+zugpanel has been tested on a Raspberry Pi 2, 3 B+, 4 and 5, with 800x480 DSI touchscreens and with HDMI screens at 1080p and 4K, all at 16 bits per pixel.
+
+| Board | CPU | OS | Screen | Render time | Peak RSS |
+|---|---|---|---|---|---|
+| Pi 5 | 4 × Cortex-A76 | Raspberry Pi OS (Debian 12 bookworm), 64-bit | 1920x1080, HDMI | 15 ms | 56 MB |
+| Pi 4 | 4 × Cortex-A72 | Raspberry Pi OS (Debian 13 trixie), 64-bit | 800x480, DSI touchscreen | 11 ms | 26 MB |
+| Pi 3 B+ | 4 × Cortex-A53 | Raspberry Pi OS (Debian 13 trixie), 64-bit | 800x480, DSI touchscreen | 17 ms | 19 MB |
+| Pi 4 | 4 × Cortex-A72 | Raspberry Pi OS (Debian 13 trixie), 64-bit | 1920x1080, HDMI | 37 ms | 35 MB |
+| Pi 4 | 4 × Cortex-A72 | Raspberry Pi OS (Debian 13 trixie), 64-bit | 3840x2160, HDMI | 178 ms | 125 MB |
+| Pi 2 | 4 × Cortex-A7 | Raspberry Pi OS (Debian 13 trixie), 32-bit | 1920x1080, HDMI | 177 ms | 29 MB |
+
+Render time is the average time to draw one frame, and peak RSS is the most memory the program held at one time. Both grow with the number of pixels on the screen, so a screen with a lower resolution renders faster and uses less memory. The three Pi 4 rows show it. Memory also depends on how many tiles the config has. The screen is only redrawn when something changes (a tap, new data, or a page flip). The program used under 10% of one CPU core on every board in my testing.
+
+In my own use, it runs well on every board above.
+
+Not tested yet:
+
+- 32 bits per pixel
+- Boards that are not a Raspberry Pi
+- Pi Zero, Zero 2 or Pi 1
+- Systems with no Linux framebuffer device (`/dev/fb0`, which zugpanel draws on) and only the Direct Rendering Manager (`/dev/dri/card0`)
+
 ## When something is wrong
 
 ```
@@ -188,6 +216,8 @@ journalctl -u zugpanel -f
 ```
 
 shows what the panel says. A tile that cannot get its value shows the reason on the tile.
+
+A service that says `masked` or will not start: look at `ls -la /etc/systemd/system/zugpanel.service`. A file of 0 bytes is the cause, run the installer again.
 
 ## More
 
