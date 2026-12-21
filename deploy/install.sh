@@ -206,7 +206,7 @@ say_what_next() {
   echo
   say "zugpanel is running on this Pi"
   echo
-  echo "    The screen shows a Help page and an Info page."
+  echo "    The screen shows a Help page and a Zugpanel page."
   echo "    The config is $install_folder/config/local.yaml, the panel loads it again within seconds when it changes."
   echo "    Tokens and passwords go in $install_folder/.env.pi, never in the config, then: sudo systemctl restart $service_name"
   echo "    Use a read only user for each source, that is all the panel needs."

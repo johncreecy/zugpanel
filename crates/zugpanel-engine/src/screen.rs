@@ -63,6 +63,8 @@ pub struct Screen {
     pressed_tab: Option<usize>,
     // how long until the next page is shown, `None` when the pages do not rotate
     next_page_in: Option<Duration>,
+    // a sleeping screen is drawn black, the next tap wakes it
+    asleep: bool,
 }
 
 impl Screen {
@@ -93,6 +95,7 @@ impl Screen {
             active_page: 0,
             pressed_tab: None,
             next_page_in: None,
+            asleep: false,
         };
         screen.arrange();
 
@@ -215,6 +218,19 @@ impl Screen {
     /// A tile on another page animates out of sight, and does not count
     pub fn has_animation(&self, tiles: &[Tile]) -> bool {
         visible_tiles(tiles, self.active_page).any(|(_, _, tile)| tile.is_animating())
+    }
+
+    /// Whether the screen is asleep, it is drawn black
+    pub fn is_asleep(&self) -> bool {
+        self.asleep
+    }
+
+    pub fn sleep(&mut self) {
+        self.asleep = true;
+    }
+
+    pub fn wake(&mut self) {
+        self.asleep = false;
     }
 
     /// The names of the pages, `None` when there is no nav bar

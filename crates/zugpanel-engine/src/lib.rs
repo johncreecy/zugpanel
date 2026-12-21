@@ -22,7 +22,7 @@ pub use tile::Tile;
 pub use uptime::Uptime;
 pub use widgets::{
     GraphOptions, HardwareInfo, History, LOG_LINES_SHOWN, NetworkInfo, PanelInfo, Scale,
-    SystemInfo, Widget,
+    ScreenInfo, SystemInfo, Widget,
 };
 
 use tiny_skia::{Color, FillRule, Paint, Path, PathBuilder, Pixmap, PremultipliedColorU8, Rect};
@@ -74,6 +74,18 @@ impl Theme {
 /// The position is in the layout space of the screen, `Screen::to_layout` turns a position on the screen into one
 /// Gives the place of the tile in the list of all tiles
 pub fn toggle_tile_at(screen: &Screen, tiles: &[Tile], x: f32, y: f32) -> Option<usize> {
+    let (tile_index, tile) = tile_at(screen, tiles, x, y)?;
+    tile.is_toggle().then_some(tile_index)
+}
+
+/// Like `toggle_tile_at`, for a tile that puts the screen to sleep
+pub fn sleep_tile_at(screen: &Screen, tiles: &[Tile], x: f32, y: f32) -> Option<usize> {
+    let (tile_index, tile) = tile_at(screen, tiles, x, y)?;
+    tile.is_sleep().then_some(tile_index)
+}
+
+// The tile a tap landed on, if it is on the page that is shown, with its place in the list of all tiles
+fn tile_at<'a>(screen: &Screen, tiles: &'a [Tile], x: f32, y: f32) -> Option<(usize, &'a Tile)> {
     for (tile_index, position, tile) in screen.placed_tiles(tiles) {
         let Some(view) = screen.tile_view_for(position, tile) else {
             continue;
@@ -82,7 +94,7 @@ pub fn toggle_tile_at(screen: &Screen, tiles: &[Tile], x: f32, y: f32) -> Option
 
         let inside = x >= area.left() && x < area.right() && y >= area.top() && y < area.bottom();
         if inside {
-            return tile.is_toggle().then_some(tile_index);
+            return Some((tile_index, tile));
         }
     }
 
@@ -151,6 +163,13 @@ pub fn render(
     screen: &Screen,
     tiles: &[Tile],
 ) -> Option<Pixmap> {
+    // a sleeping screen is all black, nothing else is drawn
+    if screen.is_asleep() {
+        let mut pixmap = Pixmap::new(width, height)?;
+        pixmap.fill(Color::BLACK);
+        return Some(pixmap);
+    }
+
     // a narrow screen is drawn at its own size, everything in the layout is made smaller as it is drawn
     // that costs less than drawing the layout whole and then making the picture smaller
     scale::set(screen.scale().min(1.0));

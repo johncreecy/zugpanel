@@ -54,7 +54,7 @@ sudo install -o zugpanel -g zugpanel -m 664 starter.yaml /opt/zugpanel/config/lo
 /opt/zugpanel/zugpanel-linuxfb --check /opt/zugpanel/config/local.yaml
 ```
 
-`--check` prints `ok: ...` when the file is good, and the problem when it is not. It does not need your secrets. The starter config shows a Help page and an Info page, and is what you edit to show your own data. `config/example.yaml` in this repository explains every setting.
+`--check` prints `ok: ...` when the file is good, and the problem when it is not. It does not need your secrets. The starter config shows a Help page and a Zugpanel page, and is what you edit to show your own data. `config/example.yaml` in this repository explains every setting.
 
 ## 4. Your secrets
 

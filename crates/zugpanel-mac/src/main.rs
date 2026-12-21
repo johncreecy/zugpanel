@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
-use zugpanel_config::{config_modified, load, metrics_device_name};
+use zugpanel_config::{load, metrics_device_name};
 use zugpanel_data::{
     FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
 };
@@ -70,11 +70,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut rotation = PageRotation::new(config.rotate_every, Instant::now());
     let animating = Rc::new(Cell::new(false));
     let mouse_sender = events_sender;
-    let mut frame_stats = FrameStats::new(
-        Uptime::from_environment(),
-        config.version.clone(),
-        config_modified(),
-    );
+    let mut frame_stats = FrameStats::new(Uptime::from_environment(), config.version.clone());
 
     zugpanel_mac::run(
         "zugpanel",

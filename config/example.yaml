@@ -145,10 +145,18 @@ tiles:
   #   text: |
   #     Whatever you want to say.
   #     A line break in the text is a line break on the screen.
+  # the size and pixels of the screen, how bright its backlight is, how many tiles it shows and the device it draws on
+  # the backlight is only known for a screen that has one, like the touchscreen of a Pi on the DSI connector
+  # - label: Screen
+  #   widget: screen
+  # a button that blacks out the screen, a tap anywhere wakes it again, and that tap touches nothing
+  # the backlight stays on, and the panel keeps reading its sources while it sleeps
+  # - label: Sleep
+  #   widget: sleep
   # the most recent problems of the panel, like a source that cannot be reached, with how long ago and why
   # it has no source either, and is as wide as the screen, so it has a row of its own below the others
-  - label: Error log
-    widget: log
+  # - label: Error log
+  #   widget: log
 
 # or group the tiles into pages, with a nav bar across the top to switch between them
 # use either tiles or pages, not both, each page needs a name and at least one tile

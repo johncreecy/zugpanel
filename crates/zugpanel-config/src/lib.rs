@@ -96,11 +96,6 @@ pub fn config_path() -> String {
     env::var(CONFIG_PATH_VARIABLE).unwrap_or_else(|_| DEFAULT_CONFIG_PATH.to_string())
 }
 
-/// When the config file was last changed, `None` when the system does not say
-pub fn config_modified() -> Option<std::time::SystemTime> {
-    fs::metadata(config_path()).ok()?.modified().ok()
-}
-
 /// A short name for the contents of a config file, 16 hex digits
 ///
 /// The same text always gives the same fingerprint, on every machine and version
@@ -600,6 +595,22 @@ fn build_widget(
 
             Ok(Widget::Text)
         }
+        FileWidget::Sleep => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Sleep)
+        }
+        FileWidget::ScreenInfo => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::ScreenInfo)
+        }
     }
 }
 
@@ -861,6 +872,8 @@ fn build_source(
         FileWidget::Log => return build_panel_source(&tile_name, tile, "log"),
         FileWidget::Hardware => return build_panel_source(&tile_name, tile, "hardware"),
         FileWidget::Text => return build_panel_source(&tile_name, tile, "text"),
+        FileWidget::Sleep => return build_panel_source(&tile_name, tile, "sleep"),
+        FileWidget::ScreenInfo => return build_panel_source(&tile_name, tile, "screen"),
         _ => {}
     }
 
@@ -1110,6 +1123,9 @@ enum FileWidget {
     Log,
     Hardware,
     Text,
+    Sleep,
+    #[serde(rename = "screen")]
+    ScreenInfo,
 }
 
 #[derive(Deserialize)]

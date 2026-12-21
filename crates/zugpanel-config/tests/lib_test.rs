@@ -2413,3 +2413,50 @@ fn a_text_tile_refuses_the_settings_it_cannot_use() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// sleep
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_sleep_tile_needs_no_source() {
+    let yaml_text = "tiles:\n  - label: Sleep\n    widget: sleep\n";
+
+    let config = config_from(yaml_text, None);
+
+    assert_eq!(config.widgets, vec![Widget::Sleep]);
+    assert_eq!(config.tile_labels, vec![String::from("Sleep")]);
+}
+
+#[test]
+fn a_sleep_tile_refuses_a_source() {
+    let tile = "  - label: Sleep\n    widget: sleep\n    source: home\n    entity: light.example";
+
+    let message = error_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert!(
+        message.contains("a sleep tile has no source, remove it"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn a_screen_tile_needs_no_source() {
+    let yaml_text = "tiles:\n  - label: Screen\n    widget: screen\n";
+
+    let config = config_from(yaml_text, None);
+
+    assert_eq!(config.widgets, vec![Widget::ScreenInfo]);
+}
+
+#[test]
+fn a_screen_tile_refuses_a_source() {
+    let tile = "  - label: Screen\n    widget: screen\n    source: home\n    entity: light.example";
+
+    let message = error_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert!(
+        message.contains("a screen tile has no source, remove it"),
+        "got: {message}"
+    );
+}

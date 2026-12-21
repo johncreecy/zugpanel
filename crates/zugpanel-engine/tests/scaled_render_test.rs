@@ -18,7 +18,7 @@ const RESOLUTIONS: [(&str, u32, u32); 6] = [
 ];
 
 // every kind of widget gets a page of its own, so each one is drawn alone on every screen
-const PAGE_WIDGETS: [(&str, Widget); 10] = [
+const PAGE_WIDGETS: [(&str, Widget); 12] = [
     ("value", Widget::Value),
     ("graph", Widget::LineGraph(GRAPH_OPTIONS)),
     ("toggle", Widget::Toggle),
@@ -29,6 +29,8 @@ const PAGE_WIDGETS: [(&str, Widget); 10] = [
     ("hardware", Widget::Hardware),
     ("zugpanel_info", Widget::ZugpanelInfo),
     ("log", Widget::Log),
+    ("sleep", Widget::Sleep),
+    ("screen", Widget::ScreenInfo),
 ];
 const TOGGLE_PAGE: usize = 2;
 

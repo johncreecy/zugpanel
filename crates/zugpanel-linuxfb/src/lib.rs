@@ -1,6 +1,7 @@
 // Show one frame on Linux framebuffer
 
 mod arguments;
+mod backlight;
 mod hardware;
 mod network;
 mod reload;
@@ -9,6 +10,7 @@ mod system;
 mod touch;
 
 pub use arguments::{Action, HELP, parse_arguments};
+pub use backlight::Backlight;
 pub use hardware::{
     parse_board_model, parse_core_count, parse_cpu_name, parse_kilohertz, read_hardware_info,
 };
@@ -18,7 +20,8 @@ pub use screen::Framebuffer;
 pub use system::{
     CpuMeter, CpuTimes, cpu_used_percent, parse_cpu_temperature, parse_cpu_times, parse_hostname,
     parse_load_average, parse_memory_total_kilobytes, parse_memory_used_percent,
-    parse_undervoltage, parse_uptime, read_hostname, read_system_info,
+    parse_resident_kilobytes, parse_thread_count, parse_undervoltage, parse_uptime, read_hostname,
+    read_process_status, read_system_info,
 };
 pub use touch::{Touch, watch_touch};
 

@@ -1,10 +1,15 @@
 # The config a new install starts with, so the panel shows something useful from the first minute
 # install.sh and install-pi.sh put it in config/local.yaml when there is no config yet
 # Add your sources and your own pages, config/example.yaml explains every setting
-# Keep or delete the Help and Info pages as you like, they are only tiles
+# Keep or delete the Help and Zugpanel pages as you like, they are only tiles
 
 # Raise this each time you change the file, the Zugpanel info tile shows it, so you can see that a change arrived
 version: starter
+
+# two rows of three tiles, a text tile has a whole row for itself
+layout:
+  columns: 3
+  rows: 2
 
 pages:
   - name: Help
@@ -17,7 +22,7 @@ pages:
           Use a read only user for every source.
           Docs: github.com/johncreecy/zugpanel
 
-  - name: Info
+  - name: Zugpanel
     tiles:
       - label: Zugpanel info
         widget: zugpanel_info
@@ -27,5 +32,7 @@ pages:
         widget: network
       - label: Hardware
         widget: hardware
-      - label: Error log
-        widget: log
+      - label: Screen
+        widget: screen
+      - label: Sleep
+        widget: sleep

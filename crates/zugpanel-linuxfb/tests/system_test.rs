@@ -3,7 +3,7 @@ use std::time::Duration;
 use zugpanel_linuxfb::{
     CpuMeter, CpuTimes, cpu_used_percent, parse_cpu_temperature, parse_cpu_times, parse_hostname,
     parse_load_average, parse_memory_total_kilobytes, parse_memory_used_percent,
-    parse_undervoltage, parse_uptime,
+    parse_resident_kilobytes, parse_thread_count, parse_undervoltage, parse_uptime,
 };
 
 // the real text of the files on a Raspberry Pi 4
@@ -388,4 +388,27 @@ fn counters_that_went_backwards_do_not_stop_the_meter_for_good() {
     let used = meter.update(times(600, 450));
 
     assert_close(used.unwrap_or(f32::NAN), 50.0);
+}
+
+// memory of this program
+
+#[test]
+fn the_memory_of_the_program_is_the_resident_size_in_kilobytes() {
+    let status_file = "Name:\tzugpanel-linuxfb\nVmPeak:\t  412345 kB\nVmRSS:\t   20048 kB\nVmSwap:\t       0 kB\n";
+
+    assert_eq!(parse_resident_kilobytes(status_file), Some(20_048));
+}
+
+#[test]
+fn a_status_without_a_resident_size_gives_none() {
+    assert_eq!(parse_resident_kilobytes("VmPeak:\t 100 kB\n"), None);
+    assert_eq!(parse_resident_kilobytes(""), None);
+}
+
+#[test]
+fn the_threads_of_the_program_are_counted_by_the_system() {
+    let status_file = "Name:\tzugpanel-linuxfb\nVmRSS:\t   20048 kB\nThreads:\t40\n";
+
+    assert_eq!(parse_thread_count(status_file), Some(40));
+    assert_eq!(parse_thread_count("Name:\tx\n"), None);
 }

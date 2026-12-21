@@ -1,5 +1,5 @@
 use std::net::IpAddr;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use tiny_skia::Pixmap;
 use zugpanel_data::{Climate, LogEntry, Reading, TileRequest};
@@ -1010,9 +1010,10 @@ fn zugpanel_info_tile(render_micros: u64, uptime_seconds: u64) -> Tile {
     let mut tile = Tile::new(Widget::ZugpanelInfo);
     tile.set_panel_info(PanelInfo {
         config_version: String::from("0.7"),
-        config_modified: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_766_187_360)),
         render_time: Duration::from_micros(render_micros),
         uptime: Duration::from_secs(uptime_seconds),
+        memory_kilobytes: Some(20_048),
+        threads: Some(40),
     });
     tile
 }
@@ -1688,4 +1689,134 @@ fn the_countdown_does_not_change_the_tiles() {
     let without_pixels = &without.data()[below_the_nav_bar * 4..];
 
     assert_eq!(with_pixels, without_pixels);
+}
+
+// ---------------------------------------------------------------------------
+// sleep
+// ---------------------------------------------------------------------------
+
+fn sleep_tile() -> Tile {
+    Tile::new(Widget::Sleep).with_text("Sleep", "")
+}
+
+fn finger_tap(presses: &mut Presses, screen: &mut Screen, tiles: &mut [Tile], at: (f32, f32)) {
+    presses.press(screen, tiles, at.0, at.1);
+    presses.release(screen, tiles, at.0, at.1);
+}
+
+#[test]
+fn a_tap_on_a_sleep_tile_puts_the_screen_to_sleep() {
+    let mut tiles = [sleep_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+
+    finger_tap(&mut presses, &mut screen, &mut tiles, INSIDE_FIRST_TILE);
+
+    assert!(screen.is_asleep());
+}
+
+#[test]
+fn a_tap_beside_a_sleep_tile_does_not_put_the_screen_to_sleep() {
+    let mut tiles = [sleep_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+
+    finger_tap(&mut presses, &mut screen, &mut tiles, IN_THE_GAP_BETWEEN);
+
+    assert!(!screen.is_asleep());
+}
+
+#[test]
+fn sliding_off_a_sleep_tile_does_not_put_the_screen_to_sleep() {
+    let mut tiles = [sleep_tile(), value_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_SECOND_TILE.0,
+        INSIDE_SECOND_TILE.1,
+    );
+
+    assert!(!screen.is_asleep());
+}
+
+#[test]
+fn a_sleeping_screen_is_black() {
+    let mut screen = Screen::new(2, None);
+    let tiles = [value_tile()];
+    screen.sleep();
+
+    let frame = drawn_with(&screen, &tiles);
+
+    assert!(
+        frame
+            .pixels()
+            .iter()
+            .all(|pixel| { pixel.red() == 0 && pixel.green() == 0 && pixel.blue() == 0 })
+    );
+}
+
+#[test]
+fn a_tap_wakes_a_sleeping_screen_and_touches_nothing_under_it() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+    screen.sleep();
+
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    let request = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    assert!(!screen.is_asleep());
+    assert!(request.is_none());
+    assert!(!is_pressed(&tiles, 0));
+}
+
+#[test]
+fn the_tap_after_the_one_that_woke_the_screen_works_again() {
+    let mut tiles = [toggle_tile(1.0)];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+    screen.sleep();
+    finger_tap(&mut presses, &mut screen, &mut tiles, INSIDE_FIRST_TILE);
+
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    let request = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    assert!(request.is_some());
+}
+
+#[test]
+fn a_sleep_tile_is_drawn() {
+    let screen = Screen::new(2, None);
+    let frame = drawn_with(&screen, &[sleep_tile()]);
+
+    assert!(frame.pixels().iter().any(|pixel| pixel.red() > 0));
 }

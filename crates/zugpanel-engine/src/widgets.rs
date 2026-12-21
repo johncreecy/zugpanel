@@ -5,6 +5,8 @@ mod graph;
 mod hardware;
 mod log;
 mod network;
+mod screen_info;
+mod sleep;
 mod system;
 mod text;
 mod toggle;
@@ -22,6 +24,7 @@ pub use graph::{GraphOptions, History, Scale};
 pub use hardware::HardwareInfo;
 pub use log::LINES_SHOWN as LOG_LINES_SHOWN;
 pub use network::NetworkInfo;
+pub use screen_info::ScreenInfo;
 pub use system::SystemInfo;
 pub use zugpanel_info::PanelInfo;
 
@@ -62,6 +65,10 @@ pub enum Widget {
     Hardware,
     /// A title and a text that does not change, it is as wide as the screen
     Text,
+    /// A button that blacks out the screen, the next tap anywhere wakes it
+    Sleep,
+    /// A screen widget with its size, its pixels, its backlight and the tiles it shows
+    ScreenInfo,
 }
 
 impl Widget {
@@ -125,6 +132,14 @@ pub(crate) fn draw(
         }
         Widget::Text => {
             text::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
+        Widget::Sleep => {
+            sleep::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
+        Widget::ScreenInfo => {
+            screen_info::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
     }

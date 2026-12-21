@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use zugpanel_data::{Climate, HistoryPoint, LogEntry, Reading};
 
-use crate::widgets::{Button, HardwareInfo, NetworkInfo, PanelInfo, SystemInfo};
+use crate::widgets::{Button, HardwareInfo, NetworkInfo, PanelInfo, ScreenInfo, SystemInfo};
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
 
 // how long a toggle ignores answers that still say the old state, when the source did not say the new one
@@ -53,6 +53,8 @@ pub struct Tile {
     pub(crate) network_info: NetworkInfo,
     // what the hardware widget shows, the main loop sets it before a frame
     pub(crate) hardware_info: HardwareInfo,
+    // what the screen widget shows, the main loop sets it before a frame
+    pub(crate) screen_info: ScreenInfo,
     // what the log widget shows, the newest problem first, the main loop sets it before a frame
     pub(crate) log_entries: Vec<LogEntry>,
     // what the text widget shows, its title and its text
@@ -80,6 +82,7 @@ impl Tile {
             system_info: SystemInfo::default(),
             network_info: NetworkInfo::default(),
             hardware_info: HardwareInfo::default(),
+            screen_info: ScreenInfo::default(),
             log_entries: Vec::new(),
             text_title: String::new(),
             text: String::new(),
@@ -111,6 +114,11 @@ impl Tile {
     /// Gives the hardware widget what the panel knows about the board it runs on
     pub fn set_hardware_info(&mut self, hardware_info: HardwareInfo) {
         self.hardware_info = hardware_info;
+    }
+
+    /// Gives the screen widget what the panel knows about the screen
+    pub fn set_screen_info(&mut self, screen_info: ScreenInfo) {
+        self.screen_info = screen_info;
     }
 
     /// Gives the log widget the most recent problems, the newest first
@@ -224,6 +232,11 @@ impl Tile {
     /// Whether tapping this tile should flip something
     pub fn is_toggle(&self) -> bool {
         self.widget == Widget::Toggle
+    }
+
+    /// Whether tapping this tile puts the screen to sleep
+    pub fn is_sleep(&self) -> bool {
+        self.widget == Widget::Sleep
     }
 
     /// Whether a finger is down on the tile, a pressed toggle is drawn lighter

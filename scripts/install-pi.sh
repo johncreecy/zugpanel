@@ -41,10 +41,10 @@ print_usage() {
   echo
   echo "  the pi is a name that ssh knows, with a key set up, and a user that may use sudo"
   echo "  the program runs as its own user, zugpanel, from /opt/zugpanel, and you are put in its group to change the files there"
-  echo "  a pi with a config/<its name>.local.yaml gets that file, the others get config/local.yaml"
-  echo "  a pi with no config at all gets the starter config, with a Help page and an Info page"
+  echo "  a pi that has a config keeps it, change it with scripts/push-config.sh"
+  echo "  a pi with no config yet gets config/<its name>.local.yaml, or config/local.yaml, or the starter config with a Help page and a Zugpanel page"
   echo "  the secrets come from .env.local, see .env.example, and are kept in /opt/zugpanel/.env.pi on the pi"
-  echo "  the config is checked by the new program before anything is changed, and a config that is not good stops the update of that pi"
+  echo "  the config of the pi is checked by the new program before anything is changed, and a config that is not good stops the update of that pi"
 }
 
 read_arguments() {
@@ -205,11 +205,18 @@ find_program_for() {
   echo "    checksum ok"
 }
 
-# a pi with a config of its own gets that one, the others get config/local.yaml, and a pi with none the starter
-# the path of the config is left in config_path
+# a pi that has a config keeps it, config_path is left empty
+# a pi with a config of its own file gets that one, the others get config/local.yaml, and a pi with none the starter
+# the path of the config to send is left in config_path
 find_config_for() {
   local pi_name=$1
   local own_config_path="config/$pi_name.local.yaml"
+
+  config_path=""
+  if ssh "$pi_name" "test -s $pi_folder/config/local.yaml"; then
+    echo "    keeping the config that is on $pi_name, scripts/push-config.sh changes it"
+    return 0
+  fi
 
   if [ -f "$own_config_path" ]; then
     config_path="$own_config_path"
@@ -217,7 +224,7 @@ find_config_for() {
     config_path="$local_config_path"
   else
     config_path="$starter_config_path"
-    echo "    no config of yours yet, the Pi gets the starter config, with a Help page and an Info page"
+    echo "    no config of yours yet, the Pi gets the starter config, with a Help page and a Zugpanel page"
   fi
   echo "    config: $config_path"
 }
@@ -255,13 +262,20 @@ stage_files_on_pi() {
     return 1
   fi
 
-  if ! rsync -t "$config_path" "$pi_name:$pi_folder/config/local.yaml.new"; then
-    echo "    could not copy $config_path to $pi_name" >&2
-    return 1
+  # the config to check is the one that is sent, or the one that stays
+  local config_to_check="config/local.yaml"
+  local config_name="the config on $pi_name"
+  if [ -n "$config_path" ]; then
+    if ! rsync -t "$config_path" "$pi_name:$pi_folder/config/local.yaml.new"; then
+      echo "    could not copy $config_path to $pi_name" >&2
+      return 1
+    fi
+    config_to_check="config/local.yaml.new"
+    config_name=$config_path
   fi
 
-  if ! check_output=$(ssh "$pi_name" "cd $pi_folder && chmod 755 $binary_name.new && ./$binary_name.new --check config/local.yaml.new" 2>&1); then
-    echo "    the new program does not accept $config_path, nothing was changed:" >&2
+  if ! check_output=$(ssh "$pi_name" "cd $pi_folder && chmod 755 $binary_name.new && ./$binary_name.new --check $config_to_check" 2>&1); then
+    echo "    the new program does not accept $config_name, nothing was changed:" >&2
     echo "$check_output" | sed 's/^/      /' >&2
     ssh "$pi_name" "rm -f $pi_folder/$binary_name.new $pi_folder/config/local.yaml.new" || true
     return 1
@@ -290,6 +304,11 @@ copy_secrets_to_pi() {
 install_and_start_on_pi() {
   local pi_name=$1
   local unit_text
+  # a config that was sent is put in place with the program
+  local move_config="true"
+  if [ -n "$config_path" ]; then
+    move_config="mv $pi_folder/config/local.yaml.new $pi_folder/config/local.yaml"
+  fi
 
   unit_text=$(sed -e "s#@USER@#$service_user#g" -e "s#@FOLDER@#$pi_folder#g" "$service_template_path")
 
@@ -302,7 +321,7 @@ install_and_start_on_pi() {
   echo "    installing the service, $pi_name may ask for the sudo password again"
   if ! ssh -t "$pi_name" "sudo systemctl stop $service_name 2> /dev/null; \
       mv $pi_folder/$binary_name.new $pi_folder/$binary_name \
-      && mv $pi_folder/config/local.yaml.new $pi_folder/config/local.yaml \
+      && $move_config \
       && sudo install -m 644 /tmp/$service_name.service /etc/systemd/system/$service_name.service \
       && rm /tmp/$service_name.service \
       && sudo systemctl daemon-reload \
@@ -334,9 +353,9 @@ install_on_pi() {
   pi_architecture=$(find_architecture_of_pi "$pi_name") || return 1
   echo "    $pi_architecture"
 
-  find_config_for "$pi_name"
   find_program_for "$pi_architecture" || return 1
   prepare_pi "$pi_name" || return 1
+  find_config_for "$pi_name"
   stage_files_on_pi "$pi_name" || return 1
   copy_secrets_to_pi "$pi_name" || return 1
   install_and_start_on_pi "$pi_name" || return 1

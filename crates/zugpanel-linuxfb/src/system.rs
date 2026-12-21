@@ -7,6 +7,7 @@ use zugpanel_engine::SystemInfo;
 const UPTIME_PATH: &str = "/proc/uptime";
 const LOAD_PATH: &str = "/proc/loadavg";
 const MEMORY_PATH: &str = "/proc/meminfo";
+const PROCESS_STATUS_PATH: &str = "/proc/self/status";
 const TEMPERATURE_PATH: &str = "/sys/class/thermal/thermal_zone0/temp";
 const HARDWARE_MONITORS_DIR: &str = "/sys/class/hwmon";
 const CPU_TIMES_PATH: &str = "/proc/stat";
@@ -129,6 +130,21 @@ pub fn parse_memory_used_percent(text: &str) -> Option<f32> {
     let used_kilobytes = total_kilobytes.saturating_sub(available_kilobytes);
 
     Some(used_kilobytes as f32 / total_kilobytes as f32 * 100.0)
+}
+
+/// The memory this program holds in kilobytes (resident set size), from the text of /proc/self/status
+pub fn parse_resident_kilobytes(text: &str) -> Option<u64> {
+    find_kilobytes(text, "VmRSS:")
+}
+
+/// How many threads this program runs, from the text of /proc/self/status
+pub fn parse_thread_count(text: &str) -> Option<u64> {
+    find_kilobytes(text, "Threads:")
+}
+
+/// The text of /proc/self/status, what the system says about this program, `None` when it cannot be read
+pub fn read_process_status() -> Option<String> {
+    read_text(PROCESS_STATUS_PATH)
 }
 
 /// The memory of the machine in kilobytes, from the text of /proc/meminfo

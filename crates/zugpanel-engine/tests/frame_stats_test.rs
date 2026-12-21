@@ -1,5 +1,5 @@
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use zugpanel_engine::{FrameStats, Uptime};
 
@@ -13,27 +13,12 @@ fn the_render_time_is_passed_through() {
 }
 
 #[test]
-fn the_config_version_and_date_are_passed_through() {
-    let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(1_766_000_000);
-    let mut frame_stats = FrameStats::new(
-        Uptime::after(Duration::ZERO),
-        String::from("0.7"),
-        Some(modified),
-    );
+fn the_config_version_is_passed_through() {
+    let mut frame_stats = FrameStats::new(Uptime::after(Duration::ZERO), String::from("0.7"));
 
     let info = frame_stats.finish_frame(Duration::from_millis(8));
 
     assert_eq!(info.config_version, "0.7");
-    assert_eq!(info.config_modified, Some(modified));
-}
-
-#[test]
-fn a_config_with_no_known_date_stays_without_one() {
-    let mut frame_stats = FrameStats::new(Uptime::after(Duration::ZERO), String::from("0.7"), None);
-
-    let info = frame_stats.finish_frame(Duration::from_millis(8));
-
-    assert_eq!(info.config_modified, None);
 }
 
 #[test]
@@ -69,7 +54,7 @@ fn the_uptime_keeps_growing_from_frame_to_frame() {
 #[test]
 fn the_uptime_of_a_restarted_panel_includes_the_time_before_the_restart() {
     let uptime = Uptime::after(Duration::from_secs(7_200));
-    let mut frame_stats = FrameStats::new(uptime, String::from("1"), None);
+    let mut frame_stats = FrameStats::new(uptime, String::from("1"));
 
     let info = frame_stats.finish_frame(Duration::from_millis(8));
 

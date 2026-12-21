@@ -3,7 +3,7 @@ use std::fs;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use zugpanel_config::{check_file, config_modified, config_path, load, metrics_device_name};
+use zugpanel_config::{check_file, config_path, load, metrics_device_name};
 use zugpanel_data::{
     FailureLog, Log, PanelEvent, SourceUpdate, TileRequest, poll_data_sources, run_tile_actions,
 };
@@ -12,7 +12,7 @@ use zugpanel_engine::{
     Theme, Tile, Uptime, Widget, render, render_config_error,
 };
 use zugpanel_linuxfb::{
-    Action, CpuMeter, Framebuffer, HELP, Touch, parse_arguments, read_hostname,
+    Action, Backlight, CpuMeter, Framebuffer, HELP, Touch, parse_arguments, read_hostname,
     wait_for_a_config_that_loads, watch_config,
 };
 use zugpanel_metrics::{FetchKind, Metrics};
@@ -100,6 +100,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     let has_network_tile = config.widgets.contains(&Widget::Network);
     let has_log_tile = config.widgets.contains(&Widget::Log);
     let has_hardware_tile = config.widgets.contains(&Widget::Hardware);
+    let has_screen_tile = config.widgets.contains(&Widget::ScreenInfo);
+    // a sleeping screen turns its backlight off, when it has one it may change
+    let mut backlight = (config.widgets.contains(&Widget::Sleep) || has_screen_tile)
+        .then(Backlight::find)
+        .flatten();
+    if let Some(backlight) = &mut backlight
+        && let Err(message) = backlight.turn_on_if_dark()
+    {
+        eprintln!("{message}");
+    }
+    let mut backlight_is_off = false;
 
     // the problems of the panel, for the log tile and for the journal
     let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels.clone());
@@ -152,7 +163,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("{message}");
     }
 
-    let mut frame_stats = FrameStats::new(uptime, config.version.clone(), config_modified());
+    let mut frame_stats = FrameStats::new(uptime, config.version.clone());
 
     // the cpu use is the change between two readings, so the first reading is taken here
     let mut cpu_meter = CpuMeter::default();
@@ -189,6 +200,18 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
 
+            if has_screen_tile {
+                let mut screen_info = framebuffer.read_screen_info(backlight.as_ref());
+                // the grid depends on the size of the screen
+                if let Some((width, height)) = screen_info.size {
+                    screen.set_size(width as f32, height as f32);
+                }
+                screen_info.grid = Some(screen.grid());
+                for tile in &mut tiles {
+                    tile.set_screen_info(screen_info.clone());
+                }
+            }
+
             if has_log_tile {
                 let entries = failures.log().latest(LOG_LINES_SHOWN);
                 for tile in &mut tiles {
@@ -216,7 +239,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             })?;
 
             // the Zugpanel info tiles show the numbers of this frame when they are next drawn
-            let panel_info = frame_stats.finish_frame(render_duration);
+            let mut panel_info = frame_stats.finish_frame(render_duration);
+            let process_status = zugpanel_linuxfb::read_process_status();
+            panel_info.memory_kilobytes = process_status
+                .as_deref()
+                .and_then(zugpanel_linuxfb::parse_resident_kilobytes);
+            panel_info.threads = process_status
+                .as_deref()
+                .and_then(zugpanel_linuxfb::parse_thread_count);
             for tile in &mut tiles {
                 tile.set_panel_info(panel_info.clone());
             }
@@ -227,6 +257,22 @@ fn main() -> Result<(), Box<dyn Error>> {
                 metrics.record_frame_write(frame_started.elapsed().saturating_sub(render_duration));
                 metrics.record_frame_write_parts(frame_times.convert, frame_times.device_write);
             }
+        }
+
+        // the light goes off after the black frame is drawn, and on after the frame that wakes the screen
+        if next_frame_at.is_none()
+            && screen.is_asleep() != backlight_is_off
+            && let Some(backlight) = &mut backlight
+        {
+            let result = if screen.is_asleep() {
+                backlight.turn_off()
+            } else {
+                backlight.turn_on()
+            };
+            if let Err(message) = result {
+                eprintln!("{message}, the screen is only blanked");
+            }
+            backlight_is_off = screen.is_asleep();
         }
 
         let animating = screen.has_animation(&tiles);

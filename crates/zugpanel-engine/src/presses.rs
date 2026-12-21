@@ -1,7 +1,7 @@
 use zugpanel_data::TileRequest;
 
 use crate::widgets::Button;
-use crate::{Screen, Tile, target_button_at, toggle_tile_at};
+use crate::{Screen, Tile, sleep_tile_at, target_button_at, toggle_tile_at};
 
 // What a finger went down on
 #[derive(Clone, Copy, PartialEq)]
@@ -12,6 +12,10 @@ enum Target {
     Toggle(usize),
     // a button of a thermostat, by the place of the thermostat in the list of all tiles
     ClimateButton(usize, Button),
+    // a sleep tile, by its place in the list of all tiles
+    Sleep(usize),
+    // the tap that woke the screen, its coming up does nothing
+    Woke,
 }
 
 /// Follows a finger from going down to coming up
@@ -27,6 +31,14 @@ impl Presses {
     /// A finger went down, a tab, toggle or button under it is drawn pressed
     pub fn press(&mut self, screen: &mut Screen, tiles: &mut [Tile], x: f32, y: f32) {
         self.clear_pressed(screen, tiles);
+
+        // a tap on a sleeping screen only wakes it, whatever is under the finger is not touched
+        if screen.is_asleep() {
+            screen.wake();
+            self.target = Some(Target::Woke);
+            return;
+        }
+
         let (x, y) = screen.to_layout(x, y);
 
         if let Some(tab) = screen.tab_at(x, y) {
@@ -40,6 +52,11 @@ impl Presses {
                 tile.set_pressed(true);
             }
             self.target = Some(Target::Toggle(tile_index));
+            return;
+        }
+
+        if let Some(tile_index) = sleep_tile_at(screen, tiles, x, y) {
+            self.target = Some(Target::Sleep(tile_index));
             return;
         }
 
@@ -83,6 +100,13 @@ impl Presses {
                 let started = tiles.get_mut(tile_index)?.start_toggle();
                 started.then_some(TileRequest::Toggle { tile_index })
             }
+            Target::Sleep(tile_index) => {
+                if sleep_tile_at(screen, tiles, x, y) == Some(tile_index) {
+                    screen.sleep();
+                }
+                None
+            }
+            Target::Woke => None,
             Target::ClimateButton(tile_index, button) => {
                 if target_button_at(screen, tiles, x, y) != Some((tile_index, button)) {
                     return None;
@@ -107,7 +131,7 @@ impl Presses {
                     tile.set_pressed_button(None);
                 }
             }
-            None => {}
+            Some(Target::Sleep(_) | Target::Woke) | None => {}
         }
     }
 }

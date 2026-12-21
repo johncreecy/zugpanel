@@ -33,6 +33,8 @@ pi_new_config_path=""
 local_config_path="config/local.yaml"
 
 wait_for_reload=true
+# a file given with --config goes to every pi of this run, in place of their own
+config_file_given=""
 seconds_to_wait=40
 
 
@@ -45,6 +47,7 @@ print_usage() {
   echo "  scripts/push-config.sh zugpanel zugpanel2    # multi pi"
   echo "  scripts/push-config.sh all                   # all pis in config/fleet.local.txt, or in ZUGPANEL_PIS"
   echo "  scripts/push-config.sh --no-wait zugpanel2   # do not wait for the panel to say it runs the new config"
+  echo "  scripts/push-config.sh --config=FILE zugpanel2   # send this file, for this run only"
   echo
   echo "  a pi with a config/<its name>.local.yaml gets that file, the others get config/local.yaml"
   echo "  the new file is checked by the program on the pi first, a file that is not good is not installed"
@@ -65,6 +68,15 @@ read_pis_from_arguments() {
         ;;
       --no-wait)
         wait_for_reload=false
+        ;;
+      --config=*)
+        config_file_given="${argument#--config=}"
+        if [ ! -f "$config_file_given" ]; then
+          echo "no such file: $config_file_given" >&2
+          exit 2
+        fi
+        # the script changes folder later, so the path is made absolute now
+        config_file_given="$(cd "$(dirname "$config_file_given")" && pwd)/$(basename "$config_file_given")"
         ;;
       all)
         use_inventory_for_all
@@ -104,7 +116,9 @@ config_file_for_pi() {
   local pi_name=$1
   local own_config_path="config/$pi_name.local.yaml"
 
-  if [ -f "$own_config_path" ]; then
+  if [ -n "$config_file_given" ]; then
+    echo "$config_file_given"
+  elif [ -f "$own_config_path" ]; then
     echo "$own_config_path"
   else
     echo "$local_config_path"

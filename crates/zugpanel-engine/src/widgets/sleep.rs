@@ -1,0 +1,38 @@
+use tiny_skia::{Pixmap, Rect};
+
+use super::fit::fit_text;
+use super::{LABEL_FONT_SIZE, TILE_PADDING, VALUE_TOP_OFFSET};
+use crate::{TextRenderer, Theme, Tile};
+
+const HINT_FONT_SIZE: f32 = 48.0;
+
+/// Draws the title of the tile and what a tap does
+pub(super) fn draw(
+    pixmap: &mut Pixmap,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    rect: Rect,
+    tile: &Tile,
+) {
+    let text_left = rect.left() + TILE_PADDING;
+    let room_for_text = rect.width() - 2.0 * TILE_PADDING;
+
+    let title = fit_text(
+        text_renderer,
+        &tile.text_title,
+        LABEL_FONT_SIZE,
+        room_for_text,
+    );
+    let top = rect.top() + TILE_PADDING;
+    text_renderer.draw(pixmap, &title, text_left, top, LABEL_FONT_SIZE, theme.text);
+
+    let hint = fit_text(text_renderer, "Tap to sleep", HINT_FONT_SIZE, room_for_text);
+    text_renderer.draw(
+        pixmap,
+        &hint,
+        text_left,
+        top + VALUE_TOP_OFFSET,
+        HINT_FONT_SIZE,
+        theme.text_muted,
+    );
+}

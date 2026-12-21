@@ -2,6 +2,10 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use zugpanel_engine::ScreenInfo;
+
+use crate::backlight::Backlight;
+
 const DEFAULT_FB_DEVICE: &str = "/dev/fb0";
 // the kernel describes each framebuffer in a folder of this name, like /sys/class/graphics/fb0
 const FB_SYSFS_FOLDER: &str = "/sys/class/graphics";
@@ -56,6 +60,19 @@ impl Framebuffer {
             info_folder: Path::new(FB_SYSFS_FOLDER).join(name),
             device_path: device_path.to_path_buf(),
         })
+    }
+
+    /// What the screen widget shows of this screen, the grid is for the caller to fill in
+    pub fn read_screen_info(&self, backlight: Option<&Backlight>) -> ScreenInfo {
+        let info = self.read_info().ok();
+
+        ScreenInfo {
+            size: info.as_ref().map(|info| (info.width, info.height)),
+            bits_per_pixel: info.as_ref().map(|info| info.bits_per_pixel),
+            brightness_percent: backlight.and_then(Backlight::percent),
+            grid: None,
+            device: Some(self.device_path.display().to_string()),
+        }
     }
 
     pub(crate) fn device_path(&self) -> &Path {
