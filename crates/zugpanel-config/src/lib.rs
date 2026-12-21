@@ -7,7 +7,7 @@ use serde::Deserialize;
 use zugpanel_data::{
     CurrentValueSource, DEFAULT_POLL_INTERVAL, Reading, TargetAction, ToggleAction,
 };
-use zugpanel_engine::{GraphOptions, History, Scale, Widget};
+use zugpanel_engine::{GraphOptions, History, Scale, Tile, Widget, tiles_past_the_grid};
 use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle};
 use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
@@ -119,6 +119,8 @@ pub struct CheckSummary {
     pub fingerprint: String,
     pub pages: usize,
     pub tiles: usize,
+    /// Things that are allowed but are probably not what the file means, one line each
+    pub warnings: Vec<String>,
 }
 
 /// Checks a config file the way the panel loads it, without running the panel
@@ -137,12 +139,67 @@ pub fn check_file(path: &str) -> Result<CheckSummary, String> {
     let config = parse_config(&yaml_text, &stand_in_secrets)
         .map_err(|message| format!("config file {path}: {message}"))?;
 
+    let warnings = tiles_past_the_grid_warnings(&config);
+
     Ok(CheckSummary {
         version: config.version,
         fingerprint: config.fingerprint,
         pages: config.pages.map_or(1, |names| names.len()),
         tiles: config.widgets.len(),
+        warnings,
     })
+}
+
+// A tile past the last row of the grid is not drawn, and nothing says so on the panel
+// One warning for each page that has some, naming its tiles
+// With the columns or the rows left out the screen picks them, so the file cannot say what fits
+fn tiles_past_the_grid_warnings(config: &Config) -> Vec<String> {
+    let (Some(columns), Some(rows)) = (config.columns, config.rows) else {
+        return Vec::new();
+    };
+
+    let tiles: Vec<Tile> = config
+        .widgets
+        .iter()
+        .zip(&config.tile_pages)
+        .map(|(widget, page)| Tile::new(*widget).with_page(*page))
+        .collect();
+
+    let page_count = config.pages.as_ref().map_or(1, Vec::len);
+    let mut warnings = Vec::new();
+
+    for page in 0..page_count {
+        let hidden_tiles = tiles_past_the_grid(&tiles, page, columns, rows);
+        if hidden_tiles.is_empty() {
+            continue;
+        }
+
+        let hidden_labels: Vec<String> = hidden_tiles
+            .iter()
+            .map(|&tile_number| {
+                let label = config
+                    .tile_labels
+                    .get(tile_number)
+                    .map_or("", String::as_str);
+                format!("\"{label}\"")
+            })
+            .collect();
+
+        let page_name = config
+            .pages
+            .as_ref()
+            .and_then(|names| names.get(page))
+            .map(|name| format!("page \"{name}\""))
+            .unwrap_or_else(|| String::from("the tiles"));
+
+        warnings.push(format!(
+            "{page_name} has more than fits the grid of {columns} columns and {rows} rows, \
+             these are not shown: {}",
+            hidden_labels.join(", ")
+        ));
+    }
+
+    warnings
 }
 
 /// Load from configuration yaml

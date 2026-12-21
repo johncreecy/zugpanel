@@ -481,6 +481,17 @@ pub(crate) fn placed_tiles(
     })
 }
 
+/// The tiles of a page that start past the last cell of a grid, they are not drawn
+/// The numbers are the places of the tiles in the list of all tiles
+pub fn tiles_past_the_grid(tiles: &[Tile], page: usize, columns: usize, rows: usize) -> Vec<usize> {
+    let cells_in_grid = columns.max(1) * rows.max(1);
+
+    placed_tiles(tiles, page, columns)
+        .filter(|(_, position, _)| *position >= cells_in_grid)
+        .map(|(index, _, _)| index)
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // TESTS
 // ---------------------------------------------------------------------------
@@ -1243,6 +1254,50 @@ mod tests {
         let tiles = [Tile::new(Widget::Log), Tile::new(Widget::Log)];
 
         assert_eq!(positions_of(&tiles, 0, 3), vec![0, 3]);
+    }
+
+    #[test]
+    fn tiles_that_fit_the_grid_are_not_past_it() {
+        let tiles = values(6);
+
+        assert!(tiles_past_the_grid(&tiles, 0, 3, 2).is_empty());
+    }
+
+    #[test]
+    fn the_tiles_after_the_last_cell_are_past_the_grid() {
+        let tiles = values(8);
+
+        assert_eq!(tiles_past_the_grid(&tiles, 0, 3, 2), vec![6, 7]);
+    }
+
+    #[test]
+    fn a_wide_tile_pushes_the_tiles_after_it_past_the_grid() {
+        let mut tiles = values(4);
+        tiles.push(Tile::new(Widget::Log));
+        tiles.extend(values(1));
+
+        // the wide tile starts a third row, so it and the tile after it are not shown
+        assert_eq!(tiles_past_the_grid(&tiles, 0, 3, 2), vec![4, 5]);
+    }
+
+    #[test]
+    fn a_wide_tile_in_the_last_row_is_not_past_the_grid() {
+        let mut tiles = values(3);
+        tiles.push(Tile::new(Widget::Log));
+
+        assert!(tiles_past_the_grid(&tiles, 0, 3, 2).is_empty());
+    }
+
+    #[test]
+    fn only_the_tiles_of_the_page_are_looked_at() {
+        let tiles = [
+            Tile::new(Widget::Value).with_page(0),
+            Tile::new(Widget::Value).with_page(0),
+            Tile::new(Widget::Value).with_page(1),
+        ];
+
+        assert_eq!(tiles_past_the_grid(&tiles, 0, 1, 1), vec![1]);
+        assert!(tiles_past_the_grid(&tiles, 1, 1, 1).is_empty());
     }
 
     #[test]

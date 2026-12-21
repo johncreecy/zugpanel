@@ -16,7 +16,7 @@ pub use error_screen::render_config_error;
 pub use frame_stats::FrameStats;
 pub use presses::Presses;
 pub use rotation::PageRotation;
-pub use screen::Screen;
+pub use screen::{Screen, tiles_past_the_grid};
 pub use text::TextRenderer;
 pub use tile::Tile;
 pub use uptime::Uptime;

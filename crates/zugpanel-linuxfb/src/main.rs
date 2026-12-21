@@ -42,6 +42,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                         "ok: {path}: version={} tiles={} pages={} fingerprint={}",
                         summary.version, summary.tiles, summary.pages, summary.fingerprint
                     );
+                    for warning in &summary.warnings {
+                        eprintln!("warning: {warning}");
+                    }
                     return Ok(());
                 }
                 Err(message) => {

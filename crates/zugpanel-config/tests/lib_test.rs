@@ -2460,3 +2460,91 @@ fn a_screen_tile_refuses_a_source() {
         "got: {message}"
     );
 }
+
+// tiles past the grid
+
+// A config of this many system tiles in the layout, on one page, with no pages named
+fn config_with_tiles(layout: &str, tile_count: usize) -> String {
+    let tiles = vec![SYSTEM_TILE; tile_count].join("\n");
+
+    format!("version: \"1\"\n{layout}\ntiles:\n{tiles}\n")
+}
+
+#[test]
+fn tiles_that_fit_the_grid_give_no_warning() {
+    let text = config_with_tiles("layout:\n  columns: 3\n  rows: 2", 6);
+    let path = write_temporary_config("fits.yaml", &text);
+
+    let summary = summary_from(&path);
+
+    assert!(summary.warnings.is_empty(), "{:?}", summary.warnings);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn tiles_past_the_grid_are_named_in_a_warning() {
+    let tiles = "  - label: first\n    widget: system\n  - label: second\n    widget: system\n  - label: third\n    widget: system\n";
+    let text = format!("version: \"1\"\nlayout:\n  columns: 2\n  rows: 1\ntiles:\n{tiles}");
+    let path = write_temporary_config("past.yaml", &text);
+
+    let summary = summary_from(&path);
+
+    // the file is still good, the tiles are counted
+    assert_eq!(summary.tiles, 3);
+    assert_eq!(summary.warnings.len(), 1);
+    let warning = &summary.warnings[0];
+    assert!(warning.contains("\"third\""), "{warning}");
+    assert!(!warning.contains("\"second\""), "{warning}");
+    assert!(warning.contains("2 columns and 1 rows"), "{warning}");
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn a_warning_names_the_page_with_tiles_past_the_grid() {
+    let text = r#"
+version: "1"
+layout:
+  columns: 1
+  rows: 1
+pages:
+  - name: Roomy
+    tiles:
+      - label: only one
+        widget: system
+  - name: Crowded
+    tiles:
+      - label: shown
+        widget: system
+      - label: hidden
+        widget: system
+"#;
+    let path = write_temporary_config("pages.yaml", text);
+
+    let summary = summary_from(&path);
+
+    assert_eq!(summary.warnings.len(), 1);
+    let warning = &summary.warnings[0];
+    assert!(warning.contains("page \"Crowded\""), "{warning}");
+    assert!(warning.contains("\"hidden\""), "{warning}");
+    assert!(!warning.contains("\"shown\""), "{warning}");
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn a_grid_the_screen_picks_gives_no_warning() {
+    let columns_only = config_with_tiles("layout:\n  columns: 1", 12);
+    let nothing_given = config_with_tiles("", 12);
+
+    for (name, text) in [("columns.yaml", columns_only), ("none.yaml", nothing_given)] {
+        let path = write_temporary_config(name, &text);
+
+        let summary = summary_from(&path);
+
+        assert!(
+            summary.warnings.is_empty(),
+            "{name}: {:?}",
+            summary.warnings
+        );
+        let _ = std::fs::remove_file(path);
+    }
+}
