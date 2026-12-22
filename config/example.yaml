@@ -150,7 +150,8 @@ tiles:
   # - label: Screen
   #   widget: screen
   # a button that blacks out the screen, a tap anywhere wakes it again, and that tap touches nothing
-  # the backlight stays on, and the panel keeps reading its sources while it sleeps
+  # some DSI screens, like the Pi touchscreen, have their backlight turned off, an HDMI monitor is only shown black and uses almost the same power
+  # the panel keeps reading its sources while it sleeps
   # - label: Sleep
   #   widget: sleep
   # the most recent problems of the panel, like a source that cannot be reached, with how long ago and why
