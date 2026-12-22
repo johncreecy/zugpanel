@@ -13,17 +13,17 @@ const MODE_TOP_OFFSET: f32 = 160.0;
 const MODE_FONT_SIZE: f32 = 24.0;
 
 // the row with the target and its two buttons
-const BUTTON_ROW_TOP_OFFSET: f32 = 204.0;
-pub(super) const BUTTON_SIZE: f32 = 64.0;
-const BUTTON_CORNER_RADIUS: f32 = 16.0;
+const BUTTON_ROW_TOP_OFFSET: f32 = 200.0;
+pub(super) const BUTTON_SIZE: f32 = 84.0;
+const BUTTON_CORNER_RADIUS: f32 = 20.0;
 const TARGET_FONT_SIZE: f32 = 48.0;
 
 // the sign on a button, a plus is two bars
-const SIGN_LENGTH: f32 = 28.0;
-const SIGN_THICKNESS: f32 = 6.0;
+const SIGN_LENGTH: f32 = 56.0;
+const SIGN_THICKNESS: f32 = 12.0;
 
 // a finger is wider than a button, so a tap just outside still counts
-const TOUCH_MARGIN: f32 = 14.0;
+const TOUCH_MARGIN: f32 = 20.0;
 
 /// One of the two buttons next to the target temperature
 #[derive(Clone, Copy, Debug, PartialEq)]

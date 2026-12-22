@@ -983,9 +983,9 @@ fn a_thermostat_is_drawn_with_its_buttons_and_text() {
 
     let frame = drawn(&tiles);
 
-    // two buttons of 64 by 64, give or take the rounded corners and the signs on them
+    // two buttons of 84 by 84, give or take the rounded corners and the signs on them
     let buttons = pixels_with_color(&frame, theme.card_pressed);
-    assert!((6000..=9000).contains(&buttons), "got {buttons}");
+    assert!((10000..=13000).contains(&buttons), "got {buttons}");
     // the temperature and the target are white
     assert!(pixels_with_color(&frame, theme.text) > 500);
 }
