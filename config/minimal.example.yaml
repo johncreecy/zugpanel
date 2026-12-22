@@ -1,0 +1,32 @@
+# The smallest config that shows something: one source, Home Assistant, and three tiles
+# It is a whole config, so it runs by itself, change the url and the two entities to your own
+# The host name is an example, the token of Home Assistant goes in the environment as HA_TOKEN, never here
+
+version: minimal-1
+
+layout:
+  columns: 3
+  rows: 1
+
+sources:
+  home:
+    kind: homeassistant
+    url: http://homeassistant.example.lan:8123
+
+pages:
+  - name: Home
+    tiles:
+      # tap it to turn the light on and off
+      - label: Hall light
+        source: home
+        widget: toggle
+        entity: light.example
+
+      # a number from Home Assistant, which gives the unit
+      - label: Water flow
+        source: home
+        entity: sensor.example_water_flow_rate
+
+      # a button that blacks out the screen until the next tap
+      - label: Sleep
+        widget: sleep
