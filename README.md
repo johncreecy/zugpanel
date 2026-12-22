@@ -237,4 +237,4 @@ A service that says `masked` or will not start: look at `ls -la /etc/systemd/sys
 - `config/example.yaml`: every setting, explained
 - `dev/`: for working on zugpanel itself (test servers in Docker, build and test scripts)
 
-zugpanel is licensed under the [Apache License 2.0](LICENSE).
+zugpanel is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 John Creecy.
