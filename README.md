@@ -2,13 +2,24 @@
 
 A small touch panel for your home or homelab that displays values from your data sources on a screen, and lets you switch things by touching them. It was designed to be fast and responsive, and to run around the clock without needing attention. It runs on low cost, low power single board computers like the Raspberry Pi, on a minimal Linux OS.
 
+![A Raspberry Pi touchscreen with Home Assistant lights and thermostats, next to a screen of values from Prometheus, here the temperatures, load, power and network of a gaming PC](docs/images/zugpanel-home-assistant-and-pc-monitor.jpg)
+
+**Use cases**
+
+- **Home Assistant panel.** Tap lights, switches and thermostats, next to the readings you want to see.
+- **PC hardware monitor.** Temperatures, fans, load, power and network of a gaming PC, through Prometheus.
+- **Homelab status.** Servers, storage and network from Prometheus, on a screen nobody has to touch.
+- **Other data you have.** Anything a Prometheus or PostgreSQL query can return.
+
 **What it can show**
 
 - **Live data and history.** A tile can show the current value, or a graph of how it changed. A graph can fill itself from a query of the past, so it is full the moment the panel starts, or it can build up from what the panel sees while it runs.
 - **Controls.** Tap a tile to switch a light or a switch, and use the buttons of a thermostat or a dimmer to change its target or its brightness.
 - **Define your own layout.** You decide the grid, how many columns and rows, and what goes in each tile. Put tiles on as many pages as you want, with tabs to tap between them, or let the pages rotate by themselves on a screen nobody touches. The layout is scaled to fit the screen.
-- **The panel itself.** Tiles for the Pi's own load, temperature and network address, the screen, a sleep button that blacks the screen out until the next tap, and a log of what has gone wrong.
+- **The panel itself.** Tiles for the Pi's own load, temperature and network address, the screen, a sleep button, and a log of what has gone wrong.
 - **Its own metrics.** The panel can offer its own numbers (how long a frame takes to draw, how many were drawn, what went wrong fetching) for Prometheus to scrape, so one dashboard can watch every panel. It is off until the config has a `metrics` setting, see `config/example.yaml`.
+
+**Sleep.** The sleep button blacks the screen out until the next tap, and that tap only wakes it. Only some DSI screens, like the Raspberry Pi touchscreen, also turn their backlight off, which saves power. Zugpanel cannot control the backlight of an HDMI display yet, so sleep only blanks the screen and the monitor stays on.
 
 **Where the data comes from**
 
@@ -18,14 +29,14 @@ More data sources may be added in future releases.
 
 **How it runs**
 
-zugpanel is one program and one config file. Its own 2D renderer, built on [tiny-skia](https://github.com/linebender/tiny-skia) for graphics and [cosmic-text](https://github.com/pop-os/cosmic-text) for text, draws everything in software straight to the Linux framebuffer, the screen itself. So it needs no desktop, windowing system or browser, just a minimal Linux such as Raspberry Pi OS Lite.
+zugpanel is one program and one config file. It has its own 2D renderer, built on [tiny-skia](https://github.com/linebender/tiny-skia) for graphics and [cosmic-text](https://github.com/pop-os/cosmic-text) for text. It draws everything in software, straight to the Linux framebuffer, which is the screen itself. That means no desktop, no windowing system and no browser. All you need is a minimal Linux like Raspberry Pi OS Lite.
 
 ## What you need
 
 - A Raspberry Pi 2 or newer (32-bit and 64-bit builds), running Raspberry Pi OS Lite (the one with no desktop). Raspberry Pi OS with a desktop works too, but the desktop has to be turned off first, because only one program can draw on the screen at a time. [INSTALL.md](INSTALL.md) shows how.
-- A screen, connected by DSI or HDMI. Either is fine, it makes no difference to zugpanel.
-- A touch screen or not. With a touch screen you can tap tiles to switch things and change pages. Without one the panel shows everything the same, it just cannot be tapped, so it suits a screen on a wall that only displays.
-- A way to get a command line on the Pi: a keyboard, or `ssh`. The user needs `sudo`.
+- A screen, connected by DSI or HDMI.
+- A touch screen or not. With a touch screen you can tap tiles to switch things and change pages. Without one the panel can still be used to view data, there is also an auto page rotation feature.
+- `ssh` to the Pi, and a user with `sudo`. To install and manage Pis from your computer with the scripts in this repository, you also need `git` and `rsync` there.
 - Something to show: a Home Assistant, a Prometheus, or a PostgreSQL.
 
 ## Install

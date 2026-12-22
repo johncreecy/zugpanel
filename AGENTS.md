@@ -116,7 +116,7 @@ pages:
 | `climate` | a Home Assistant source and a `climate.` entity | the temperature and target with - and + buttons |
 | `text` | `text:` | a note of your own, as wide as the screen |
 | `system`, `network`, `hardware`, `zugpanel_info`, `screen` | nothing | what the machine, its network, its board, zugpanel and the screen report |
-| `sleep` | nothing | a button that blacks out the screen until the next tap |
+| `sleep` | nothing | a button that blacks out the screen until the next tap, and turns the backlight off on some DSI screens (an HDMI monitor is only shown black and saves almost no power) |
 | `log` | nothing | the latest problems, as wide as the screen |
 
 - A Home Assistant value tile with just an `entity` takes its unit from Home Assistant.
