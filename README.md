@@ -4,6 +4,8 @@ A small touch panel for your home or homelab that displays values from your data
 
 ![A Raspberry Pi touchscreen with Home Assistant lights and thermostats, next to a screen of values from Prometheus, here the temperatures, load, power and network of a gaming PC](docs/images/zugpanel-home-assistant-and-pc-monitor.jpg)
 
+[Watch the overview video](https://www.youtube.com/watch?v=CDSqOKif17E), which also walks through the install and the configuration.
+
 **Use cases**
 
 - **Home Assistant panel.** Tap lights, switches and thermostats, next to the readings you want to see.
@@ -35,11 +37,13 @@ zugpanel is one program and one config file. It has its own 2D renderer, built o
 
 - A Raspberry Pi 2 or newer (32-bit and 64-bit builds), running Raspberry Pi OS Lite (the one with no desktop). Raspberry Pi OS with a desktop works too, but the desktop has to be turned off first, because only one program can draw on the screen at a time. [INSTALL.md](INSTALL.md) shows how.
 - A screen, connected by DSI or HDMI.
-- A touch screen or not. With a touch screen you can tap tiles to switch things and change pages. Without one the panel can still be used to view data, and there is also an auto page rotation feature.
+- A touch screen or not. With a touch screen you can tap tiles to switch things and change pages. Without one the panel can still be used to view data, and there is also an auto page rotation feature. The touch screen can be on a DSI or an HDMI display, zugpanel uses the first touch input the Pi reports.
 - `ssh` to the Pi, and a user with `sudo`. To install and manage Pis from your computer with the scripts in this repository, you also need `git` and `rsync` on your computer.
 - Something to show: a Home Assistant, a Prometheus, or a PostgreSQL.
 
 ## Install
+
+The [overview video](https://www.youtube.com/watch?v=CDSqOKif17E) shows the install from a fresh Raspberry Pi OS Lite.
 
 On the Pi, run this:
 
@@ -239,5 +243,7 @@ A service that says `masked` or will not start: look at `ls -la /etc/systemd/sys
 - `config/example.yaml`: every setting, explained
 - `config/minimal.example.yaml`: the smallest config that shows something
 - `dev/`: for working on zugpanel itself (test servers in Docker, build and test scripts)
+- [Discussions](https://github.com/johncreecy/zugpanel/discussions): questions and ideas
+- [Issues](https://github.com/johncreecy/zugpanel/issues): bugs
 
 zugpanel is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 John Creecy.
