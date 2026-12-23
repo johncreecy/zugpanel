@@ -19,7 +19,7 @@ A small touch panel for your home or homelab that displays values from your data
 - **The panel itself.** Tiles for the Pi's own load, temperature and network address, the screen, a sleep button, and a log of what has gone wrong.
 - **Its own metrics.** The panel can offer its own numbers (how long a frame takes to draw, how many were drawn, what went wrong fetching) for Prometheus to scrape, so one dashboard can watch every panel. It is off until the config has a `metrics` setting, see `config/example.yaml`.
 
-**Sleep.** The sleep button blacks the screen out until the next tap, and that tap only wakes it. Only some DSI screens, like the Raspberry Pi touchscreen, also turn their backlight off, which saves power. Zugpanel cannot control the backlight of an HDMI display yet, so sleep only blanks the screen and the monitor stays on.
+**Sleep.** The sleep button blacks the screen out until the next tap, and that tap only wakes it. Only some DSI screens, like the Raspberry Pi touchscreen, also turn their backlight off, which saves power. zugpanel cannot control the backlight of an HDMI display yet, so sleep only blanks the screen and the monitor stays on.
 
 **Where the data comes from**
 
@@ -35,8 +35,8 @@ zugpanel is one program and one config file. It has its own 2D renderer, built o
 
 - A Raspberry Pi 2 or newer (32-bit and 64-bit builds), running Raspberry Pi OS Lite (the one with no desktop). Raspberry Pi OS with a desktop works too, but the desktop has to be turned off first, because only one program can draw on the screen at a time. [INSTALL.md](INSTALL.md) shows how.
 - A screen, connected by DSI or HDMI.
-- A touch screen or not. With a touch screen you can tap tiles to switch things and change pages. Without one the panel can still be used to view data, there is also an auto page rotation feature.
-- `ssh` to the Pi, and a user with `sudo`. To install and manage Pis from your computer with the scripts in this repository, you also need `git` and `rsync` there.
+- A touch screen or not. With a touch screen you can tap tiles to switch things and change pages. Without one the panel can still be used to view data, and there is also an auto page rotation feature.
+- `ssh` to the Pi, and a user with `sudo`. To install and manage Pis from your computer with the scripts in this repository, you also need `git` and `rsync` on your computer.
 - Something to show: a Home Assistant, a Prometheus, or a PostgreSQL.
 
 ## Install
@@ -76,6 +76,8 @@ curl -fsSL https://raw.githubusercontent.com/johncreecy/zugpanel/main/config/exa
 less /tmp/example.yaml
 nano /opt/zugpanel/config/local.yaml
 ```
+
+To start smaller, [config/minimal.example.yaml](config/minimal.example.yaml) is the smallest config that shows something: one Home Assistant source and three tiles.
 
 The panel looks at the file every second. When it changes and is good, the panel restarts itself to run it, and you do not need to do anything else. Raise the `version` line at the top each time you change the file: the Zugpanel info tile shows it, so you can see on the screen that the new file arrived.
 
@@ -235,6 +237,7 @@ A service that says `masked` or will not start: look at `ls -la /etc/systemd/sys
 - [INSTALL.md](INSTALL.md): installing by hand, a Pi that boots to a desktop, TLS to your servers
 - [SECURITY.md](SECURITY.md): how to report a problem, and what to know about secrets and the network
 - `config/example.yaml`: every setting, explained
+- `config/minimal.example.yaml`: the smallest config that shows something
 - `dev/`: for working on zugpanel itself (test servers in Docker, build and test scripts)
 
 zugpanel is licensed under the [Apache License 2.0](LICENSE). Copyright 2026 John Creecy.
