@@ -253,3 +253,30 @@ fn a_finished_target_redraws_only_when_its_tile_is_shown() {
     assert!(handle(&mut panel, finished(0)));
     assert!(!handle(&mut panel, finished(1)));
 }
+
+// ---------------------------------------------------------------------------
+// the clock never makes the screen draw more often
+// ---------------------------------------------------------------------------
+
+#[test]
+fn an_answer_for_a_tile_on_the_shown_page_redraws() {
+    let mut panel = panel();
+
+    assert!(handle(&mut panel, a_value_for(0)));
+}
+
+#[test]
+fn an_answer_for_a_clock_on_the_shown_page_does_not_redraw() {
+    let mut panel = panel();
+    panel.tiles.push(Tile::new(Widget::Clock).with_page(0));
+
+    assert!(!handle(&mut panel, a_value_for(2)));
+}
+
+#[test]
+fn a_clock_beside_other_tiles_leaves_their_answers_redrawing() {
+    let mut panel = panel();
+    panel.tiles.push(Tile::new(Widget::Clock).with_page(0));
+
+    assert!(handle(&mut panel, a_value_for(0)));
+}

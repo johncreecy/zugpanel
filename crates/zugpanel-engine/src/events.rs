@@ -36,7 +36,9 @@ pub fn handle_event(
                 return false;
             };
             tile.record(result);
-            screen.shows(tile) || (logged && screen.shows_log(tiles))
+            // a clock has nothing new in an answer, it shows the time of whatever frame is drawn
+            // so it never makes the screen draw more often
+            (screen.shows(tile) && !tile.is_clock()) || (logged && screen.shows_log(tiles))
         }
         PanelEvent::Source(SourceUpdate::History {
             source_index,

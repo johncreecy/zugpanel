@@ -1494,6 +1494,106 @@ fn a_zugpanel_info_tile_refuses_graph_options() {
 }
 
 // ---------------------------------------------------------------------------
+// clock
+// ---------------------------------------------------------------------------
+
+const CLOCK_TILE: &str = "  - label: time\n    widget: clock";
+
+#[test]
+fn a_clock_tile_needs_no_source() {
+    let config = config_from(&config_with(HOME_SOURCE, CLOCK_TILE), TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Clock]);
+    assert_eq!(config.tile_labels, vec![String::from("time")]);
+}
+
+#[test]
+fn a_config_of_only_clock_tiles_needs_no_sources_at_all() {
+    let yaml_text = format!("tiles:\n{CLOCK_TILE}\n");
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(config.widgets, vec![Widget::Clock]);
+}
+
+#[test]
+fn a_clock_tile_has_nothing_to_tap_and_no_thermostat() {
+    let config = config_from(&config_with(HOME_SOURCE, CLOCK_TILE), TOKEN);
+
+    assert!(config.actions[0].is_none());
+    assert!(config.target_actions[0].is_none());
+}
+
+#[test]
+fn the_source_of_a_clock_tile_answers_with_its_label() {
+    let config = config_from(&config_with(HOME_SOURCE, CLOCK_TILE), TOKEN);
+
+    let reading = match config.sources[0].current_value() {
+        Ok(reading) => reading,
+        Err(message) => panic!("expected an answer, got: {message}"),
+    };
+
+    assert_eq!(reading.label, "time");
+}
+
+#[test]
+fn a_clock_tile_may_be_on_a_page() {
+    let yaml_text = config_with_pages(
+        "pages:\n  - name: One\n    tiles:\n      - label: time\n        widget: clock\n",
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Clock]);
+}
+
+#[test]
+fn a_clock_tile_refuses_the_settings_it_cannot_use() {
+    for (setting, line) in [
+        ("source", "    source: home"),
+        ("entity", "    entity: sensor.example"),
+        ("query", "    query: up"),
+        ("history_query", "    history_query: select 1"),
+        ("unit", "    unit: ms"),
+    ] {
+        let tile = format!("{CLOCK_TILE}\n{line}");
+
+        let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+        assert!(
+            message.contains(&format!("a clock tile has no {setting}")),
+            "{setting}: got: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_clock_tile_refuses_graph_options() {
+    let tile = format!("{CLOCK_TILE}\n    graph:\n      history: local");
+
+    let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+    assert!(
+        message.contains("graph options need widget: graph"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn a_clock_tile_is_asked_like_any_other_tile_with_no_rate_of_its_own() {
+    let tiles = format!("{CLOCK_TILE}\n{POLLED_TILE}");
+    let yaml_text = format!(
+        "poll_interval: 30s\n{}",
+        config_with(METRICS_SOURCE, &tiles)
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    // the clock follows the interval of the whole file, like the tile next to it
+    assert_eq!(config.poll_intervals, vec![seconds(30), seconds(30)]);
+}
+
+// ---------------------------------------------------------------------------
 // network
 // ---------------------------------------------------------------------------
 

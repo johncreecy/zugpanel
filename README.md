@@ -18,7 +18,7 @@ A small touch panel for your home or homelab that displays values from your data
 - **Live data and history.** A tile can show the current value, or a graph of how it changed. A graph can fill itself from a query of the past, so it is full the moment the panel starts, or it can build up from what the panel sees while it runs.
 - **Controls.** Tap a tile to switch a light or a switch, and use the buttons of a thermostat or a dimmer to change its target or its brightness.
 - **Define your own layout.** You decide the grid, how many columns and rows, and what goes in each tile. Put tiles on as many pages as you want, with tabs to tap between them, or let the pages rotate by themselves on a screen nobody touches. The layout is scaled to fit the screen.
-- **The panel itself.** Tiles for the Pi's own load, temperature and network address, the screen, a sleep button, and a log of what has gone wrong.
+- **The panel itself.** Tiles for the Pi's own load, temperature and network address, the screen, a clock, a sleep button, and a log of what has gone wrong.
 - **Its own metrics.** The panel can offer its own numbers (how long a frame takes to draw, how many were drawn, what went wrong fetching) for Prometheus to scrape, so one dashboard can watch every panel. It is off until the config has a `metrics` setting, see `config/example.yaml`.
 
 **Sleep.** The sleep button blacks the screen out until the next tap, and that tap only wakes it. Only some DSI screens, like the Raspberry Pi touchscreen, also turn their backlight off, which saves power. zugpanel cannot control the backlight of an HDMI display yet, so sleep only blanks the screen and the monitor stays on.
@@ -36,7 +36,7 @@ zugpanel is one program and one config file. It has its own 2D renderer, built o
 ## What you need
 
 - A Raspberry Pi 2 or newer (32-bit and 64-bit builds), running Raspberry Pi OS Lite (the one with no desktop). Raspberry Pi OS with a desktop works too, but the desktop has to be turned off first, because only one program can draw on the screen at a time. [INSTALL.md](INSTALL.md) shows how.
-- A screen, connected by DSI or HDMI.
+- A screen, connected by DSI or HDMI. OLED screens can show permanent burn-in when a static image stays on for a long time. LCD screens can show a temporary ghost image. Always follow the guidance of the screen's manufacturer.
 - A touch screen or not. With a touch screen you can tap tiles to switch things and change pages. Without one the panel can still be used to view data, and there is also an auto page rotation feature. The touch screen can be on a DSI or an HDMI display, zugpanel uses the first touch input the Pi reports.
 - `ssh` to the Pi, and a user with `sudo`. To install and manage Pis from your computer with the scripts in this repository, you also need `git` and `rsync` on your computer.
 - Something to show: a Home Assistant, a Prometheus, or a PostgreSQL.

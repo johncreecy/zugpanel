@@ -23,7 +23,7 @@ pub use text::TextRenderer;
 pub use tile::Tile;
 pub use uptime::Uptime;
 pub use widgets::{
-    GraphOptions, HardwareInfo, History, LOG_LINES_SHOWN, NetworkInfo, PanelInfo, Scale,
+    ClockInfo, GraphOptions, HardwareInfo, History, LOG_LINES_SHOWN, NetworkInfo, PanelInfo, Scale,
     ScreenInfo, SystemInfo, Widget,
 };
 

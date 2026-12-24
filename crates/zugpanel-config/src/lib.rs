@@ -668,6 +668,14 @@ fn build_widget(
 
             Ok(Widget::ScreenInfo)
         }
+        FileWidget::Clock => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Clock)
+        }
     }
 }
 
@@ -710,7 +718,7 @@ fn build_action(
     Ok(Some(Box::new(toggle)))
 }
 
-// What a Zugpanel info, system, network, hardware, log or text tile is given instead of a source
+// What a Zugpanel info, system, network, hardware, log, text or clock tile is given instead of a source
 // The tile shows numbers of the panel itself and needs nothing from outside
 // The answer only makes the screen redraw each time the sources are asked, so the numbers stay fresh
 struct PanelSource {
@@ -931,6 +939,7 @@ fn build_source(
         FileWidget::Text => return build_panel_source(&tile_name, tile, "text"),
         FileWidget::Sleep => return build_panel_source(&tile_name, tile, "sleep"),
         FileWidget::ScreenInfo => return build_panel_source(&tile_name, tile, "screen"),
+        FileWidget::Clock => return build_panel_source(&tile_name, tile, "clock"),
         _ => {}
     }
 
@@ -1183,6 +1192,7 @@ enum FileWidget {
     Sleep,
     #[serde(rename = "screen")]
     ScreenInfo,
+    Clock,
 }
 
 #[derive(Deserialize)]
@@ -1212,7 +1222,7 @@ enum FileScale {
 #[serde(deny_unknown_fields)]
 struct FileTile {
     label: String,
-    // a Zugpanel info, system, network, hardware, log or text tile has no source, every other tile needs one
+    // a Zugpanel info, system, network, hardware, log, text or clock tile has no source, every other tile needs one
     #[serde(default)]
     source: String,
     #[serde(default)]

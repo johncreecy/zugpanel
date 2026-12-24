@@ -1,0 +1,14 @@
+# A panel with a clock and the Zugpanel info tile, it needs no other service
+# The clock shows the time of each frame, the info tile makes the screen draw every few seconds
+# Run it on the Mac with: ZUGPANEL_CONFIG=config/test/clock.yaml cargo run -p zugpanel-mac
+
+version: 0.1
+
+layout:
+  columns: 2
+
+tiles:
+  - label: Time
+    widget: clock
+  - label: Zugpanel info
+    widget: zugpanel_info

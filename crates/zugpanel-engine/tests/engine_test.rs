@@ -4,8 +4,8 @@ use std::time::Duration;
 use tiny_skia::Pixmap;
 use zugpanel_data::{Control, LogEntry, Reading, TileRequest};
 use zugpanel_engine::{
-    HardwareInfo, NetworkInfo, PanelInfo, Presses, Screen, SystemInfo, TextRenderer, Theme, Tile,
-    Widget, render, toggle_tile_at,
+    ClockInfo, HardwareInfo, NetworkInfo, PanelInfo, Presses, Screen, SystemInfo, TextRenderer,
+    Theme, Tile, Widget, render, toggle_tile_at,
 };
 
 // on a screen of 1024 by 768 the tiles start at 32 pixels and share the room, so they are 464 wide and 336 tall
@@ -1053,6 +1053,77 @@ fn the_same_numbers_draw_the_same_zugpanel_info_tile() {
     let second = drawn(&[zugpanel_info_tile(8_200, 4_821)]);
 
     assert_eq!(first.data(), second.data());
+}
+
+// ---------------------------------------------------------------------------
+// clock
+// ---------------------------------------------------------------------------
+
+// A clock tile with this label that shows this time
+fn clock_tile(label: &str, hour: u8, minute: u8) -> Tile {
+    let mut tile = Tile::new(Widget::Clock).with_text(label, "");
+    tile.set_clock_info(ClockInfo { hour, minute });
+    tile
+}
+
+#[test]
+fn a_clock_tile_draws_its_label_and_the_time() {
+    let theme = Theme::dark();
+    let tiles = vec![clock_tile("Time", 9, 41)];
+
+    let frame = drawn(&tiles);
+
+    // a label and four big digits of white text
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_clock_tile_nobody_has_set_still_draws_midnight() {
+    let theme = Theme::dark();
+    let tiles = vec![Tile::new(Widget::Clock)];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 300);
+}
+
+#[test]
+fn a_new_minute_changes_what_a_clock_tile_draws() {
+    let before = drawn(&[clock_tile("Time", 9, 41)]);
+    let after = drawn(&[clock_tile("Time", 9, 42)]);
+
+    assert_ne!(before.data(), after.data());
+}
+
+#[test]
+fn a_new_hour_changes_what_a_clock_tile_draws() {
+    let before = drawn(&[clock_tile("Time", 9, 41)]);
+    let after = drawn(&[clock_tile("Time", 10, 41)]);
+
+    assert_ne!(before.data(), after.data());
+}
+
+#[test]
+fn the_same_time_draws_the_same_clock_tile() {
+    let first = drawn(&[clock_tile("Time", 9, 41)]);
+    let second = drawn(&[clock_tile("Time", 9, 41)]);
+
+    assert_eq!(first.data(), second.data());
+}
+
+#[test]
+fn the_label_of_a_clock_tile_is_drawn() {
+    let named = drawn(&[clock_tile("Time", 9, 41)]);
+    let unnamed = drawn(&[clock_tile("", 9, 41)]);
+
+    assert_ne!(named.data(), unnamed.data());
+}
+
+#[test]
+fn a_clock_tile_has_nothing_to_tap() {
+    let tiles = [clock_tile("Time", 9, 41)];
+
+    assert_eq!(tap(&tiles, INSIDE_FIRST_TILE), None);
 }
 
 // ---------------------------------------------------------------------------

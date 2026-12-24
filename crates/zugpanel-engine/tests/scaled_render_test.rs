@@ -3,8 +3,8 @@ use std::time::Duration;
 use tiny_skia::{Color, Pixmap};
 use zugpanel_data::{Control, HistoryPoint, LogEntry, Reading};
 use zugpanel_engine::{
-    GraphOptions, HardwareInfo, History, NetworkInfo, PanelInfo, Scale, Screen, SystemInfo,
-    TextRenderer, Theme, Tile, Widget, render, toggle_tile_at,
+    ClockInfo, GraphOptions, HardwareInfo, History, NetworkInfo, PanelInfo, Scale, Screen,
+    SystemInfo, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at,
 };
 
 // the screens these tests draw on, the names are for the messages when one fails
@@ -18,7 +18,7 @@ const RESOLUTIONS: [(&str, u32, u32); 6] = [
 ];
 
 // every kind of widget gets a page of its own, so each one is drawn alone on every screen
-const PAGE_WIDGETS: [(&str, Widget); 12] = [
+const PAGE_WIDGETS: [(&str, Widget); 13] = [
     ("value", Widget::Value),
     ("graph", Widget::LineGraph(GRAPH_OPTIONS)),
     ("toggle", Widget::Toggle),
@@ -31,6 +31,7 @@ const PAGE_WIDGETS: [(&str, Widget); 12] = [
     ("log", Widget::Log),
     ("sleep", Widget::Sleep),
     ("screen", Widget::ScreenInfo),
+    ("clock", Widget::Clock),
 ];
 const TOGGLE_PAGE: usize = 2;
 
@@ -99,6 +100,10 @@ fn tile_for(widget: Widget, page: usize) -> Tile {
         Widget::Network => tile.set_network_info(NetworkInfo::default()),
         Widget::Hardware => tile.set_hardware_info(HardwareInfo::default()),
         Widget::ZugpanelInfo => tile.set_panel_info(PanelInfo::default()),
+        Widget::Clock => tile.set_clock_info(ClockInfo {
+            hour: 9,
+            minute: 41,
+        }),
         Widget::Log => tile.set_log_entries(vec![LogEntry {
             age: Duration::from_secs(90),
             message: String::from("the source of a tile did not answer"),

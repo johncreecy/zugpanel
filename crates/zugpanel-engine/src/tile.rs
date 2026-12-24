@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 
 use zugpanel_data::{Control, HistoryPoint, LogEntry, Reading};
 
-use crate::widgets::{Button, HardwareInfo, NetworkInfo, PanelInfo, ScreenInfo, SystemInfo};
+use crate::widgets::{
+    Button, ClockInfo, HardwareInfo, NetworkInfo, PanelInfo, ScreenInfo, SystemInfo,
+};
 use crate::{History, TOGGLE_ON_THRESHOLD, Widget};
 
 // how long a toggle ignores answers that still say the old state, when the source did not say the new one
@@ -55,6 +57,8 @@ pub struct Tile {
     pub(crate) hardware_info: HardwareInfo,
     // what the screen widget shows, the main loop sets it before a frame
     pub(crate) screen_info: ScreenInfo,
+    // what the clock widget shows, the main loop sets it before a frame
+    pub(crate) clock_info: ClockInfo,
     // what the log widget shows, the newest problem first, the main loop sets it before a frame
     pub(crate) log_entries: Vec<LogEntry>,
     // the name of the tile, from the config, the text and sleep widgets show it as their title
@@ -85,6 +89,7 @@ impl Tile {
             network_info: NetworkInfo::default(),
             hardware_info: HardwareInfo::default(),
             screen_info: ScreenInfo::default(),
+            clock_info: ClockInfo::default(),
             log_entries: Vec::new(),
             label: String::new(),
             text: String::new(),
@@ -121,6 +126,11 @@ impl Tile {
     /// Gives the screen widget what the panel knows about the screen
     pub fn set_screen_info(&mut self, screen_info: ScreenInfo) {
         self.screen_info = screen_info;
+    }
+
+    /// Gives the clock widget the time of day to show
+    pub fn set_clock_info(&mut self, clock_info: ClockInfo) {
+        self.clock_info = clock_info;
     }
 
     /// Gives the log widget the most recent problems, the newest first
@@ -239,6 +249,11 @@ impl Tile {
     /// Whether tapping this tile puts the screen to sleep
     pub fn is_sleep(&self) -> bool {
         self.widget == Widget::Sleep
+    }
+
+    /// Whether the tile shows the time of day, it is never drawn again just for itself
+    pub fn is_clock(&self) -> bool {
+        self.widget == Widget::Clock
     }
 
     /// Whether a finger is down on the tile, a pressed toggle is drawn lighter

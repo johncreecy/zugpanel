@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use zugpanel_config::{load, metrics_device_name};
 use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{
-    BUILD_ID, BUILD_TIME, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen, TextRenderer,
-    Theme, Tile, Uptime, Widget, handle_event, render,
+    BUILD_ID, BUILD_TIME, ClockInfo, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen,
+    TextRenderer, Theme, Tile, Uptime, Widget, handle_event, render,
 };
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::Metrics;
@@ -37,6 +37,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let tile_labels = config.tile_labels;
     let has_log_tile = config.widgets.contains(&Widget::Log);
+    let has_clock_tile = config.widgets.contains(&Widget::Clock);
 
     // the problems of the panel, for the log tile and for the terminal
     let mut failures = FailureLog::new(Log::new(LOG_CAPACITY), tile_labels.clone());
@@ -103,6 +104,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let entries = failures.log().latest(LOG_LINES_SHOWN);
                 for tile in &mut tiles {
                     tile.set_log_entries(entries.clone());
+                }
+            }
+            // the clock tile shows the time of this frame
+            if has_clock_tile {
+                let clock_info = ClockInfo::now();
+                for tile in &mut tiles {
+                    tile.set_clock_info(clock_info);
                 }
             }
             animating.set(tiles.iter().any(Tile::is_animating));

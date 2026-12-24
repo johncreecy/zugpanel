@@ -1,4 +1,5 @@
 mod climate;
+mod clock;
 mod dimmer;
 mod fit;
 mod graph;
@@ -21,6 +22,7 @@ use crate::error_screen::{fit_lines, wrap_text};
 use crate::{TextRenderer, Theme, Tile};
 
 pub(crate) use climate::{Button, button_at as target_button_at};
+pub use clock::ClockInfo;
 pub use graph::{GraphOptions, History, Scale};
 pub use hardware::HardwareInfo;
 pub use log::LINES_SHOWN as LOG_LINES_SHOWN;
@@ -71,6 +73,8 @@ pub enum Widget {
     Sleep,
     /// A screen widget with its size, its pixels, its backlight and the tiles it shows
     ScreenInfo,
+    /// The time of day as HH:MM, on the clock and in the time zone of the machine
+    Clock,
 }
 
 impl Widget {
@@ -149,6 +153,10 @@ pub(crate) fn draw(
         }
         Widget::ScreenInfo => {
             screen_info::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
+        Widget::Clock => {
+            clock::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
     }

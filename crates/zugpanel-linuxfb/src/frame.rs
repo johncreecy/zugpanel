@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use zugpanel_data::FailureLog;
 use zugpanel_engine::{
-    FrameStats, LOG_LINES_SHOWN, PageRotation, Screen, TextRenderer, Theme, Tile, Uptime, Widget,
-    render,
+    ClockInfo, FrameStats, LOG_LINES_SHOWN, PageRotation, Screen, TextRenderer, Theme, Tile,
+    Uptime, Widget, render,
 };
 use zugpanel_linuxfb::{Backlight, CpuMeter, Framebuffer};
 use zugpanel_metrics::Metrics;
@@ -16,6 +16,7 @@ pub struct LiveTiles {
     has_hardware_tile: bool,
     has_screen_tile: bool,
     has_log_tile: bool,
+    has_clock_tile: bool,
     cpu_meter: CpuMeter,
 }
 
@@ -27,6 +28,7 @@ impl LiveTiles {
             has_hardware_tile: widgets.contains(&Widget::Hardware),
             has_screen_tile: widgets.contains(&Widget::ScreenInfo),
             has_log_tile: widgets.contains(&Widget::Log),
+            has_clock_tile: widgets.contains(&Widget::Clock),
             cpu_meter: CpuMeter::default(),
         }
     }
@@ -87,6 +89,13 @@ impl LiveTiles {
             let entries = failures.log().latest(LOG_LINES_SHOWN);
             for tile in tiles.iter_mut() {
                 tile.set_log_entries(entries.clone());
+            }
+        }
+
+        if self.has_clock_tile {
+            let clock_info = ClockInfo::now();
+            for tile in tiles.iter_mut() {
+                tile.set_clock_info(clock_info);
             }
         }
     }
