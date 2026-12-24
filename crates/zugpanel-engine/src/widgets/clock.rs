@@ -1,4 +1,5 @@
-use chrono::{Local, Timelike};
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use tiny_skia::{Pixmap, Rect};
 
 use super::{LABEL_FONT_SIZE, TILE_PADDING, VALUE_FONT_SIZE, VALUE_TOP_OFFSET, fit_font_size};
@@ -15,12 +16,19 @@ pub struct ClockInfo {
 
 impl ClockInfo {
     /// The time of day right now, on the clock of the machine and in its time zone
+    /// The time zone is the one of the system, the TZ variable or else /etc/localtime
+    /// it is looked up again every few minutes, so a change of time zone shows up within that time
     pub fn now() -> Self {
-        let now = Local::now();
+        Self::at(Timestamp::now(), TimeZone::system())
+    }
+
+    // The time of day at this moment in this time zone, tests pass a moment and a zone of their own
+    fn at(moment: Timestamp, time_zone: TimeZone) -> Self {
+        let local = moment.to_zoned_datetime(time_zone);
 
         Self {
-            hour: now.hour() as u8,
-            minute: now.minute() as u8,
+            hour: local.hour() as u8,
+            minute: local.minute() as u8,
         }
     }
 }
@@ -112,6 +120,63 @@ mod tests {
 
         assert!(now.hour < 24, "the hour is {}", now.hour);
         assert!(now.minute < 60, "the minute is {}", now.minute);
+    }
+
+    // 2026-12-23 19:16:00 UTC
+    const A_MOMENT_IN_SECONDS: i64 = 1_798_053_360;
+
+    // a time zone that is this many hours from UTC, with no time zone files needed
+    fn zone_hours_from_utc(hours: i32) -> Result<TimeZone, jiff::Error> {
+        Ok(jiff::tz::Offset::from_seconds(hours * 3_600)?.to_time_zone())
+    }
+
+    #[test]
+    fn a_moment_is_shown_in_the_time_zone_it_is_given() -> Result<(), jiff::Error> {
+        let moment = Timestamp::from_second(A_MOMENT_IN_SECONDS)?;
+
+        let utc = ClockInfo::at(moment, zone_hours_from_utc(0)?);
+
+        assert_eq!(
+            utc,
+            ClockInfo {
+                hour: 19,
+                minute: 16
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn eastern_standard_time_is_five_hours_behind_utc() -> Result<(), jiff::Error> {
+        let moment = Timestamp::from_second(A_MOMENT_IN_SECONDS)?;
+
+        let est = ClockInfo::at(moment, zone_hours_from_utc(-5)?);
+
+        assert_eq!(
+            est,
+            ClockInfo {
+                hour: 14,
+                minute: 16
+            }
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_time_zone_ahead_of_utc_can_be_on_the_next_day() -> Result<(), jiff::Error> {
+        let moment = Timestamp::from_second(A_MOMENT_IN_SECONDS)?;
+
+        // Tokyo, nine hours ahead, is 04:16 on the morning after
+        let tokyo = ClockInfo::at(moment, zone_hours_from_utc(9)?);
+
+        assert_eq!(
+            tokyo,
+            ClockInfo {
+                hour: 4,
+                minute: 16
+            }
+        );
+        Ok(())
     }
 
     #[test]
