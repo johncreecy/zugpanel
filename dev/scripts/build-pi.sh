@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-RUST_VERSION="${RUST_VERSION:-1.97}"
+RUST_VERSION="${RUST_VERSION:-1.99}"
 PACKAGE="${PACKAGE:-zugpanel-linuxfb}"
 BASE_IMAGE="rust:${RUST_VERSION}-bookworm"
 
