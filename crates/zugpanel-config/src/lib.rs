@@ -9,6 +9,7 @@ use zugpanel_data::{
 };
 use zugpanel_engine::{GraphOptions, History, Scale, Tile, Widget, tiles_past_the_grid};
 use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle};
+use zugpanel_ntfy::NtfySource;
 use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
 
@@ -23,6 +24,7 @@ const DEFAULT_CONFIG_PATH: &str = "config/local.yaml";
 const DEFAULT_DIMMER_STEP: f64 = 10.0;
 const HOME_ASSISTANT_TOKEN_VARIABLE: &str = "HA_TOKEN";
 const POSTGRES_PASSWORD_VARIABLE: &str = "POSTGRES_PASSWORD";
+const NTFY_TOKEN_VARIABLE: &str = "NTFY_TOKEN";
 /// The name a panel gives itself in its metrics when the config has none and the machine has no name
 pub const DEFAULT_DEVICE_NAME: &str = "zugpanel";
 
@@ -134,6 +136,7 @@ pub fn check_file(path: &str) -> Result<CheckSummary, String> {
     let stand_in_secrets = Secrets {
         home_assistant_token: Some(String::from("check-only")),
         postgres_password: Some(String::from("check-only")),
+        ntfy_token: Some(String::from("check-only")),
     };
 
     let config = parse_config(&yaml_text, &stand_in_secrets)
@@ -212,6 +215,7 @@ pub fn load() -> Result<Config, String> {
     let secrets = Secrets {
         home_assistant_token: env::var(HOME_ASSISTANT_TOKEN_VARIABLE).ok(),
         postgres_password: env::var(POSTGRES_PASSWORD_VARIABLE).ok(),
+        ntfy_token: env::var(NTFY_TOKEN_VARIABLE).ok(),
     };
 
     parse_config(&yaml_text, &secrets).map_err(|message| format!("config file {path}: {message}"))
@@ -224,6 +228,8 @@ pub struct Secrets {
     pub home_assistant_token: Option<String>,
     /// For postgres sources, from POSTGRES_PASSWORD
     pub postgres_password: Option<String>,
+    /// For ntfy sources, from NTFY_TOKEN, a server that lets anyone read needs none
+    pub ntfy_token: Option<String>,
 }
 
 /// Prase the configuration yaml
@@ -267,6 +273,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
             &file_config.sources,
             home_assistant_token,
             secrets.postgres_password.as_deref(),
+            secrets.ntfy_token.as_deref(),
         )?;
         sources.push(source);
         tile_labels.push(tile.label.clone());
@@ -389,7 +396,8 @@ fn source_poll_interval(source: &FileSource) -> Option<&str> {
     match source {
         FileSource::HomeAssistant { poll_interval, .. }
         | FileSource::Prometheus { poll_interval, .. }
-        | FileSource::Postgres { poll_interval, .. } => poll_interval.as_deref(),
+        | FileSource::Postgres { poll_interval, .. }
+        | FileSource::Ntfy { poll_interval, .. } => poll_interval.as_deref(),
     }
 }
 
@@ -676,6 +684,14 @@ fn build_widget(
 
             Ok(Widget::Clock)
         }
+        FileWidget::Events => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Events)
+        }
     }
 }
 
@@ -927,6 +943,7 @@ fn build_source(
     file_sources: &BTreeMap<String, FileSource>,
     home_assistant_token: Option<&str>,
     postgres_password: Option<&str>,
+    ntfy_token: Option<&str>,
 ) -> Result<Box<dyn CurrentValueSource>, String> {
     let tile_name = describe_tile(tile_number, tile);
 
@@ -961,6 +978,18 @@ fn build_source(
         );
         return Err(message);
     };
+
+    // an events tile shows notices and nothing else shows them, so the two go together
+    let is_events_tile = matches!(tile.widget, FileWidget::Events);
+    let is_ntfy_source = matches!(file_source, FileSource::Ntfy { .. });
+    if is_events_tile && !is_ntfy_source {
+        let message = format!("{tile_name}: an events tile needs an ntfy source");
+        return Err(message);
+    }
+    if is_ntfy_source && !is_events_tile {
+        let message = format!("{tile_name}: an ntfy source is for widget: events");
+        return Err(message);
+    }
 
     match file_source {
         FileSource::HomeAssistant { url, ca_cert, .. } => {
@@ -1079,6 +1108,36 @@ fn build_source(
 
             Ok(Box::new(source))
         }
+
+        FileSource::Ntfy {
+            url,
+            topics,
+            ca_cert,
+            ..
+        } => {
+            let settings_it_does_not_have = [
+                ("entity", tile.entity.is_some()),
+                ("query", tile.query.is_some()),
+                ("history_query", tile.history_query.is_some()),
+                ("unit", tile.unit.is_some()),
+            ];
+            for (name, is_set) in settings_it_does_not_have {
+                if is_set {
+                    let message = format!("{tile_name}: an events tile has no {name}, remove it");
+                    return Err(message);
+                }
+            }
+
+            let mut source = NtfySource::new(url, topics, ntfy_token)
+                .map_err(|message| format!("{tile_name}: {message}"))?;
+            if let Some(path) = ca_cert_path(&tile_name, ca_cert)? {
+                source = source
+                    .with_ca_cert(path)
+                    .map_err(|message| format!("{tile_name}: {message}"))?;
+            }
+
+            Ok(Box::new(source))
+        }
     }
 }
 
@@ -1171,6 +1230,13 @@ enum FileSource {
         poll_interval: Option<String>,
         ca_cert: Option<String>,
     },
+    Ntfy {
+        url: String,
+        // the topics to read, at least one
+        topics: Vec<String>,
+        poll_interval: Option<String>,
+        ca_cert: Option<String>,
+    },
 }
 
 #[derive(Deserialize, Default)]
@@ -1193,6 +1259,7 @@ enum FileWidget {
     #[serde(rename = "screen")]
     ScreenInfo,
     Clock,
+    Events,
 }
 
 #[derive(Deserialize)]

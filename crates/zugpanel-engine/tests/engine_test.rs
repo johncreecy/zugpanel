@@ -2,7 +2,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use tiny_skia::Pixmap;
-use zugpanel_data::{Control, LogEntry, Reading, TileRequest};
+use zugpanel_data::{Control, DEFAULT_NOTICE_PRIORITY, LogEntry, Notice, Reading, TileRequest};
 use zugpanel_engine::{
     ClockInfo, HardwareInfo, NetworkInfo, PanelInfo, Presses, Screen, SystemInfo, TextRenderer,
     Theme, Tile, Widget, render, toggle_tile_at,
@@ -1122,6 +1122,160 @@ fn the_label_of_a_clock_tile_is_drawn() {
 #[test]
 fn a_clock_tile_has_nothing_to_tap() {
     let tiles = [clock_tile("Time", 9, 41)];
+
+    assert_eq!(tap(&tiles, INSIDE_FIRST_TILE), None);
+}
+
+// ---------------------------------------------------------------------------
+// events
+// ---------------------------------------------------------------------------
+
+fn urgent_red() -> tiny_skia::Color {
+    tiny_skia::Color::from_rgba8(255, 90, 90, 255)
+}
+
+fn high_amber() -> tiny_skia::Color {
+    tiny_skia::Color::from_rgba8(255, 170, 60, 255)
+}
+
+fn notice_with(priority: u8, title: &str, message: &str) -> Notice {
+    Notice {
+        id: format!("{priority}{title}{message}"),
+        sent_at: 1_000,
+        title: title.to_string(),
+        message: message.to_string(),
+        priority,
+    }
+}
+
+// An events tile with this label that shows these notices
+fn events_tile(label: &str, notices: Vec<Notice>) -> Tile {
+    let mut tile = Tile::new(Widget::Events).with_text(label, "");
+    tile.set_notices(Ok(notices));
+    tile
+}
+
+fn usual_notices(count: usize) -> Vec<Notice> {
+    (0..count)
+        .map(|number| notice_with(DEFAULT_NOTICE_PRIORITY, "Disk", &format!("full {number}")))
+        .collect()
+}
+
+#[test]
+fn an_events_tile_draws_its_title_and_a_row_for_each_notice() {
+    let theme = Theme::dark();
+    let tiles = vec![events_tile("Alerts", usual_notices(3))];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 1_000);
+}
+
+#[test]
+fn an_urgent_notice_is_red_and_a_usual_one_is_not() {
+    let urgent = drawn(&[events_tile("Alerts", vec![notice_with(5, "Disk", "full")])]);
+    let usual = drawn(&[events_tile("Alerts", vec![notice_with(3, "Disk", "full")])]);
+
+    assert!(pixels_with_color(&urgent, urgent_red()) > 50);
+    assert_eq!(pixels_with_color(&usual, urgent_red()), 0);
+}
+
+#[test]
+fn a_high_notice_is_amber_and_a_usual_one_is_not() {
+    let high = drawn(&[events_tile("Alerts", vec![notice_with(4, "Disk", "full")])]);
+    let usual = drawn(&[events_tile("Alerts", vec![notice_with(3, "Disk", "full")])]);
+
+    assert!(pixels_with_color(&high, high_amber()) > 50);
+    assert_eq!(pixels_with_color(&usual, high_amber()), 0);
+}
+
+#[test]
+fn a_quiet_notice_is_faded() {
+    let theme = Theme::dark();
+    let quiet = drawn(&[events_tile("Alerts", vec![notice_with(1, "Disk", "full")])]);
+    let usual = drawn(&[events_tile("Alerts", vec![notice_with(3, "Disk", "full")])]);
+
+    // the soft edges of white text have a few pixels of the same gray, so the usual one is not exactly 0
+    let quiet_pixels = pixels_with_color(&quiet, theme.text_muted);
+    let usual_pixels = pixels_with_color(&usual, theme.text_muted);
+    assert!(
+        quiet_pixels > 10 * usual_pixels,
+        "{quiet_pixels} against {usual_pixels}"
+    );
+}
+
+#[test]
+fn an_events_tile_with_no_notices_says_so_and_is_not_the_one_still_waiting() {
+    let waiting = drawn(&[Tile::new(Widget::Events).with_text("Alerts", "")]);
+    let empty = drawn(&[events_tile("Alerts", Vec::new())]);
+
+    assert_ne!(waiting.data(), empty.data());
+}
+
+#[test]
+fn an_events_tile_that_failed_shows_the_reason() {
+    let mut failed = Tile::new(Widget::Events).with_text("Alerts", "");
+    failed.set_notices(Err(String::from("ntfy said unauthorized (http 401)")));
+    let waiting = Tile::new(Widget::Events).with_text("Alerts", "");
+
+    assert_ne!(drawn(&[failed]).data(), drawn(&[waiting]).data());
+}
+
+#[test]
+fn a_new_notice_changes_what_an_events_tile_draws() {
+    let before = drawn(&[events_tile("Alerts", usual_notices(2))]);
+    let after = drawn(&[events_tile("Alerts", usual_notices(3))]);
+
+    assert_ne!(before.data(), after.data());
+}
+
+#[test]
+fn the_same_notices_draw_the_same_events_tile() {
+    let first = drawn(&[events_tile("Alerts", usual_notices(3))]);
+    let second = drawn(&[events_tile("Alerts", usual_notices(3))]);
+
+    assert_eq!(first.data(), second.data());
+}
+
+#[test]
+fn the_title_of_an_events_tile_is_drawn() {
+    let named = drawn(&[events_tile("Alerts", usual_notices(1))]);
+    let unnamed = drawn(&[events_tile("", usual_notices(1))]);
+
+    assert_ne!(named.data(), unnamed.data());
+}
+
+#[test]
+fn notices_that_do_not_fit_the_tile_are_not_drawn() {
+    // far more notices than any tile has room for, the extra ones change nothing
+    let many = drawn(&[events_tile("Alerts", usual_notices(60))]);
+    let fewer = drawn(&[events_tile("Alerts", usual_notices(40))]);
+
+    assert_eq!(many.data(), fewer.data());
+}
+
+#[test]
+fn a_taller_screen_shows_more_notices() {
+    let theme = Theme::dark();
+    let tiles = vec![events_tile("Alerts", usual_notices(60))];
+    let drawn_at = |height: u32| match render(
+        1024,
+        height,
+        &theme,
+        &mut TextRenderer::new(),
+        &Screen::new(2, None),
+        &tiles,
+    ) {
+        Some(pixmap) => pixels_with_color(&pixmap, theme.text),
+        None => panic!("the frame was not drawn"),
+    };
+
+    assert!(drawn_at(1_100) > drawn_at(500));
+}
+
+#[test]
+fn an_events_tile_has_nothing_to_tap() {
+    let tiles = [events_tile("Alerts", usual_notices(3))];
 
     assert_eq!(tap(&tiles, INSIDE_FIRST_TILE), None);
 }

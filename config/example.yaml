@@ -65,6 +65,16 @@ sources:
     # a certificate from a private authority needs that authority in a file, in pem format
     # ca_cert: /opt/zugpanel/config/db-ca.pem
     # to connect without encryption, a database that has no TLS, end the url with ?sslmode=disable
+  # an ntfy server, a tile with widget: events shows the latest notices of its topics
+  # topics are the names to read, one or more, and a server that asks for a login needs an access token
+  # the token is not written here, set the environment variable NTFY_TOKEN, a server that lets anyone read needs none
+  ntfy:
+    kind: ntfy
+    url: http://your-ntfy-host
+    topics: [your_topic]
+    # ca_cert: /opt/zugpanel/config/home-ca.pem
+    # the notices are asked for at the poll interval, so one can show up that much after it was sent
+    # poll_interval: 10s
 
 # one tile per entry
 # graph options only go with widget: graph
@@ -164,6 +174,14 @@ tiles:
   # it has no source either, and is as wide as the screen, so it has a row of its own below the others
   # - label: Error log
   #   widget: log
+  # the latest notices of an ntfy source, a row for each with the time it was sent, the title and the message
+  # the color follows the priority of ntfy: urgent is red, high is amber, low and min are faded
+  # it is as wide as the screen and takes every row of the page from its own down, so give it a page of its own
+  # the tiles after it on the same page have no room and are not shown, and --check says so
+  # the screen only draws again when a new notice has come, a time that is not today has its date
+  # - label: Alerts
+  #   source: ntfy
+  #   widget: events
 
 # or group the tiles into pages, with a nav bar across the top to switch between them
 # use either tiles or pages, not both, each page needs a name and at least one tile

@@ -42,6 +42,23 @@ impl Reading {
     }
 }
 
+/// One notification from a notification server, as the events tile shows it
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    /// The id the server gave it, so the same notice is never kept twice
+    pub id: String,
+    /// When it was sent, in seconds since 1970
+    pub sent_at: i64,
+    /// The title it was sent with, empty when it has none
+    pub title: String,
+    pub message: String,
+    /// From 1 (the lowest) to 5 (the highest), 3 is what a notice has when nothing was said
+    pub priority: u8,
+}
+
+/// The priority of a notice that was sent with none
+pub const DEFAULT_NOTICE_PRIORITY: u8 = 3;
+
 /// One value from the past
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HistoryPoint {
@@ -66,6 +83,14 @@ pub trait CurrentValueSource: Send {
     /// Sources that cannot look back keep this default
     fn history(&self, _request: HistoryRequest) -> Result<Vec<HistoryPoint>, String> {
         Err(String::from("this source cannot load history"))
+    }
+
+    /// The latest notices, the newest first, for a source of notifications
+    ///
+    /// A source that answers with notices is asked for them, in place of its value and its history
+    /// Every other source keeps this default and is asked for its value
+    fn notices(&self) -> Option<Result<Vec<Notice>, String>> {
+        None
     }
 }
 
@@ -126,6 +151,13 @@ pub enum SourceUpdate {
     History {
         source_index: usize,
         result: Result<Vec<HistoryPoint>, String>,
+        /// How long the request took
+        fetch_duration: Duration,
+    },
+    /// The latest notices of a source of notifications, the newest first
+    Notices {
+        source_index: usize,
+        result: Result<Vec<Notice>, String>,
         /// How long the request took
         fetch_duration: Duration,
     },
@@ -216,6 +248,26 @@ fn poll_until_receiver_is_dropped(
     sender: Sender<PanelEvent>,
 ) {
     loop {
+        // a source of notifications answers with its notices and nothing else
+        let fetch_started = Instant::now();
+        if let Some(result) = source.notices() {
+            let fetch_duration = fetch_started.elapsed();
+
+            let nobody_is_listening = sender
+                .send(PanelEvent::Source(SourceUpdate::Notices {
+                    source_index,
+                    result,
+                    fetch_duration,
+                }))
+                .is_err();
+            if nobody_is_listening {
+                return;
+            }
+
+            thread::sleep(interval);
+            continue;
+        }
+
         let fetch_started = Instant::now();
         let result = source.current_value();
         let fetch_duration = fetch_started.elapsed();

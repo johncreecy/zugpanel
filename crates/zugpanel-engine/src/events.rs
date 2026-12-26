@@ -40,6 +40,26 @@ pub fn handle_event(
             // so it never makes the screen draw more often
             (screen.shows(tile) && !tile.is_clock()) || (logged && screen.shows_log(tiles))
         }
+        PanelEvent::Source(SourceUpdate::Notices {
+            source_index,
+            result,
+            fetch_duration,
+        }) => {
+            record_fetch(
+                metrics,
+                failures.tile_label(source_index),
+                FetchKind::Value,
+                fetch_duration,
+                result.is_ok(),
+            );
+            let logged = failures.record_value(source_index, &result);
+            let Some(tile) = tiles.get_mut(source_index) else {
+                return false;
+            };
+            // the same notices as before are nothing new, so a quiet server never makes the screen draw again
+            let is_new = tile.set_notices(result);
+            (is_new && screen.shows(tile)) || (logged && screen.shows_log(tiles))
+        }
         PanelEvent::Source(SourceUpdate::History {
             source_index,
             result,

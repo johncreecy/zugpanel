@@ -288,7 +288,15 @@ impl Screen {
             1
         };
 
-        self.view_at(position, columns_spanned)
+        // a tile that fills the rest of the page goes down from its row to the last one
+        let rows_spanned = if tile.fills_rest_of_page() {
+            let row = position / self.grid.columns.max(1);
+            self.grid.rows.saturating_sub(row).max(1)
+        } else {
+            1
+        };
+
+        self.view_spanning(position, columns_spanned, rows_spanned)
     }
 
     /// The tiles on the page that is shown, each with its place in the list of all tiles and its position
@@ -297,11 +305,16 @@ impl Screen {
         &self,
         tiles: &'a [Tile],
     ) -> impl Iterator<Item = (usize, usize, &'a Tile)> {
-        placed_tiles(tiles, self.active_page, self.grid.columns)
+        placed_tiles(tiles, self.active_page, self.grid.columns, self.grid.rows)
     }
 
-    // The view of a tile that starts at a position and is this many columns wide
-    fn view_at(&self, position: usize, columns_spanned: usize) -> Option<View> {
+    // The view of a tile that starts at a position, is this many columns wide and this many rows tall
+    fn view_spanning(
+        &self,
+        position: usize,
+        columns_spanned: usize,
+        rows_spanned: usize,
+    ) -> Option<View> {
         if position >= self.grid.columns * self.grid.rows {
             return None;
         }
@@ -316,9 +329,12 @@ impl Screen {
         // the gaps between the columns it covers are part of the tile
         let width = tile_width * columns_spanned as f32
             + TILE_GAP * columns_spanned.saturating_sub(1) as f32;
+        // and the gaps between the rows
+        let height =
+            tile_height * rows_spanned as f32 + TILE_GAP * rows_spanned.saturating_sub(1) as f32;
 
         Some(View {
-            background: Rect::from_xywh(left, top, width, tile_height)?,
+            background: Rect::from_xywh(left, top, width, height)?,
         })
     }
 
@@ -459,13 +475,16 @@ pub(crate) fn visible_tiles(
 }
 
 /// Like `visible_tiles`, but a tile that spans the row starts a row of its own and takes all of it
+/// A tile that fills the rest of the page takes every row below its own too, so what comes after it has no place
 /// The position of a tile is the number of the grid cell it starts in
 pub(crate) fn placed_tiles(
     tiles: &[Tile],
     page: usize,
     columns: usize,
+    rows: usize,
 ) -> impl Iterator<Item = (usize, usize, &Tile)> {
     let columns = columns.max(1);
+    let cells_in_grid = columns * rows.max(1);
     let mut next_position: usize = 0;
 
     visible_tiles(tiles, page).map(move |(index, _, tile)| {
@@ -475,7 +494,13 @@ pub(crate) fn placed_tiles(
         }
 
         let position = next_position;
-        next_position += if tile.spans_row() { columns } else { 1 };
+        next_position += if tile.fills_rest_of_page() {
+            cells_in_grid.saturating_sub(position).max(columns)
+        } else if tile.spans_row() {
+            columns
+        } else {
+            1
+        };
 
         (index, position, tile)
     })
@@ -486,7 +511,7 @@ pub(crate) fn placed_tiles(
 pub fn tiles_past_the_grid(tiles: &[Tile], page: usize, columns: usize, rows: usize) -> Vec<usize> {
     let cells_in_grid = columns.max(1) * rows.max(1);
 
-    placed_tiles(tiles, page, columns)
+    placed_tiles(tiles, page, columns, rows)
         .filter(|(_, position, _)| *position >= cells_in_grid)
         .map(|(index, _, _)| index)
         .collect()
@@ -529,7 +554,7 @@ mod tests {
     }
 
     fn view_of(screen: &Screen, position: usize) -> Rect {
-        match screen.view_at(position, 1) {
+        match screen.view_spanning(position, 1, 1) {
             Some(view) => view.background,
             None => panic!("no view for position {position}"),
         }
@@ -1120,8 +1145,8 @@ mod tests {
         let screen = screen_of(None, None, 800.0, 480.0);
 
         // 2 by 2 holds four tiles
-        assert!(screen.view_at(3, 1).is_some());
-        assert!(screen.view_at(4, 1).is_none());
+        assert!(screen.view_spanning(3, 1, 1).is_some());
+        assert!(screen.view_spanning(4, 1, 1).is_none());
     }
 
     #[test]
@@ -1207,7 +1232,7 @@ mod tests {
     // wide tiles
 
     fn positions_of(tiles: &[Tile], page: usize, columns: usize) -> Vec<usize> {
-        placed_tiles(tiles, page, columns)
+        placed_tiles(tiles, page, columns, 100)
             .map(|(_, position, _)| position)
             .collect()
     }
@@ -1344,7 +1369,7 @@ mod tests {
         let tile = Tile::new(Widget::Value);
 
         let from_tile = screen.tile_view_for(4, &tile).map(|view| view.background);
-        let from_position = screen.view_at(4, 1).map(|view| view.background);
+        let from_position = screen.view_spanning(4, 1, 1).map(|view| view.background);
 
         assert_eq!(from_tile, from_position);
     }
@@ -1355,7 +1380,7 @@ mod tests {
         let wide = Tile::new(Widget::Log);
 
         let wide_view = screen.tile_view_for(0, &wide).map(|view| view.background);
-        let narrow_view = screen.view_at(0, 1).map(|view| view.background);
+        let narrow_view = screen.view_spanning(0, 1, 1).map(|view| view.background);
 
         assert_eq!(wide_view, narrow_view);
     }
@@ -1395,5 +1420,108 @@ mod tests {
         assert!(Tile::new(Widget::Text).spans_row());
         assert!(!Tile::new(Widget::Value).spans_row());
         assert!(!Tile::new(Widget::System).spans_row());
+    }
+
+    // an events tile takes the rest of the page
+
+    fn events_view_at(screen: &Screen, position: usize) -> Rect {
+        match screen.tile_view_for(position, &Tile::new(Widget::Events)) {
+            Some(view) => view.background,
+            None => panic!("no view for the events tile at {position}"),
+        }
+    }
+
+    #[test]
+    fn an_events_tile_on_the_first_row_takes_every_row_of_the_grid() {
+        // 2 columns and 3 rows, the cells 0 and 1 are the first row and 4 and 5 the last
+        let screen = screen_of(Some(2), Some(3), 800.0, 480.0);
+
+        let events = events_view_at(&screen, 0);
+
+        assert_close(events.top(), view_of(&screen, 0).top());
+        assert_close(events.bottom(), view_of(&screen, 4).bottom());
+        assert_close(events.left(), view_of(&screen, 0).left());
+        assert_close(events.right(), view_of(&screen, 1).right());
+    }
+
+    #[test]
+    fn an_events_tile_on_a_later_row_goes_from_there_to_the_last_row() {
+        let screen = screen_of(Some(2), Some(3), 800.0, 480.0);
+
+        let events = events_view_at(&screen, 2);
+
+        assert_close(events.top(), view_of(&screen, 2).top());
+        assert_close(events.bottom(), view_of(&screen, 4).bottom());
+    }
+
+    #[test]
+    fn an_events_tile_on_the_last_row_is_one_row_tall() {
+        let screen = screen_of(Some(2), Some(3), 800.0, 480.0);
+
+        let events = events_view_at(&screen, 4);
+
+        assert_close(events.height(), view_of(&screen, 4).height());
+    }
+
+    #[test]
+    fn an_events_tile_covers_the_gaps_between_the_rows_it_takes() {
+        let screen = screen_of(Some(2), Some(3), 800.0, 480.0);
+
+        let events = events_view_at(&screen, 0);
+
+        assert_close(
+            events.height(),
+            3.0 * view_of(&screen, 0).height() + 2.0 * TILE_GAP,
+        );
+    }
+
+    #[test]
+    fn tiles_after_an_events_tile_have_no_place() {
+        let tiles = [Tile::new(Widget::Events), Tile::new(Widget::Value)];
+
+        assert_eq!(tiles_past_the_grid(&tiles, 0, 2, 3), vec![1]);
+    }
+
+    #[test]
+    fn tiles_before_an_events_tile_keep_their_places() {
+        let tiles = [
+            Tile::new(Widget::Value),
+            Tile::new(Widget::Value),
+            Tile::new(Widget::Events),
+            Tile::new(Widget::Value),
+        ];
+
+        assert_eq!(positions_of(&tiles, 0, 2)[..3], [0, 1, 2]);
+        assert_eq!(tiles_past_the_grid(&tiles, 0, 2, 3), vec![3]);
+    }
+
+    #[test]
+    fn an_events_tile_alone_on_its_page_is_not_past_the_grid() {
+        let tiles = [Tile::new(Widget::Events)];
+
+        assert!(tiles_past_the_grid(&tiles, 0, 2, 3).is_empty());
+    }
+
+    #[test]
+    fn an_events_tile_on_another_page_takes_no_room_on_this_one() {
+        let tiles = [
+            Tile::new(Widget::Events).with_page(1),
+            Tile::new(Widget::Value).with_page(0),
+        ];
+
+        assert!(tiles_past_the_grid(&tiles, 0, 2, 3).is_empty());
+    }
+
+    #[test]
+    fn only_an_events_tile_fills_the_rest_of_the_page() {
+        assert!(Tile::new(Widget::Events).fills_rest_of_page());
+        assert!(!Tile::new(Widget::Log).fills_rest_of_page());
+        assert!(!Tile::new(Widget::Text).fills_rest_of_page());
+        assert!(!Tile::new(Widget::Value).fills_rest_of_page());
+    }
+
+    #[test]
+    fn an_events_tile_spans_the_row() {
+        assert!(Tile::new(Widget::Events).spans_row());
     }
 }

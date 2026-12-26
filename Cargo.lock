@@ -3600,6 +3600,7 @@ dependencies = [
  "zugpanel-data",
  "zugpanel-engine",
  "zugpanel-homeassistant",
+ "zugpanel-ntfy",
  "zugpanel-postgres",
  "zugpanel-prometheus",
 ]
@@ -3668,6 +3669,16 @@ version = "0.1.0"
 dependencies = [
  "prometheus-client",
  "tiny_http",
+]
+
+[[package]]
+name = "zugpanel-ntfy"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "ureq",
+ "zugpanel-data",
+ "zugpanel-http",
 ]
 
 [[package]]

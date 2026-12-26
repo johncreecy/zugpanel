@@ -1,6 +1,7 @@
 mod climate;
 mod clock;
 mod dimmer;
+mod events;
 mod fit;
 mod graph;
 mod hardware;
@@ -75,6 +76,8 @@ pub enum Widget {
     ScreenInfo,
     /// The time of day as HH:MM, on the clock and in the time zone of the machine
     Clock,
+    /// The latest notices of a notification server, a row for each, it takes the rest of the page
+    Events,
 }
 
 impl Widget {
@@ -157,6 +160,10 @@ pub(crate) fn draw(
         }
         Widget::Clock => {
             clock::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
+        Widget::Events => {
+            events::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
     }

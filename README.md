@@ -12,12 +12,14 @@ A small touch panel for your home or homelab that displays values from your data
 - **PC hardware monitor.** Temperatures, fans, load, power and network of a gaming PC, through Prometheus.
 - **Homelab status.** Servers, storage and network from Prometheus, on a screen nobody has to touch.
 - **Other data you have.** Anything a Prometheus or PostgreSQL query can return.
+- **Notifications.** The latest alerts of an ntfy server, on a page of their own.
 
 **What it can show**
 
 - **Live data and history.** A tile can show the current value, or a graph of how it changed. A graph can fill itself from a query of the past, so it is full the moment the panel starts, or it can build up from what the panel sees while it runs.
 - **Controls.** Tap a tile to switch a light or a switch, and use the buttons of a thermostat or a dimmer to change its target or its brightness.
 - **Define your own layout.** You decide the grid, how many columns and rows, and what goes in each tile. Put tiles on as many pages as you want, with tabs to tap between them, or let the pages rotate by themselves on a screen nobody touches. The layout is scaled to fit the screen.
+- **Notifications.** An events tile lists the latest notifications of an ntfy server, the newest first, with the time, the title and the message of each, colored by priority. It takes the rest of its page, so give it a page of its own.
 - **The panel itself.** Tiles for the Pi's own load, temperature and network address, the screen, a clock, a sleep button, and a log of what has gone wrong.
 - **Its own metrics.** The panel can offer its own numbers (how long a frame takes to draw, how many were drawn, what went wrong fetching) for Prometheus to scrape, so one dashboard can watch every panel. It is off until the config has a `metrics` setting, see `config/example.yaml`.
 
@@ -25,7 +27,7 @@ A small touch panel for your home or homelab that displays values from your data
 
 **Where the data comes from**
 
-The current data sources are [Home Assistant](https://www.home-assistant.io/), [Prometheus](https://prometheus.io/) and [PostgreSQL](https://www.postgresql.org/). Each tile says which source it reads from, so one screen can mix them.
+The current data sources are [Home Assistant](https://www.home-assistant.io/), [Prometheus](https://prometheus.io/) and [PostgreSQL](https://www.postgresql.org/), plus [ntfy](https://ntfy.sh/) for notifications. Each tile says which source it reads from, so one screen can mix them.
 
 More data sources may be added in future releases.
 
@@ -39,7 +41,7 @@ zugpanel is one program and one config file. It has its own 2D renderer, built o
 - A screen, connected by DSI or HDMI. OLED screens can show permanent burn-in when a static image stays on for a long time. LCD screens can show a temporary ghost image. Always follow the guidance of the screen's manufacturer.
 - A touch screen or not. With a touch screen you can tap tiles to switch things and change pages. Without one the panel can still be used to view data, and there is also an auto page rotation feature. The touch screen can be on a DSI or an HDMI display, zugpanel uses the first touch input the Pi reports.
 - `ssh` to the Pi, and a user with `sudo`. To install and manage Pis from your computer with the scripts in this repository, you also need `git` and `rsync` on your computer.
-- Something to show: a Home Assistant, a Prometheus, or a PostgreSQL.
+- Something to show: a Home Assistant, a Prometheus, a PostgreSQL, or an ntfy server.
 
 ## Install
 
@@ -104,7 +106,10 @@ nano /opt/zugpanel/.env.pi
 ```
 HA_TOKEN=your-home-assistant-token
 POSTGRES_PASSWORD=your-database-password
+NTFY_TOKEN=your-ntfy-access-token
 ```
+
+`NTFY_TOKEN` is only needed for an ntfy server that asks for a login, and it is an access token of that server.
 
 Then `sudo systemctl restart zugpanel`.
 

@@ -1,7 +1,10 @@
 use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
-use zugpanel_data::{FailureLog, Log, PanelEvent, Reading, SourceUpdate, TileRequest};
+use zugpanel_data::{
+    DEFAULT_NOTICE_PRIORITY, FailureLog, Log, Notice, PanelEvent, Reading, SourceUpdate,
+    TileRequest,
+};
 use zugpanel_engine::{Presses, Screen, Tile, Widget, handle_event};
 
 // two pages with one tile each, the first page is shown
@@ -279,4 +282,152 @@ fn a_clock_beside_other_tiles_leaves_their_answers_redrawing() {
     panel.tiles.push(Tile::new(Widget::Clock).with_page(0));
 
     assert!(handle(&mut panel, a_value_for(0)));
+}
+
+// ---------------------------------------------------------------------------
+// notices only redraw the screen when they are new
+// ---------------------------------------------------------------------------
+
+fn a_notice(id: &str) -> Notice {
+    Notice {
+        id: id.to_string(),
+        sent_at: 1_000,
+        title: String::new(),
+        message: format!("message {id}"),
+        priority: DEFAULT_NOTICE_PRIORITY,
+    }
+}
+
+fn notices_for(source_index: usize, notices: Vec<Notice>) -> PanelEvent {
+    PanelEvent::Source(SourceUpdate::Notices {
+        source_index,
+        result: Ok(notices),
+        fetch_duration: Duration::ZERO,
+    })
+}
+
+fn notices_failing_for(source_index: usize, message: &str) -> PanelEvent {
+    PanelEvent::Source(SourceUpdate::Notices {
+        source_index,
+        result: Err(message.to_string()),
+        fetch_duration: Duration::ZERO,
+    })
+}
+
+// the panel of the tests above, with an events tile on the shown page
+fn panel_with_events_on_the_shown_page() -> Panel {
+    let mut panel = panel();
+    panel.tiles.push(Tile::new(Widget::Events).with_page(0));
+    panel.failures = FailureLog::new(
+        Log::new(10),
+        vec![
+            String::from("first"),
+            String::from("second"),
+            String::from("alerts"),
+        ],
+    );
+    panel
+}
+
+#[test]
+fn the_first_notices_on_the_shown_page_redraw() {
+    let mut panel = panel_with_events_on_the_shown_page();
+
+    assert!(handle(&mut panel, notices_for(2, vec![a_notice("a")])));
+}
+
+#[test]
+fn the_same_notices_again_do_not_redraw() {
+    let mut panel = panel_with_events_on_the_shown_page();
+    handle(&mut panel, notices_for(2, vec![a_notice("a")]));
+
+    assert!(!handle(&mut panel, notices_for(2, vec![a_notice("a")])));
+}
+
+#[test]
+fn a_new_notice_redraws() {
+    let mut panel = panel_with_events_on_the_shown_page();
+    handle(&mut panel, notices_for(2, vec![a_notice("a")]));
+
+    assert!(handle(
+        &mut panel,
+        notices_for(2, vec![a_notice("b"), a_notice("a")])
+    ));
+}
+
+#[test]
+fn no_notices_at_all_redraws_once_and_then_not() {
+    let mut panel = panel_with_events_on_the_shown_page();
+
+    assert!(handle(&mut panel, notices_for(2, Vec::new())));
+    assert!(!handle(&mut panel, notices_for(2, Vec::new())));
+}
+
+#[test]
+fn notices_for_a_tile_on_another_page_do_not_redraw() {
+    let mut panel = panel();
+    panel.tiles.push(Tile::new(Widget::Events).with_page(1));
+
+    assert!(!handle(&mut panel, notices_for(2, vec![a_notice("a")])));
+}
+
+#[test]
+fn notices_for_a_tile_on_another_page_are_kept_for_when_it_is_shown() {
+    let mut panel = panel();
+    panel.tiles.push(Tile::new(Widget::Events).with_page(1));
+    handle(&mut panel, notices_for(2, vec![a_notice("a")]));
+
+    // the same notices again are not new, they were kept
+    assert!(!panel.tiles[2].set_notices(Ok(vec![a_notice("a")])));
+}
+
+#[test]
+fn a_failing_ntfy_server_is_logged_once_with_the_name_of_its_tile() {
+    let mut panel = panel_with_events_on_the_shown_page();
+
+    handle(
+        &mut panel,
+        notices_failing_for(2, "ntfy request failed: refused"),
+    );
+    handle(
+        &mut panel,
+        notices_failing_for(2, "ntfy request failed: refused"),
+    );
+
+    assert_eq!(
+        logged_messages(&panel),
+        vec!["alerts: ntfy request failed: refused"]
+    );
+}
+
+#[test]
+fn a_new_failure_redraws_and_the_same_failure_again_does_not() {
+    let mut panel = panel_with_events_on_the_shown_page();
+
+    assert!(handle(
+        &mut panel,
+        notices_failing_for(2, "ntfy said unauthorized (http 401)")
+    ));
+    assert!(!handle(
+        &mut panel,
+        notices_failing_for(2, "ntfy said unauthorized (http 401)")
+    ));
+}
+
+#[test]
+fn notices_after_a_failure_redraw() {
+    let mut panel = panel_with_events_on_the_shown_page();
+    handle(
+        &mut panel,
+        notices_failing_for(2, "ntfy request failed: refused"),
+    );
+
+    assert!(handle(&mut panel, notices_for(2, vec![a_notice("a")])));
+}
+
+#[test]
+fn notices_for_a_tile_that_does_not_exist_are_ignored() {
+    let mut panel = panel();
+
+    assert!(!handle(&mut panel, notices_for(9, vec![a_notice("a")])));
 }

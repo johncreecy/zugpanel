@@ -42,6 +42,7 @@ fn secrets_with_token(token: Option<&str>) -> Secrets {
     Secrets {
         home_assistant_token: token.map(String::from),
         postgres_password: None,
+        ntfy_token: None,
     }
 }
 
@@ -950,6 +951,7 @@ fn a_postgres_source_needs_no_token_but_can_take_a_password() {
     let secrets = Secrets {
         home_assistant_token: None,
         postgres_password: Some(String::from("a password")),
+        ntfy_token: None,
     };
 
     assert!(parse_config(&with_version(&yaml_text), &secrets).is_ok());
@@ -1591,6 +1593,216 @@ fn a_clock_tile_is_asked_like_any_other_tile_with_no_rate_of_its_own() {
 
     // the clock follows the interval of the whole file, like the tile next to it
     assert_eq!(config.poll_intervals, vec![seconds(30), seconds(30)]);
+}
+
+// ---------------------------------------------------------------------------
+// events, the notices of an ntfy source
+// ---------------------------------------------------------------------------
+
+const NTFY_SOURCE: &str =
+    "  alerts:\n    kind: ntfy\n    url: http://ntfy.example\n    topics: [homelab, home]";
+const EVENTS_TILE: &str = "  - label: Events\n    source: alerts\n    widget: events";
+
+#[test]
+fn an_events_tile_with_an_ntfy_source_is_valid() {
+    let config = config_from(&config_with(NTFY_SOURCE, EVENTS_TILE), None);
+
+    assert_eq!(config.widgets, vec![Widget::Events]);
+    assert_eq!(config.tile_labels, vec![String::from("Events")]);
+    assert!(config.actions[0].is_none());
+    assert!(config.target_actions[0].is_none());
+}
+
+#[test]
+fn an_ntfy_source_works_with_a_token_and_without_one() {
+    let yaml_text = config_with(NTFY_SOURCE, EVENTS_TILE);
+    let with_token = Secrets {
+        ntfy_token: Some(String::from("tk_example")),
+        ..Secrets::default()
+    };
+
+    assert!(parse_config(&with_version(&yaml_text), &with_token).is_ok());
+    assert!(parse_config(&with_version(&yaml_text), &Secrets::default()).is_ok());
+}
+
+#[test]
+fn an_ntfy_source_needs_topics() {
+    let source = "  alerts:\n    kind: ntfy\n    url: http://ntfy.example";
+
+    let message = error_from(&config_with(source, EVENTS_TILE), None);
+
+    assert!(message.contains("topics"), "got: {message}");
+}
+
+#[test]
+fn an_ntfy_source_with_an_empty_list_of_topics_is_refused() {
+    let source = "  alerts:\n    kind: ntfy\n    url: http://ntfy.example\n    topics: []";
+
+    let message = error_from(&config_with(source, EVENTS_TILE), None);
+
+    assert!(message.contains("at least one topic"), "got: {message}");
+    assert!(message.contains("Events"), "got: {message}");
+}
+
+#[test]
+fn a_topic_that_is_not_a_name_is_refused() {
+    let source =
+        "  alerts:\n    kind: ntfy\n    url: http://ntfy.example\n    topics: [\"home/lab\"]";
+
+    let message = error_from(&config_with(source, EVENTS_TILE), None);
+
+    assert!(message.contains("home/lab"), "got: {message}");
+    assert!(
+        message.contains("not the name of an ntfy topic"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn an_events_tile_needs_an_ntfy_source() {
+    let tile = "  - label: Events\n    source: home\n    widget: events";
+
+    let message = error_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert!(
+        message.contains("an events tile needs an ntfy source"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn an_events_tile_with_no_source_asks_for_one() {
+    let tile = "  - label: Events\n    widget: events";
+
+    let message = error_from(&config_with(NTFY_SOURCE, tile), None);
+
+    assert!(message.contains("needs a source"), "got: {message}");
+}
+
+#[test]
+fn an_ntfy_source_is_only_for_events_tiles() {
+    let tile = "  - label: x\n    source: alerts\n    query: up";
+
+    let message = error_from(&config_with(NTFY_SOURCE, tile), None);
+
+    assert!(
+        message.contains("an ntfy source is for widget: events"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn an_events_tile_refuses_the_settings_it_cannot_use() {
+    for (setting, line) in [
+        ("entity", "    entity: sensor.example"),
+        ("query", "    query: up"),
+        ("history_query", "    history_query: select 1"),
+        ("unit", "    unit: ms"),
+    ] {
+        let tile = format!("{EVENTS_TILE}\n{line}");
+
+        let message = error_from(&config_with(NTFY_SOURCE, &tile), None);
+
+        assert!(
+            message.contains(&format!("an events tile has no {setting}")),
+            "{setting}: got: {message}"
+        );
+    }
+}
+
+#[test]
+fn an_events_tile_refuses_graph_options() {
+    let tile = format!("{EVENTS_TILE}\n    graph:\n      history: local");
+
+    let message = error_from(&config_with(NTFY_SOURCE, &tile), None);
+
+    assert!(
+        message.contains("graph options need widget: graph"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn an_ntfy_source_with_a_setting_nobody_knows_is_refused() {
+    let source = format!("{NTFY_SOURCE}\n    token: tk_in_the_yaml");
+
+    let message = error_from(&config_with(&source, EVENTS_TILE), None);
+
+    // a token never goes in the file, it comes from NTFY_TOKEN
+    assert!(message.contains("token"), "got: {message}");
+}
+
+#[test]
+fn an_events_tile_may_be_on_a_page() {
+    let yaml_text = format!(
+        "sources:\n{NTFY_SOURCE}\npages:\n  - name: Alerts\n    tiles:\n      - label: Events\n        source: alerts\n        widget: events\n"
+    );
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(config.widgets, vec![Widget::Events]);
+    assert_eq!(config.pages, Some(vec![String::from("Alerts")]));
+}
+
+#[test]
+fn an_events_tile_is_asked_at_the_interval_of_its_source() {
+    let source = format!("{NTFY_SOURCE}\n    poll_interval: 15s");
+
+    let config = config_from(&config_with(&source, EVENTS_TILE), None);
+
+    assert_eq!(config.poll_intervals, vec![seconds(15)]);
+}
+
+#[test]
+fn an_events_tile_with_no_interval_of_its_own_follows_the_whole_file() {
+    let yaml_text = format!(
+        "poll_interval: 30s\n{}",
+        config_with(NTFY_SOURCE, EVENTS_TILE)
+    );
+
+    let config = config_from(&yaml_text, None);
+
+    assert_eq!(config.poll_intervals, vec![seconds(30)]);
+}
+
+#[test]
+fn an_ntfy_source_with_a_ca_cert_that_is_not_there_is_refused() {
+    let source = format!("{NTFY_SOURCE}\n    ca_cert: /definitely/not/here.pem");
+
+    let message = error_from(&config_with(&source, EVENTS_TILE), None);
+
+    assert!(message.contains("could not read ca_cert"), "got: {message}");
+}
+
+#[test]
+fn tiles_after_an_events_tile_have_no_room_and_the_check_says_so() {
+    let yaml_text = format!(
+        "version: \"1\"\nlayout:\n  columns: 2\n  rows: 3\nsources:\n{NTFY_SOURCE}\npages:\n  - name: Alerts\n    tiles:\n      - label: Events\n        source: alerts\n        widget: events\n      - label: Late\n        widget: clock\n"
+    );
+    let path = write_temporary_config("events-and-more.yaml", &yaml_text);
+
+    let summary = summary_from(&path);
+
+    assert_eq!(summary.warnings.len(), 1, "{:?}", summary.warnings);
+    assert!(
+        summary.warnings[0].contains("\"Late\""),
+        "{:?}",
+        summary.warnings
+    );
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn an_events_tile_alone_on_its_page_gives_no_warning() {
+    let yaml_text = format!(
+        "version: \"1\"\nlayout:\n  columns: 2\n  rows: 3\nsources:\n{NTFY_SOURCE}\npages:\n  - name: Alerts\n    tiles:\n      - label: Events\n        source: alerts\n        widget: events\n"
+    );
+    let path = write_temporary_config("events-alone.yaml", &yaml_text);
+
+    let summary = summary_from(&path);
+
+    assert!(summary.warnings.is_empty(), "{:?}", summary.warnings);
+    let _ = std::fs::remove_file(path);
 }
 
 // ---------------------------------------------------------------------------

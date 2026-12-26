@@ -35,7 +35,7 @@ Name the tables the tiles read. Do not grant `SELECT ON ALL TABLES` when a few t
 
 ## What to know when you run it
 
-**Secrets stay out of the config.** Tokens and passwords go in the environment, never in the config file: `HA_TOKEN` and `POSTGRES_PASSWORD`. On the Pi they are in `/opt/zugpanel/.env.pi`, which only its owner and the `zugpanel` group can read. On your computer, if you use the scripts, they are in `.env.local`, which git ignores. Do not commit either file, and do not paste them into an issue or a log.
+**Secrets stay out of the config.** Tokens and passwords go in the environment, never in the config file: `HA_TOKEN`, `POSTGRES_PASSWORD` and `NTFY_TOKEN`. On the Pi they are in `/opt/zugpanel/.env.pi`, which only its owner and the `zugpanel` group can read. On your computer, if you use the scripts, they are in `.env.local`, which git ignores. Do not commit either file, and do not paste them into an issue or a log.
 
 **Secrets on the Pi are not encrypted by default.** `.env.pi` is a plain file on the SD card or disk, and Raspberry Pi OS does not encrypt that by default. Anyone who holds the card, or can boot the Pi from another system, can read it. File permissions protect it from other users of a running system, not from that. If that matters to you, turn on disk encryption for the partition that holds `/opt/zugpanel` (a Pi that unlocks itself at boot with the key on the same card gains little, so decide how it unlocks), or keep the Pi where only you can reach it. Whichever you choose, give the panel tokens and passwords that can only do what it needs, and if a card is lost, revoke the Home Assistant token and change the database password. zugpanel does not encrypt anything itself.
 

@@ -1,0 +1,15 @@
+# The settings of the test ntfy that asks for a login
+# Everything here is throwaway, this server only listens on this computer
+# The user panel has the password zugpanel-test-password, the token below is its access token
+base-url: http://127.0.0.1:18091
+cache-file: /var/cache/ntfy/cache.db
+# ntfy lets one address send 60 requests and then one every 5 seconds, the tests send more than that in a run
+visitor-request-limit-burst: 100000
+auth-file: /var/lib/ntfy/user.db
+auth-default-access: deny-all
+auth-users:
+  - "panel:$2a$10$AbaKZcgwyPBeAzCPuiLDYuN1tmNEigV2y2ifu8Y4VXnxNBOX4gNha:user"
+auth-access:
+  - "panel:*:rw"
+auth-tokens:
+  - "panel:tk_zugpaneltestonlytoken00000000:test token"

@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use zugpanel_data::{Control, HistoryPoint, LogEntry, Reading};
+use zugpanel_data::{Control, HistoryPoint, LogEntry, Notice, Reading};
 
 use crate::widgets::{
     Button, ClockInfo, HardwareInfo, NetworkInfo, PanelInfo, ScreenInfo, SystemInfo,
@@ -61,6 +61,8 @@ pub struct Tile {
     pub(crate) clock_info: ClockInfo,
     // what the log widget shows, the newest problem first, the main loop sets it before a frame
     pub(crate) log_entries: Vec<LogEntry>,
+    // what the events widget shows, the newest notice first, None means nothing has arrived yet
+    pub(crate) notices: Option<Result<Vec<Notice>, String>>,
     // the name of the tile, from the config, the text and sleep widgets show it as their title
     // an error shows it too, so the tile can be told apart
     pub(crate) label: String,
@@ -91,6 +93,7 @@ impl Tile {
             screen_info: ScreenInfo::default(),
             clock_info: ClockInfo::default(),
             log_entries: Vec::new(),
+            notices: None,
             label: String::new(),
             text: String::new(),
         }
@@ -138,9 +141,25 @@ impl Tile {
         self.log_entries = log_entries;
     }
 
+    /// Gives the events widget the latest notices, or why there are none
+    /// Gives true when this is not what the tile showed already, so the screen has to be drawn again
+    pub fn set_notices(&mut self, result: Result<Vec<Notice>, String>) -> bool {
+        let is_new = self.notices.as_ref() != Some(&result);
+        if is_new {
+            self.notices = Some(result);
+        }
+
+        is_new
+    }
+
     /// Whether the tile is as wide as the screen, it has a row of its own
     pub fn spans_row(&self) -> bool {
-        matches!(self.widget, Widget::Log | Widget::Text)
+        matches!(self.widget, Widget::Log | Widget::Text | Widget::Events)
+    }
+
+    /// Whether the tile takes every row of the page from its own down, so it is best alone on a page
+    pub fn fills_rest_of_page(&self) -> bool {
+        self.widget == Widget::Events
     }
 
     /// Whether the tile shows the log

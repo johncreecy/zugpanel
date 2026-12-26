@@ -61,7 +61,7 @@ sudo install -o zugpanel -g zugpanel -m 664 starter.yaml /opt/zugpanel/config/lo
 Tokens and passwords never go in the config file. Put them in `/opt/zugpanel/.env.pi`, which only you and the panel can read:
 
 ```
-nano /opt/zugpanel/.env.pi      # HA_TOKEN=...   POSTGRES_PASSWORD=...
+nano /opt/zugpanel/.env.pi      # HA_TOKEN=...   POSTGRES_PASSWORD=...   NTFY_TOKEN=...
 ```
 
 The file is plain text on the Pi's SD card or disk, which Raspberry Pi OS does not encrypt by default. Anyone who has the card can read it. Use tokens and passwords that can only do what the panel needs, and if the Pi can be taken or the card pulled, [SECURITY.md](SECURITY.md) says what to do about it.

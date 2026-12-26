@@ -1,6 +1,6 @@
 # zugpanel: guide for an agent that installs or configures it
 
-zugpanel is a small program that shows values from Home Assistant, Prometheus and PostgreSQL on a Raspberry Pi screen. It draws straight onto the Linux framebuffer, so there is no desktop, browser or X server. This file is for an agent helping someone put it on a Pi and set up what it shows. The full text is in [README.md](README.md), [INSTALL.md](INSTALL.md) and [config/example.yaml](config/example.yaml), which lists every setting.
+zugpanel is a small program that shows values from Home Assistant, Prometheus and PostgreSQL, and the notifications of an ntfy server, on a Raspberry Pi screen. It draws straight onto the Linux framebuffer, so there is no desktop, browser or X server. This file is for an agent helping someone put it on a Pi and set up what it shows. The full text is in [README.md](README.md), [INSTALL.md](INSTALL.md) and [config/example.yaml](config/example.yaml), which lists every setting.
 
 ## Words
 
@@ -101,7 +101,7 @@ pages:
 
 - Unknown keys are an error, so a misspelled key shows up in `--check`.
 - Use either `tiles` or `pages`, not both. Each page needs a name and at least one tile.
-- A source has a `kind` of `homeassistant`, `prometheus` or `postgres`, and a `url`. A tile names its source with `source:`. Add `poll_interval: 30s` to ask less often (5 seconds by default, on a tile, a source or the top level).
+- A source has a `kind` of `homeassistant`, `prometheus`, `postgres` or `ntfy`, and a `url`. An `ntfy` source also has `topics`, a list of one or more topic names. A tile names its source with `source:`. Add `poll_interval: 30s` to ask less often (5 seconds by default, on a tile, a source or the top level).
 - `layout.columns` and `layout.rows` are optional, the screen picks a grid that fits when they are left out. **Tiles past `columns` × `rows` on a page are not drawn, and nothing says so.** Count them, and move the extras to another page.
 - A tile is at least a fixed minimum height. A big grid on a small screen is shown with smaller tiles, a screen with spare height makes them taller.
 
@@ -119,11 +119,12 @@ pages:
 | `clock` | nothing | the time of day as HH:MM, in the time zone of the Pi, as of the last time the screen was drawn |
 | `sleep` | nothing | a button that blacks out the screen until the next tap, and turns the backlight off on some DSI screens (an HDMI monitor is only shown black and saves almost no power) |
 | `log` | nothing | the latest problems, as wide as the screen |
+| `events` | an `ntfy` source | the latest notices of its topics, the newest first, each with its time, title and message, colored by ntfy priority: as wide as the screen and as tall as the rest of the page, so it gets a page of its own |
 
 - A Home Assistant value tile with just an `entity` takes its unit from Home Assistant.
 - A Prometheus query must return one value. Put it in single quotes in YAML.
 - A PostgreSQL `query` must return one row with one number, cast other number types with `::float8`. The connection is read only. A graph from the database also needs a `history_query` that returns rows of a time and a number, with `$1` the start time and `$2` the step in seconds.
-- `text` and `log` tiles take a whole row.
+- `text` and `log` tiles take a whole row. An `events` tile takes the whole row and every row below it, so the tiles after it on the same page are not shown: give it a page of its own.
 
 ### Secrets
 
@@ -131,6 +132,7 @@ Names of the environment variables, set in `/opt/zugpanel/.env.pi`, one per line
 
 - `HA_TOKEN`: a long-lived access token, needed when a source has `kind: homeassistant`
 - `POSTGRES_PASSWORD`: needed when a source has `kind: postgres` and the database asks for one, the user is in the source's `url`
+- `NTFY_TOKEN`: an access token, needed only when a source has `kind: ntfy` and the server asks for a login
 
 Only the user and the panel can read the file. Restart after editing it: `sudo systemctl restart zugpanel`. A config change does not reread it.
 

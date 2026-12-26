@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use tiny_skia::{Color, Pixmap};
-use zugpanel_data::{Control, HistoryPoint, LogEntry, Reading};
+use zugpanel_data::{Control, DEFAULT_NOTICE_PRIORITY, HistoryPoint, LogEntry, Notice, Reading};
 use zugpanel_engine::{
     ClockInfo, GraphOptions, HardwareInfo, History, NetworkInfo, PanelInfo, Scale, Screen,
     SystemInfo, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at,
@@ -18,7 +18,7 @@ const RESOLUTIONS: [(&str, u32, u32); 6] = [
 ];
 
 // every kind of widget gets a page of its own, so each one is drawn alone on every screen
-const PAGE_WIDGETS: [(&str, Widget); 13] = [
+const PAGE_WIDGETS: [(&str, Widget); 14] = [
     ("value", Widget::Value),
     ("graph", Widget::LineGraph(GRAPH_OPTIONS)),
     ("toggle", Widget::Toggle),
@@ -32,6 +32,7 @@ const PAGE_WIDGETS: [(&str, Widget); 13] = [
     ("sleep", Widget::Sleep),
     ("screen", Widget::ScreenInfo),
     ("clock", Widget::Clock),
+    ("events", Widget::Events),
 ];
 const TOGGLE_PAGE: usize = 2;
 
@@ -108,10 +109,37 @@ fn tile_for(widget: Widget, page: usize) -> Tile {
             age: Duration::from_secs(90),
             message: String::from("the source of a tile did not answer"),
         }]),
+        Widget::Events => {
+            tile.set_notices(Ok(notices_of_every_priority()));
+        }
         _ => {}
     }
 
     tile
+}
+
+// a notice of each priority, one of them with a message that is far too long for any screen
+fn notices_of_every_priority() -> Vec<Notice> {
+    (1..=5)
+        .map(|priority| Notice {
+            id: format!("notice {priority}"),
+            sent_at: 1_700_000_000 + i64::from(priority),
+            title: String::from("Backup finished"),
+            message: if priority == 3 {
+                "the message of this notice is much longer than any tile is wide ".repeat(8)
+            } else {
+                String::from("nothing was wrong")
+            },
+            priority,
+        })
+        .chain(std::iter::once(Notice {
+            id: String::from("usual"),
+            sent_at: 1_700_000_100,
+            title: String::new(),
+            message: String::from("a usual notice"),
+            priority: DEFAULT_NOTICE_PRIORITY,
+        }))
+        .collect()
 }
 
 fn tiles_of_every_widget() -> Vec<Tile> {

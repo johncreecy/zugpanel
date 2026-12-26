@@ -1,0 +1,44 @@
+# Two real ntfy servers for testing zugpanel, with throwaway data
+# Start them with dev/scripts/ntfy-up.sh
+services:
+  # anyone can read and publish, like a server on a home network
+  ntfy:
+    image: binwiederhier/ntfy:v2.39.0
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:18090:80"
+    environment:
+      NTFY_BASE_URL: http://127.0.0.1:18090
+      # the messages are kept in a file, like on a real server, the default in-memory cache locks while it is read and written at once
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      # ntfy lets one address send 60 requests and then one every 5 seconds, the tests send more than that in a run
+      NTFY_VISITOR_REQUEST_LIMIT_BURST: "100000"
+    # the cache lives in memory, so every start is new
+    tmpfs:
+      - /var/cache/ntfy:mode=1777
+    restart: "no"
+    # ready when the health page answers, docker compose up --wait waits for this
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/v1/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # a server that asks for a login, the user, the password and the token are in login-server.yml
+  ntfy-login:
+    image: binwiederhier/ntfy:v2.39.0
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:18091:80"
+    volumes:
+      - ./login-server.yml:/etc/ntfy/server.yml:ro
+    # the user database lives in memory, so every start is new
+    tmpfs:
+      - /var/lib/ntfy:mode=1777
+      - /var/cache/ntfy:mode=1777
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/v1/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

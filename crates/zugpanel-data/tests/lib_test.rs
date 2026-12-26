@@ -2,8 +2,8 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use zugpanel_data::{
-    CurrentValueSource, PanelEvent, Reading, SourceUpdate, TargetAction, TileRequest, ToggleAction,
-    poll_data_sources, run_tile_actions,
+    CurrentValueSource, DEFAULT_NOTICE_PRIORITY, Notice, PanelEvent, Reading, SourceUpdate,
+    TargetAction, TileRequest, ToggleAction, poll_data_sources, run_tile_actions,
 };
 
 const WAIT_FOR_EVENT: Duration = Duration::from_secs(2);
@@ -87,6 +87,102 @@ fn a_polled_source_sends_its_value_as_a_source_event() {
             assert!(result.is_ok());
         }
         _ => panic!("expected a value from the source"),
+    }
+}
+
+// A source of notifications, it has notices and no value
+struct FakeNoticeSource {
+    answer: Result<Vec<Notice>, String>,
+}
+
+impl CurrentValueSource for FakeNoticeSource {
+    fn current_value(&self) -> Result<Reading, String> {
+        Err(String::from("a source of notices has no value"))
+    }
+
+    fn notices(&self) -> Option<Result<Vec<Notice>, String>> {
+        Some(self.answer.clone())
+    }
+}
+
+fn notice(id: &str) -> Notice {
+    Notice {
+        id: id.to_string(),
+        sent_at: 1_000,
+        title: String::new(),
+        message: String::from("the disk is full"),
+        priority: DEFAULT_NOTICE_PRIORITY,
+    }
+}
+
+#[test]
+fn a_source_of_notices_sends_its_notices_and_no_value() {
+    let (events_sender, events) = mpsc::channel();
+
+    poll_data_sources(
+        vec![Box::new(FakeNoticeSource {
+            answer: Ok(vec![notice("a")]),
+        })],
+        vec![None],
+        vec![Duration::from_secs(60)],
+        events_sender,
+    );
+
+    match next_event(&events) {
+        PanelEvent::Source(SourceUpdate::Notices {
+            source_index,
+            result,
+            ..
+        }) => {
+            assert_eq!(source_index, 0);
+            assert_eq!(result, Ok(vec![notice("a")]));
+        }
+        _ => panic!("expected notices from the source"),
+    }
+
+    // nothing else is sent before the next poll, no value and no history
+    assert!(events.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
+#[test]
+fn a_source_of_notices_that_fails_sends_the_reason() {
+    let (events_sender, events) = mpsc::channel();
+
+    poll_data_sources(
+        vec![Box::new(FakeNoticeSource {
+            answer: Err(String::from("ntfy request failed: refused")),
+        })],
+        vec![None],
+        vec![Duration::from_secs(60)],
+        events_sender,
+    );
+
+    match next_event(&events) {
+        PanelEvent::Source(SourceUpdate::Notices { result, .. }) => {
+            assert_eq!(result, Err(String::from("ntfy request failed: refused")));
+        }
+        _ => panic!("expected notices from the source"),
+    }
+}
+
+#[test]
+fn a_source_of_notices_is_asked_again_at_its_interval() {
+    let (events_sender, events) = mpsc::channel();
+
+    poll_data_sources(
+        vec![Box::new(FakeNoticeSource {
+            answer: Ok(Vec::new()),
+        })],
+        vec![None],
+        vec![Duration::from_millis(10)],
+        events_sender,
+    );
+
+    for _ in 0..3 {
+        assert!(matches!(
+            next_event(&events),
+            PanelEvent::Source(SourceUpdate::Notices { .. })
+        ));
     }
 }
 
