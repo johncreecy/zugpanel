@@ -17,7 +17,7 @@
 #   - installs the service, and starts it
 #
 # Settings, in the environment:
-#   ZUGPANEL_VERSION=v0.1.0       a release of your choice, the newest one is installed when this is left out
+#   ZUGPANEL_VERSION=v0.1.0       a release of your choice, also a pre-release, the latest stable one when this is left out
 #   ZUGPANEL_REPO=owner/name      another repository than johncreecy/zugpanel
 #   ZUGPANEL_RELEASE_DIR=folder   take the files from this folder, not from GitHub (for trying a build before it is released)
 
@@ -91,13 +91,13 @@ check_this_pi() {
   esac
 }
 
-# "latest" becomes a tag, and the newest release counts even when it is a pre-release
+# "latest" becomes a tag, the one GitHub calls the latest release, which is never a pre-release
 find_release_tag() {
   if [ "$release_tag" != latest ]; then
     return 0
   fi
 
-  release_tag=$(curl -fsS "https://api.github.com/repos/$release_repository/releases?per_page=1" \
+  release_tag=$(curl -fsS "https://api.github.com/repos/$release_repository/releases/latest" \
     | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -n 1) || release_tag=""
 
   if [ -z "$release_tag" ]; then

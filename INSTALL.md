@@ -10,7 +10,7 @@ On the Pi, run this. It does everything on this page for you:
 curl -fsSL https://github.com/johncreecy/zugpanel/releases/latest/download/install.sh | bash
 ```
 
-It downloads the newest release, checks it, makes the `zugpanel` user and `/opt/zugpanel`, puts in a starter config and starts the service. The [README](README.md) says what to do next, and how to read the script before you run it.
+It downloads the latest stable release, checks it, makes the `zugpanel` user and `/opt/zugpanel`, puts in a starter config and starts the service. The [README](README.md) says what to do next, and how to read the script before you run it.
 
 ## The same steps by hand
 

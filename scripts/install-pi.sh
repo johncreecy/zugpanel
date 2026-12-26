@@ -33,7 +33,7 @@ print_usage() {
   echo "Run it again later to update the Pi to a newer release."
   echo
   echo "Usage:"
-  echo "  scripts/install-pi.sh zugpanel2                    # the newest release onto one pi"
+  echo "  scripts/install-pi.sh zugpanel2                    # the latest stable release onto one pi"
   echo "  scripts/install-pi.sh zugpanel zugpanel2           # several pis"
   echo "  scripts/install-pi.sh all                          # all pis in ZUGPANEL_PIS"
   echo "  scripts/install-pi.sh --release=v0.1.0 zugpanel2   # a release of your choice"
@@ -98,16 +98,16 @@ gh_is_usable() {
   command -v gh > /dev/null && gh auth status > /dev/null 2>&1
 }
 
-# "latest" becomes a tag, and the newest release counts even when it is a pre-release
+# "latest" becomes a tag, the one GitHub calls the latest release, which is never a pre-release
 find_release_tag() {
   if [ "$release_tag" != "latest" ]; then
     return 0
   fi
 
   if gh_is_usable; then
-    release_tag=$(gh release list --repo "$release_repository" --limit 1 --json tagName --jq '.[0].tagName') || release_tag=""
+    release_tag=$(gh release view --repo "$release_repository" --json tagName --jq .tagName) || release_tag=""
   else
-    release_tag=$(curl -fsS "https://api.github.com/repos/$release_repository/releases?per_page=1" \
+    release_tag=$(curl -fsS "https://api.github.com/repos/$release_repository/releases/latest" \
       | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -n 1) || release_tag=""
   fi
 

@@ -51,7 +51,7 @@ On the Pi, run this:
 curl -fsSL https://github.com/johncreecy/zugpanel/releases/latest/download/install.sh | bash
 ```
 
-It downloads the newest release, checks it, and sets it up as a service that starts at boot and comes back if it stops. `sudo` may ask for your password. When it is done the screen shows a **Help** page that says how to configure the panel, and a **Zugpanel** page with the config version, the Pi's address and load, the screen, and a sleep button.
+It downloads the latest stable release, checks it, and sets it up as a service that starts at boot and comes back if it stops. `sudo` may ask for your password. When it is done the screen shows a **Help** page that says how to configure the panel, and a **Zugpanel** page with the config version, the Pi's address and load, the screen, and a sleep button.
 
 To read the script before you run it:
 
@@ -114,7 +114,7 @@ For every source, make a user that can only do what the panel needs, and nothing
 
 ## Update
 
-Run the install command again. The program is replaced, and your config and secrets are kept. To choose a release instead of the newest:
+Run the install command again. The program is replaced, and your config and secrets are kept. To choose a release yourself, also a pre-release:
 
 ```
 curl -fsSL https://github.com/johncreecy/zugpanel/releases/download/v0.1.0/install.sh | ZUGPANEL_VERSION=v0.1.0 bash
@@ -144,7 +144,7 @@ cp .env.example .env.local                           # the secrets, sent to the 
 Edit them, set up ssh keys (the next section), then, with `zp-hall` the name `ssh` knows the Pi by:
 
 ```
-scripts/install-pi.sh zp-hall      # install, and update to the newest release
+scripts/install-pi.sh zp-hall      # install, and update to the latest stable release
 scripts/push-config.sh zp-hall     # send a changed config, it is checked on the Pi first
 ```
 
@@ -187,7 +187,7 @@ There are two things you do to a fleet, and each is one command.
 
 ```
 scripts/update-fleet.sh --status                       # what each Pi runs, changes nothing
-scripts/update-fleet.sh                                # every Pi to the newest release
+scripts/update-fleet.sh                                # every Pi to the latest stable release
 scripts/update-fleet.sh --release=v0.1.0               # every Pi to that release
 scripts/update-fleet.sh --force                        # also reinstall a Pi that already runs the release
 ```
@@ -204,27 +204,7 @@ A Pi that already runs the release is left alone, so its panel is not restarted 
 
 ## Tested on
 
-zugpanel has been tested on a Raspberry Pi 2, 3 B+, 4 and 5, with 800x480 DSI touchscreens and with HDMI screens at 1080p and 4K, all at 16 bits per pixel.
-
-| Board | CPU | OS | Screen | Render time | Peak RSS |
-|---|---|---|---|---|---|
-| Pi 5 | 4 × Cortex-A76 | Raspberry Pi OS (Debian 12 bookworm), 64-bit | 1920x1080, HDMI | 15 ms | 56 MB |
-| Pi 4 | 4 × Cortex-A72 | Raspberry Pi OS (Debian 13 trixie), 64-bit | 800x480, DSI touchscreen | 11 ms | 26 MB |
-| Pi 3 B+ | 4 × Cortex-A53 | Raspberry Pi OS (Debian 13 trixie), 64-bit | 800x480, DSI touchscreen | 17 ms | 19 MB |
-| Pi 4 | 4 × Cortex-A72 | Raspberry Pi OS (Debian 13 trixie), 64-bit | 1920x1080, HDMI | 37 ms | 35 MB |
-| Pi 4 | 4 × Cortex-A72 | Raspberry Pi OS (Debian 13 trixie), 64-bit | 3840x2160, HDMI | 178 ms | 125 MB |
-| Pi 2 | 4 × Cortex-A7 | Raspberry Pi OS (Debian 13 trixie), 32-bit | 1920x1080, HDMI | 177 ms | 29 MB |
-
-Render time is the average time to draw one frame, and peak RSS is the most memory the program held at one time. Both grow with the number of pixels on the screen, so a screen with a lower resolution renders faster and uses less memory. The three Pi 4 rows show it. Memory also depends on how many tiles the config has. The screen is only redrawn when something changes (a tap, new data, or a page flip). The program used under 10% of one CPU core on every board in my testing.
-
-In my own use, it runs well on every board above.
-
-Not tested yet:
-
-- 32 bits per pixel
-- Boards that are not a Raspberry Pi
-- Pi Zero, Zero 2 or Pi 1
-- Systems with no Linux framebuffer device (`/dev/fb0`, which zugpanel draws on) and only the Direct Rendering Manager (`/dev/dri/card0`)
+zugpanel has been tested on a Raspberry Pi 2, 3 B+, 4 and 5 with Raspberry Pi OS, and on an Orange Pi Zero 2W with DietPi. [TESTED_ON.md](TESTED_ON.md) has the screens, the render times and the memory use, notes for the Orange Pi, and what is not tested yet.
 
 ## When something is wrong
 
@@ -239,6 +219,7 @@ A service that says `masked` or will not start: look at `ls -la /etc/systemd/sys
 ## More
 
 - [INSTALL.md](INSTALL.md): installing by hand, a Pi that boots to a desktop, TLS to your servers
+- [TESTED_ON.md](TESTED_ON.md): the boards, systems and screens it was tested on, with performance numbers
 - [SECURITY.md](SECURITY.md): how to report a problem, and what to know about secrets and the network
 - `config/example.yaml`: every setting, explained
 - `config/minimal.example.yaml`: the smallest config that shows something

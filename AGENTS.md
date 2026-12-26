@@ -39,7 +39,7 @@ On the Pi:
 curl -fsSL https://github.com/johncreecy/zugpanel/releases/latest/download/install.sh | bash
 ```
 
-It downloads the newest release, checks it against the release's `SHA256SUMS`, makes a `zugpanel` user and `/opt/zugpanel`, puts in a starter config when there is none, installs the service and starts it. `sudo` asks for the password. The user is added to the `zugpanel` group, so they must log out and in once before they can edit files in `/opt/zugpanel` without `sudo`.
+It downloads the latest stable release, checks it against the release's `SHA256SUMS`, makes a `zugpanel` user and `/opt/zugpanel`, puts in a starter config when there is none, installs the service and starts it. `sudo` asks for the password. The user is added to the `zugpanel` group, so they must log out and in once before they can edit files in `/opt/zugpanel` without `sudo`.
 
 Running it again updates the program and keeps the config and secrets. `ZUGPANEL_VERSION=v0.1.0` picks a release.
 

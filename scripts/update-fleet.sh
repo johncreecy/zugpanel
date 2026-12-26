@@ -20,7 +20,7 @@ print_usage() {
   echo "Brings the Pis of a fleet to a release, and tells which ones are not on it."
   echo
   echo "Usage:"
-  echo "  scripts/update-fleet.sh                       # every Pi in the inventory to the newest release"
+  echo "  scripts/update-fleet.sh                       # every Pi in the inventory to the latest stable release"
   echo "  scripts/update-fleet.sh --release=v0.1.0      # every Pi to that release"
   echo "  scripts/update-fleet.sh --status              # only show what each Pi runs, changes nothing"
   echo "  scripts/update-fleet.sh --force               # also reinstall a Pi that already runs the release"
@@ -78,14 +78,14 @@ gh_is_usable() {
   command -v gh > /dev/null && gh auth status > /dev/null 2>&1
 }
 
-# "latest" becomes a tag, and the newest release counts even when it is a pre-release
+# "latest" becomes a tag, the one GitHub calls the latest release, which is never a pre-release
 resolve_latest_release() {
   local tag=""
 
   if gh_is_usable; then
-    tag=$(gh release list --repo "$release_repository" --limit 1 --json tagName --jq '.[0].tagName') || tag=""
+    tag=$(gh release view --repo "$release_repository" --json tagName --jq .tagName) || tag=""
   else
-    tag=$(curl -fsS "https://api.github.com/repos/$release_repository/releases?per_page=1" \
+    tag=$(curl -fsS "https://api.github.com/repos/$release_repository/releases/latest" \
       | sed -nE 's/.*"tag_name": *"([^"]+)".*/\1/p' | head -n 1) || tag=""
   fi
 
@@ -124,7 +124,7 @@ look_at_the_program_of_each_pi() {
       continue
     fi
 
-    # a pin to a release wins over the release asked for, and "latest" follows the newest one
+    # a pin to a release wins over the release asked for, and "latest" follows the latest stable one
     wanted="${pi_pins[$index]:-$target_release}"
     if [ "$wanted" = latest ]; then
       wanted="$target_release"
