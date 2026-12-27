@@ -1,6 +1,6 @@
-# Every push to main is tested, built and published as a pre-release v0.0.N.
-# Pushing a v*.*.* tag (the real release, e.g. v0.1.0) runs the same steps with that version.
-# Separate from ci.yml so run_number only counts main (and tag) runs, not pull requests.
+# A push to main is tested and the Pi programs are built, but nothing is published.
+# Pushing a v*.*.* tag (the real release, e.g. v0.1.1) runs the same steps, then publishes the release.
+# Separate from ci.yml so it only runs for main and tags, not pull requests.
 # No marketplace actions: plain shell on the runner, the work is done by dev/scripts/build.sh.
 name: release
 
@@ -28,12 +28,11 @@ jobs:
 
       - name: version
         run: |
+          # a build of main is only checked, its name is not published anywhere
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-            echo "PRERELEASE=false" >> "$GITHUB_ENV"
           else
             echo "VERSION=0.0.${{ github.run_number }}" >> "$GITHUB_ENV"
-            echo "PRERELEASE=true" >> "$GITHUB_ENV"
           fi
 
       # multi-platform builds need a buildx builder with the container driver; its buildkit image is pinned
@@ -51,9 +50,9 @@ jobs:
           cp deploy/zugpanel.service deploy/prepare-pi.sh deploy/starter.yaml deploy/install.sh deploy/uninstall.sh out/
           cd out && sha256sum * > SHA256SUMS
 
+      # only a tag makes a release
       - name: release
+        if: github.ref_type == 'tag'
         run: |
-          flags="--generate-notes"
-          [ "$PRERELEASE" = true ] && flags="$flags --prerelease"
           gh release create "v$VERSION" out/* \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" $flags
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
