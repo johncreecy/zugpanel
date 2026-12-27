@@ -75,6 +75,9 @@ sources:
     # ca_cert: /opt/zugpanel/config/home-ca.pem
     # the notices are asked for at the poll interval, so one can show up that much after it was sent
     # poll_interval: 10s
+    # the page shows what the server still has, ntfy keeps its messages for 12 hours by default, older ones are gone
+    # ntfy limits how often one address may ask, by default a burst of 60 and then one request every 5 seconds
+    # behind a reverse proxy the clients can share one address, then raise the poll_interval, or set behind-proxy on the server
 
 # one tile per entry
 # graph options only go with widget: graph

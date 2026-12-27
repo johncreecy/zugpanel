@@ -142,7 +142,7 @@ A source whose url starts with `https://` has its certificate and name checked. 
 
 ## When something is wrong
 
-- A tile that cannot get its value shows the reason on the tile, under its label. `home assistant has no entity ...` means the entity ID is wrong. A rejected token shows as an error from the server.
+- A tile that cannot get its value shows the reason on the tile, under its label. `home assistant has no entity ...` means the entity ID is wrong. A rejected token shows as an error from the server. For an ntfy source, `ntfy said unauthorized (http 401)` means the token is wrong, and `ntfy said forbidden (http 403)` means there is no token, or the user of the token may not read that topic. An events tile that says `no events` has nothing to show: ntfy keeps its messages for 12 hours by default.
 - `journalctl -u zugpanel -f` shows what the panel says.
 - Nothing on the screen but the service is `active`: a desktop probably owns the screen, see the check above.
 - `--check` fails: fix the line it names, the messages are meant to be read.

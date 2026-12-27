@@ -159,6 +159,8 @@ Both take options. `install-pi.sh --release=v0.1.0 zp-hall` installs a release o
 
 A Pi with no file of its own gets `config/local.yaml`.
 
+`install-pi.sh` replaces `/opt/zugpanel/.env.pi` on the Pi with your `.env.local`, so keep every secret there, a token that is only added on the Pi is gone after the next install. Without a `.env.local` the file on the Pi is left alone.
+
 ### Set up ssh keys first
 
 The scripts talk to each Pi over `ssh`, several times for each Pi, so set up ssh key access to every Pi before you start. Without it every one of those connections would ask for a password, and the scripts do not ask: they stop with "could not reach ... over ssh". With keys it takes no typing at all.
@@ -217,13 +219,18 @@ zugpanel has been tested on a Raspberry Pi 2, 3 B+, 4 and 5 with Raspberry Pi OS
 journalctl -u zugpanel -f
 ```
 
-shows what the panel says. A tile that cannot get its value shows the reason on the tile.
+shows what the panel says. A tile that cannot get its value shows the reason on the tile. For an ntfy source, `forbidden (http 403)` means there is no token, or its user may not read the topic, and `unauthorized (http 401)` means the token is wrong.
 
 A service that says `masked` or will not start: look at `ls -la /etc/systemd/system/zugpanel.service`. A file of 0 bytes is the cause, run the installer again.
+
+## How it is built
+
+AI tooling is used heavily in the development of this project. The maintainer still drives the design, reviews and refines every set of changes, and validates them on real devices that the maintainer uses daily.
 
 ## More
 
 - [INSTALL.md](INSTALL.md): installing by hand, a Pi that boots to a desktop, TLS to your servers
+- [CONTRIBUTING.md](CONTRIBUTING.md): sending a change, and how AI tools fit in
 - [TESTED_ON.md](TESTED_ON.md): the boards, systems and screens it was tested on, with performance numbers
 - [SECURITY.md](SECURITY.md): how to report a problem, and what to know about secrets and the network
 - `config/example.yaml`: every setting, explained

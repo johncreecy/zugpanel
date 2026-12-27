@@ -23,7 +23,7 @@ The Pi has a screen on the HDMI or DSI port.
 Pick the build for your Pi: `uname -m` says `aarch64` for a 64-bit system (use `arm64`) or `armv7l` for a 32-bit one (use `armv7`). Take the version from the [Releases](../../releases) page.
 
 ```
-VERSION=v0.1.0
+VERSION=v0.1.1
 ARCH=arm64
 BASE=https://github.com/johncreecy/zugpanel/releases/download/$VERSION
 
@@ -105,7 +105,7 @@ Every config file starts with a `version`. Raise it each time you change the fil
 
 ## TLS to the servers
 
-zugpanel checks the certificate and the host name of a server whenever it uses TLS. For Home Assistant and Prometheus that is when the `url` starts with `https://`, for PostgreSQL it is the default.
+zugpanel checks the certificate and the host name of a server whenever it uses TLS. For Home Assistant, Prometheus and ntfy that is when the `url` starts with `https://`, for PostgreSQL it is the default.
 
 Setting up TLS on your servers, and getting a certificate file onto the Pi, is up to you. The test servers in `dev/tls` and `dev/postgres` are a working example of each, with the scripts that make their certificates. A source can name the file of an authority of your own with `ca_cert`, see `config/example.yaml`, and then only that authority is trusted.
 
