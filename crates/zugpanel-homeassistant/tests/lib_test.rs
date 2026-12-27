@@ -1,6 +1,6 @@
 use zugpanel_data::ToggleAction;
 use zugpanel_homeassistant::{
-    HomeAssistantToggle, reading_from_climate_json, reading_from_state_json,
+    HomeAssistantLock, HomeAssistantToggle, reading_from_climate_json, reading_from_state_json,
 };
 
 fn value_of(state_json: &str) -> f64 {
@@ -229,4 +229,30 @@ fn a_thermostat_with_no_current_temperature_is_an_error() {
 fn a_reply_that_is_not_a_thermostat_is_an_error() {
     assert!(climate_error_of("not json").contains("invalid json"));
     assert!(climate_error_of(r#"{"attributes": {}}"#).contains("no state"));
+}
+
+// ---------------------------------------------------------------------------
+// locks
+// ---------------------------------------------------------------------------
+
+#[test]
+fn locked_is_one_and_unlocked_is_zero() {
+    assert_eq!(value_of(r#"{"state": "locked"}"#), 1.0);
+    assert_eq!(value_of(r#"{"state": "unlocked"}"#), 0.0);
+}
+
+#[test]
+fn a_lock_that_is_stuck_or_moving_is_an_error_naming_the_state() {
+    for state in ["jammed", "locking", "unlocking", "open"] {
+        let message = error_of(&format!(r#"{{"state": "{state}"}}"#));
+
+        assert!(message.contains(state), "got: {message}");
+    }
+}
+
+#[test]
+fn a_lock_with_nobody_listening_is_an_error() {
+    let lock = HomeAssistantLock::new("http://127.0.0.1:1", "test-token", "lock.example");
+
+    assert!(lock.toggle().is_err());
 }

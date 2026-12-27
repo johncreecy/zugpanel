@@ -260,9 +260,9 @@ impl Tile {
         true
     }
 
-    /// Whether tapping this tile should flip something
+    /// Whether tapping this tile should flip something, a switch or a lock
     pub fn is_toggle(&self) -> bool {
-        self.widget == Widget::Toggle
+        matches!(self.widget, Widget::Toggle | Widget::Lock)
     }
 
     /// Whether tapping this tile puts the screen to sleep
@@ -951,6 +951,14 @@ mod tests {
         assert!(Tile::new(Widget::Toggle).is_toggle());
         assert!(!Tile::new(Widget::Value).is_toggle());
         assert!(!graph_tile(100).is_toggle());
+    }
+
+    #[test]
+    fn a_lock_widget_is_tapped_like_a_toggle() {
+        let mut lock = Tile::new(Widget::Lock);
+
+        assert!(lock.is_toggle());
+        assert!(lock.start_toggle());
     }
 
     // ----- thermostats -----

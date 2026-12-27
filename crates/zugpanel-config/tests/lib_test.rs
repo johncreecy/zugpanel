@@ -725,6 +725,75 @@ fn a_toggle_rejects_graph_options() {
     assert!(message.contains("widget: graph"), "got: {message}");
 }
 
+const LOCK_TILE: &str =
+    "  - label: door\n    source: home\n    widget: lock\n    entity: lock.example";
+
+#[test]
+fn a_lock_tile_gets_a_lock_widget_and_an_action() {
+    let yaml_text = config_with(HOME_SOURCE, LOCK_TILE);
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Lock]);
+    assert_eq!(config.actions.len(), 1);
+    assert!(config.actions[0].is_some());
+}
+
+#[test]
+fn a_lock_needs_a_home_assistant_source() {
+    let tile = "  - label: door\n    source: metrics\n    widget: lock\n    query: some_metric";
+    let yaml_text = config_with(METRICS_SOURCE, tile);
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(
+        message.contains("a lock needs a home assistant source"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn a_lock_needs_an_entity() {
+    let tile = "  - label: door\n    source: home\n    widget: lock";
+    let yaml_text = config_with(HOME_SOURCE, tile);
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("no entity"), "got: {message}");
+}
+
+#[test]
+fn a_lock_needs_a_lock_entity() {
+    let tile = "  - label: door\n    source: home\n    widget: lock\n    entity: light.example";
+    let yaml_text = config_with(HOME_SOURCE, tile);
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(
+        message.contains("a lock needs a lock. entity"),
+        "got: {message}"
+    );
+}
+
+#[test]
+fn a_lock_needs_the_home_assistant_token() {
+    let yaml_text = config_with(HOME_SOURCE, LOCK_TILE);
+
+    let message = error_from(&yaml_text, None);
+
+    assert!(message.contains("HA_TOKEN"), "got: {message}");
+}
+
+#[test]
+fn a_lock_rejects_graph_options() {
+    let tile = format!("{LOCK_TILE}\n    graph:\n      history: local");
+    let yaml_text = config_with(HOME_SOURCE, &tile);
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("widget: graph"), "got: {message}");
+}
+
 // ---------------------------------------------------------------------------
 // pages
 // ---------------------------------------------------------------------------

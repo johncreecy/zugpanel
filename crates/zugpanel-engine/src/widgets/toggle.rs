@@ -6,9 +6,9 @@ use super::{LABEL_FONT_SIZE, TILE_PADDING, draw_value};
 use crate::{TOGGLE_ON_THRESHOLD, TextRenderer, Theme, Tile, rounded_rect};
 
 // the switch, measured from the top left of the tile's padding
-const SWITCH_TOP_OFFSET: f32 = 130.0;
-const SWITCH_WIDTH: f32 = 160.0;
-const SWITCH_HEIGHT: f32 = 80.0;
+pub(super) const SWITCH_TOP_OFFSET: f32 = 130.0;
+pub(super) const SWITCH_WIDTH: f32 = 160.0;
+pub(super) const SWITCH_HEIGHT: f32 = 80.0;
 const KNOB_INSET: f32 = 8.0;
 
 // the word next to the switch
@@ -64,24 +64,9 @@ pub(super) fn draw(
     } else {
         theme.toggle_off
     };
-    fill_path(
-        pixmap,
-        rounded_rect(track, SWITCH_HEIGHT / 2.0)?,
-        track_color,
-    );
-
     // the knob sits at the right end when on and at the left end when off
-    let knob_radius = SWITCH_HEIGHT / 2.0 - KNOB_INSET;
-    let knob_center_x = if is_on {
-        track.right() - KNOB_INSET - knob_radius
-    } else {
-        track.left() + KNOB_INSET + knob_radius
-    };
+    draw_switch(pixmap, theme, track, track_color, is_on)?;
     let knob_center_y = switch_top + SWITCH_HEIGHT / 2.0;
-
-    let mut knob_builder = PathBuilder::new();
-    knob_builder.push_circle(knob_center_x, knob_center_y, knob_radius);
-    fill_path(pixmap, knob_builder.finish()?, theme.text);
 
     // while waiting the switch stays where it was, and the spinner takes the place of the word
     if let Some(started) = tile.toggle_started {
@@ -109,6 +94,36 @@ pub(super) fn draw(
     Some(())
 }
 
+/// Draws a switch in `track`, with its knob at the right end when `knob_at_right` and at the left end when not
+/// The track is `SWITCH_HEIGHT` tall
+pub(super) fn draw_switch(
+    pixmap: &mut Pixmap,
+    theme: &Theme,
+    track: Rect,
+    track_color: Color,
+    knob_at_right: bool,
+) -> Option<()> {
+    fill_path(
+        pixmap,
+        rounded_rect(track, SWITCH_HEIGHT / 2.0)?,
+        track_color,
+    );
+
+    let knob_radius = SWITCH_HEIGHT / 2.0 - KNOB_INSET;
+    let knob_center_x = if knob_at_right {
+        track.right() - KNOB_INSET - knob_radius
+    } else {
+        track.left() + KNOB_INSET + knob_radius
+    };
+    let knob_center_y = track.top() + SWITCH_HEIGHT / 2.0;
+
+    let mut knob_builder = PathBuilder::new();
+    knob_builder.push_circle(knob_center_x, knob_center_y, knob_radius);
+    fill_path(pixmap, knob_builder.finish()?, theme.text);
+
+    Some(())
+}
+
 /// Which of the dots is the bright one, it moves one dot clockwise each step
 fn spinner_head(elapsed: Duration) -> usize {
     let steps = elapsed.as_millis() / SPINNER_STEP.as_millis();
@@ -121,7 +136,7 @@ fn dot_brightness(dot: usize, head: usize) -> f32 {
     1.0 - dots_behind_head as f32 * SPINNER_TAIL_ALPHA_LOSS
 }
 
-fn draw_spinner(
+pub(super) fn draw_spinner(
     pixmap: &mut Pixmap,
     color: Color,
     center_x: f32,

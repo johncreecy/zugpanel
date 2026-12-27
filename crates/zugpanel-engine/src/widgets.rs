@@ -5,6 +5,7 @@ mod events;
 mod fit;
 mod graph;
 mod hardware;
+mod lock;
 mod log;
 mod network;
 mod screen_info;
@@ -55,6 +56,8 @@ pub enum Widget {
     LineGraph(GraphOptions),
     /// An on and off switch, tapping it flips the light or switch it controls
     Toggle,
+    /// A lock, its state as the word Locked or Unlocked, tapping it locks or unlocks the door it controls
+    Lock,
     /// A thermostat, its temperature and target, with buttons that change the target
     Climate,
     /// A dimmable light, its brightness in percent, with buttons that change it by a step
@@ -124,6 +127,7 @@ pub(crate) fn draw(
             graph::draw(pixmap, theme, text_renderer, rect, tile, &options)
         }
         Widget::Toggle => toggle::draw(pixmap, theme, text_renderer, rect, tile),
+        Widget::Lock => lock::draw(pixmap, theme, text_renderer, rect, tile),
         Widget::Climate => climate::draw(pixmap, theme, text_renderer, rect, tile),
         Widget::Dimmer => dimmer::draw(pixmap, theme, text_renderer, rect, tile),
         Widget::ZugpanelInfo => {

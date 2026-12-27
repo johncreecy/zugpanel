@@ -113,6 +113,7 @@ pages:
 | `graph` | a source and an `entity` or `query` | the value over time, `history: local` records as values arrive, `history: query` asks Prometheus or the database for the past |
 | `toggle` | a Home Assistant source and an `entity` | a switch to tap |
 | `dimmer` | a Home Assistant source and a light `entity` | brightness with - and + buttons, `step` is the percent per press |
+| `lock` | a Home Assistant source and a lock `entity` | a switch with Unlocked and Locked under its ends, tap to lock or unlock it, a lock that is moving or stuck is left alone |
 | `climate` | a Home Assistant source and a `climate.` entity | the temperature and target with - and + buttons |
 | `text` | `text:` | a note of your own, as wide as the screen |
 | `system`, `network`, `hardware`, `zugpanel_info`, `screen` | nothing | what the machine, its network, its board, zugpanel and the screen report |

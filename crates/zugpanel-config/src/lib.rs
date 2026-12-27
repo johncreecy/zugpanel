@@ -8,7 +8,9 @@ use zugpanel_data::{
     CurrentValueSource, DEFAULT_POLL_INTERVAL, Reading, TargetAction, ToggleAction,
 };
 use zugpanel_engine::{GraphOptions, History, Scale, Tile, Widget, tiles_past_the_grid};
-use zugpanel_homeassistant::{HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle};
+use zugpanel_homeassistant::{
+    HomeAssistantLock, HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle,
+};
 use zugpanel_ntfy::NtfySource;
 use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
@@ -586,6 +588,14 @@ fn build_widget(
 
             Ok(Widget::Toggle)
         }
+        FileWidget::Lock => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Lock)
+        }
         FileWidget::Climate => {
             if tile.graph.is_some() {
                 let message = format!("{tile_name}: graph options need widget: graph");
@@ -695,27 +705,29 @@ fn build_widget(
     }
 }
 
-// What tapping a tile does, only a toggle tile does anything
+// What tapping a tile does, only a toggle or a lock tile does anything
 fn build_action(
     tile_number: usize,
     tile: &FileTile,
     file_sources: &BTreeMap<String, FileSource>,
     home_assistant_token: Option<&str>,
 ) -> Result<Option<Box<dyn ToggleAction>>, String> {
-    if !matches!(tile.widget, FileWidget::Toggle) {
-        return Ok(None);
-    }
+    let (what, is_lock) = match tile.widget {
+        FileWidget::Toggle => ("a toggle", false),
+        FileWidget::Lock => ("a lock", true),
+        _ => return Ok(None),
+    };
 
     let tile_name = describe_tile(tile_number, tile);
 
     // the source was already checked to exist when it was built
     let Some(FileSource::HomeAssistant { url, ca_cert, .. }) = file_sources.get(&tile.source)
     else {
-        let message = format!("{tile_name}: a toggle needs a home assistant source");
+        let message = format!("{tile_name}: {what} needs a home assistant source");
         return Err(message);
     };
     let Some(entity) = &tile.entity else {
-        let message = format!("{tile_name}: a toggle with no entity");
+        let message = format!("{tile_name}: {what} with no entity");
         return Err(message);
     };
     let Some(token) = home_assistant_token else {
@@ -723,6 +735,22 @@ fn build_action(
             format!("{tile_name}: environment variable {HOME_ASSISTANT_TOKEN_VARIABLE} is not set");
         return Err(message);
     };
+
+    if is_lock {
+        // a lock opens a door, so an entity that is not a lock is refused
+        if !entity.starts_with("lock.") {
+            let message = format!("{tile_name}: a lock needs a lock. entity, not {entity}");
+            return Err(message);
+        }
+
+        let mut lock = HomeAssistantLock::new(url, token, entity);
+        if let Some(path) = ca_cert_path(&tile_name, ca_cert)? {
+            lock = lock
+                .with_ca_cert(path)
+                .map_err(|message| format!("{tile_name}: {message}"))?;
+        }
+        return Ok(Some(Box::new(lock)));
+    }
 
     let mut toggle = HomeAssistantToggle::new(url, token, entity);
     if let Some(path) = ca_cert_path(&tile_name, ca_cert)? {
@@ -1246,6 +1274,7 @@ enum FileWidget {
     Value,
     Graph,
     Toggle,
+    Lock,
     Climate,
     Dimmer,
     #[serde(rename = "zugpanel_info")]

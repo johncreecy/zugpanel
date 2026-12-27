@@ -310,8 +310,145 @@ impl ToggleAction for HomeAssistantToggle {
     }
 }
 
+/// Locks a lock that is unlocked and unlocks one that is locked, by calling Home Assistant's lock and unlock services
+///
+/// Home Assistant has no toggle for a lock, so the state is asked for first
+pub struct HomeAssistantLock {
+    base_url: String,
+    token: String,
+    entity_id: String,
+    agent: Agent,
+}
+
+impl HomeAssistantLock {
+    /// Trusts only the certificate authority in this file, for a server with a private certificate
+    /// The file is in pem format, it is read now, so a file that is missing is an error of the config
+    pub fn with_ca_cert(mut self, path: &str) -> Result<Self, String> {
+        self.agent = agent_trusting(path, true)?;
+        Ok(self)
+    }
+
+    pub fn new(base_url: &str, token: &str, entity_id: &str) -> Self {
+        // keep 4xx responses, Home Assistant says what is wrong in the body
+        let agent_config = Agent::config_builder()
+            .timeout_global(Some(REQUEST_TIMEOUT))
+            .http_status_as_error(false)
+            .build();
+
+        Self {
+            base_url: base_url.trim_end_matches('/').to_string(),
+            token: token.to_string(),
+            entity_id: entity_id.to_string(),
+            agent: agent_config.into(),
+        }
+    }
+
+    // The state Home Assistant reports for the lock, like locked or unlocked
+    fn state(&self) -> Result<String, String> {
+        let url = format!("{}/api/states/{}", self.base_url, self.entity_id);
+        let call = self
+            .agent
+            .get(url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .call();
+        let mut response = match call {
+            Ok(response) => response,
+            Err(error) => return Err(format!("home assistant lock state failed: {error}")),
+        };
+
+        let status = response.status();
+        if status.as_u16() == 404 {
+            return Err(no_such_entity(&self.entity_id));
+        }
+        if !status.is_success() {
+            return Err(format!(
+                "home assistant lock state failed (http {})",
+                status.as_u16()
+            ));
+        }
+
+        let text = match response.body_mut().read_to_string() {
+            Ok(text) => text,
+            Err(error) => return Err(format!("home assistant lock state failed: {error}")),
+        };
+        let json: Value = match serde_json::from_str(&text) {
+            Ok(json) => json,
+            Err(error) => return Err(format!("home assistant sent invalid json: {error}")),
+        };
+
+        match json.get("state").and_then(Value::as_str) {
+            Some(state) => Ok(state.to_string()),
+            None => Err(String::from("home assistant response has no state")),
+        }
+    }
+}
+
+impl ToggleAction for HomeAssistantLock {
+    fn toggle(&self) -> Result<Option<f64>, String> {
+        // a lock that is working or stuck is left alone, a second command could make it worse
+        let service = match self.state()?.as_str() {
+            "locked" => "unlock",
+            "unlocked" => "lock",
+            other => {
+                return Err(format!(
+                    "the lock is {other}, it can only be changed from locked or unlocked"
+                ));
+            }
+        };
+
+        let body = serde_json::json!({ "entity_id": self.entity_id }).to_string();
+        let call = self
+            .agent
+            .post(format!("{}/api/services/lock/{service}", self.base_url))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .content_type("application/json")
+            .send(body);
+        let mut response = match call {
+            Ok(response) => response,
+            Err(error) => return Err(format!("home assistant {service} failed: {error}")),
+        };
+
+        let status = response.status();
+        let response_text = response.body_mut().read_to_string();
+
+        if !status.is_success() {
+            let reason = match response_text {
+                Ok(text) => error_message_from_response(&text),
+                Err(_) => None,
+            };
+            return Err(match reason {
+                Some(reason) => format!("{reason} (http {})", status.as_u16()),
+                None => format!("home assistant {service} failed (http {})", status.as_u16()),
+            });
+        }
+
+        // the change worked, so a reply that cannot be read only means the new state is not known
+        match response_text {
+            Ok(text) => Ok(new_value_from_lock_response(&self.entity_id, &text)),
+            Err(_) => Ok(None),
+        }
+    }
+}
+
 fn no_such_entity(entity_id: &str) -> String {
     format!("home assistant has no entity {entity_id}")
+}
+
+/// The new locked or unlocked value of a lock, 1 or 0, from the reply to a service call
+/// A lock that is still moving, or stuck, gives no value
+fn new_value_from_lock_response(entity_id: &str, response_text: &str) -> Option<f64> {
+    let states: serde_json::Value = serde_json::from_str(response_text).ok()?;
+
+    let state = states
+        .as_array()?
+        .iter()
+        .find(|state| state["entity_id"].as_str() == Some(entity_id))?;
+
+    match state["state"].as_str()? {
+        "locked" => Some(1.0),
+        "unlocked" => Some(0.0),
+        _ => None,
+    }
 }
 
 /// Get reading value from JSON
@@ -485,7 +622,7 @@ pub fn reading_from_climate_json(
     })
 }
 
-/// A number is used as it is, and the on and off of a light or switch become 1 and 0
+/// A number is used as it is, and the on and off of a light or switch, and the locked and unlocked of a lock, become 1 and 0
 pub fn reading_from_state_json(label: &str, json_text: &str) -> Result<Reading, String> {
     let json: Value = serde_json::from_str(json_text)
         .map_err(|error| format!("home assistant sent invalid json: {error}"))?;
@@ -496,9 +633,9 @@ pub fn reading_from_state_json(label: &str, json_text: &str) -> Result<Reading, 
         .ok_or_else(|| String::from("home assistant response has no state"))?;
 
     let value: f64 = match state_text {
-        "on" => 1.0,
-        "off" => 0.0,
-        // states like "unavailable" and "unknown" are not numbers
+        "on" | "locked" => 1.0,
+        "off" | "unlocked" => 0.0,
+        // states like "unavailable", "unknown" and "jammed" are not numbers
         other => other
             .parse()
             .map_err(|_| format!("{label} is {state_text}"))?,
@@ -727,5 +864,58 @@ mod tests {
         assert_eq!(new_level("[]"), None);
         assert_eq!(new_level("not json"), None);
         assert_eq!(new_level(r#"{"message": "unauthorized"}"#), None);
+    }
+
+    // -----------------------------------------------------------------------
+    // locks
+    // -----------------------------------------------------------------------
+
+    fn new_lock_value(response_text: &str) -> Option<f64> {
+        new_value_from_lock_response("lock.example", response_text)
+    }
+
+    #[test]
+    fn a_lock_that_locked_gives_one() {
+        assert_eq!(
+            new_lock_value(r#"[{"entity_id": "lock.example", "state": "locked"}]"#),
+            Some(1.0)
+        );
+    }
+
+    #[test]
+    fn a_lock_that_unlocked_gives_zero() {
+        assert_eq!(
+            new_lock_value(r#"[{"entity_id": "lock.example", "state": "unlocked"}]"#),
+            Some(0.0)
+        );
+    }
+
+    #[test]
+    fn a_lock_that_is_still_moving_or_stuck_gives_nothing() {
+        for state in ["locking", "unlocking", "jammed", "open", "unavailable"] {
+            let reply = format!(r#"[{{"entity_id": "lock.example", "state": "{state}"}}]"#);
+
+            assert_eq!(new_lock_value(&reply), None, "state: {state}");
+        }
+    }
+
+    #[test]
+    fn the_lock_is_found_among_others_in_the_reply() {
+        let reply = r#"[
+            {"entity_id": "lock.other", "state": "locked"},
+            {"entity_id": "lock.example", "state": "unlocked"}
+        ]"#;
+
+        assert_eq!(new_lock_value(reply), Some(0.0));
+    }
+
+    #[test]
+    fn a_lock_reply_that_cannot_be_used_gives_nothing() {
+        assert_eq!(new_lock_value("[]"), None);
+        assert_eq!(new_lock_value("not json"), None);
+        assert_eq!(
+            new_lock_value(r#"[{"entity_id": "lock.other", "state": "locked"}]"#),
+            None
+        );
     }
 }

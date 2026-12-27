@@ -134,6 +134,12 @@ tiles:
     source: homeassistant
     widget: toggle
     entity: light.your_light
+  # a lock, a switch with the words Unlocked and Locked under its ends, tap it to lock a lock that is unlocked, and to unlock one that is locked
+  # a lock that is moving, or stuck, is left alone, the entity has to start with lock., needs a homeassistant source
+  - label: Your door
+    source: homeassistant
+    widget: lock
+    entity: lock.your_door
   # the four info tiles, they have no source, and show n/a for what the machine does not report
   # the machine the panel runs on, its cpu temperature, memory in use, load, uptime and power supply
   # a Mac shows n/a for most of it

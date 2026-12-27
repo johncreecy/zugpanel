@@ -148,6 +148,48 @@ fn a_toggle_that_has_not_answered_has_no_switch() {
     assert!(pixels_with_color(&waiting, theme.toggle_off) <= BLENDED_EDGES_AT_MOST);
 }
 
+fn lock_tile(value: f64) -> Tile {
+    let mut tile = Tile::new(Widget::Lock);
+    tile.record(Ok(reading(value)));
+    tile
+}
+
+#[test]
+fn a_tap_inside_a_lock_tile_finds_that_tile() {
+    let tiles = [lock_tile(1.0)];
+
+    assert_eq!(tap(&tiles, INSIDE_FIRST_TILE), Some(0));
+}
+
+#[test]
+fn an_unlocked_lock_is_drawn_with_the_active_color() {
+    let theme = Theme::dark();
+
+    let unlocked = drawn(&[lock_tile(0.0)]);
+    let locked = drawn(&[lock_tile(1.0)]);
+
+    assert!(pixels_with_color(&unlocked, theme.toggle_on) >= A_SWITCH_TRACK_AT_LEAST);
+    assert_eq!(pixels_with_color(&locked, theme.toggle_on), 0);
+}
+
+#[test]
+fn a_locked_lock_is_drawn_with_the_off_color() {
+    let theme = Theme::dark();
+
+    let locked = drawn(&[lock_tile(1.0)]);
+    let unlocked = drawn(&[lock_tile(0.0)]);
+
+    assert!(pixels_with_color(&locked, theme.toggle_off) >= A_SWITCH_TRACK_AT_LEAST);
+    assert!(pixels_with_color(&unlocked, theme.toggle_off) <= BLENDED_EDGES_AT_MOST);
+}
+
+#[test]
+fn a_lock_that_has_not_answered_yet_can_still_be_tapped() {
+    let tiles = [Tile::new(Widget::Lock)];
+
+    assert_eq!(tap(&tiles, INSIDE_FIRST_TILE), Some(0));
+}
+
 // the card is 440 by 300 pixels, nearly all of it is the card color
 const MOST_OF_A_CARD: usize = 100_000;
 
