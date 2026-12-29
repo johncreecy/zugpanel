@@ -23,7 +23,7 @@ A small touch panel for your home or homelab that displays values from your data
 - **The panel itself.** Tiles for the Pi's own load, temperature and network address, the screen, a clock, a sleep button, and a log of what has gone wrong.
 - **Its own metrics.** The panel can offer its own numbers (how long a frame takes to draw, how many were drawn, what went wrong fetching) for Prometheus to scrape, so one dashboard can watch every panel. It is off until the config has a `metrics` setting, see `config/example.yaml`.
 
-**Sleep.** The sleep button blacks the screen out until the next tap, and that tap only wakes it. Only some DSI screens, like the Raspberry Pi touchscreen, also turn their backlight off, which saves power. zugpanel cannot control the backlight of an HDMI display yet, so sleep only blanks the screen and the monitor stays on.
+**Sleep.** The sleep button blacks the screen out until the next tap, and that tap only wakes it. The screen can also sleep by itself after a time without a touch, with `display: sleep_after` in the config. Only some DSI screens, like the Raspberry Pi touchscreen, also turn their backlight off, which saves power. zugpanel cannot control the backlight of an HDMI display yet, so sleep only blanks the screen and the monitor stays on.
 
 **Where the data comes from**
 

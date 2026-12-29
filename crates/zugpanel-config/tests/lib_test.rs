@@ -2991,3 +2991,39 @@ fn a_theme_color_left_as_a_yaml_comment_is_an_error() {
 
     assert!(message.contains("invalid yaml"), "{message}");
 }
+
+#[test]
+fn a_config_with_no_sleep_after_never_sleeps_by_itself() {
+    let config = config_from(VALID_CONFIG, TOKEN);
+
+    assert_eq!(config.display.sleep_after, None);
+}
+
+#[test]
+fn a_display_block_sets_when_the_screen_sleeps() {
+    for (text, seconds) in [("10m", 600), ("90s", 90), ("1h", 3600)] {
+        let yaml_text = config_with_display(&format!("display:\n  sleep_after: {text}"));
+
+        let config = config_from(&yaml_text, TOKEN);
+
+        assert_eq!(
+            config.display.sleep_after,
+            Some(Duration::from_secs(seconds)),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_bad_sleep_after_is_an_error_that_names_it() {
+    for bad_time in ["10", "0m", "soon", "-5m"] {
+        let yaml_text = config_with_display(&format!("display:\n  sleep_after: \"{bad_time}\""));
+
+        let message = error_from(&yaml_text, TOKEN);
+
+        assert!(
+            message.contains("display sleep_after"),
+            "{bad_time}: {message}"
+        );
+    }
+}

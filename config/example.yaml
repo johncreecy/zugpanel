@@ -31,9 +31,14 @@ version: 0.1
 # Direct Rendering Manager devices (/dev/dri/card0) are not supported yet
 # TODO: support Direct Rendering Manager devices (/dev/dri/card0), for a system with no /dev/fb0
 #
-# If you have multiple attached displays and want to specify another one:
+# optional display settings, both are separate, leave out what you do not need
 # display:
+#   # if you have multiple attached displays and want to specify another one
 #   framebuffer: /dev/fb1
+#   # put the screen to sleep when nobody has touched it for this long, a tap wakes it
+#   # a panel nobody touches would go dark, so only set it on a touch screen
+#   # some DSI screens also turn their backlight off, an HDMI monitor is only shown black
+#   sleep_after: 10m  # s, m or h
 
 # optional, change the colors, each one is "#" and 6 hex digits, and must be in quotes (an unquoted # starts a comment in yaml)
 # leave out any you do not want to change, the ones not named stay as below

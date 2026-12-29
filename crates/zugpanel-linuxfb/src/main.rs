@@ -9,8 +9,8 @@ use frame::{FrameDrawer, LiveTiles};
 use zugpanel_config::{check_file, config_path, load, metrics_device_name};
 use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{
-    BUILD_ID, BUILD_TIME, PageRotation, Presses, Screen, TextRenderer, Theme, Tile, Uptime, Widget,
-    handle_event, render_config_error,
+    BUILD_ID, BUILD_TIME, IdleSleep, PageRotation, Presses, Screen, TextRenderer, Theme, Tile,
+    Uptime, Widget, handle_event, render_config_error,
 };
 use zugpanel_linuxfb::{
     Action, Backlight, Framebuffer, HELP, Touch, parse_arguments, read_hostname,
@@ -103,9 +103,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let tile_labels = config.tile_labels;
     let mut live_tiles = LiveTiles::new(&config.widgets);
     // a sleeping screen turns its backlight off, when it has one it may change
-    let mut backlight = (config.widgets.contains(&Widget::Sleep) || live_tiles.has_screen_tile())
-        .then(Backlight::find)
-        .flatten();
+    let mut backlight = (config.widgets.contains(&Widget::Sleep)
+        || live_tiles.has_screen_tile()
+        || config.display.sleep_after.is_some())
+    .then(Backlight::find)
+    .flatten();
     if let Some(backlight) = &mut backlight
         && let Err(message) = backlight.turn_on_if_dark()
     {
@@ -137,6 +139,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);
     // a panel that nobody touches can show its pages one after the other
     let mut rotation = PageRotation::new(config.rotate_every, Instant::now());
+    // the screen sleeps by itself when nobody touches it for this long, if the config says so
+    let mut idle_sleep = IdleSleep::new(config.display.sleep_after, Instant::now());
 
     // everything that happens arrives here: source answers, taps and finished toggles
     let (events_sender, events) = mpsc::channel();
@@ -207,7 +211,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         let animating = screen.has_animation(&tiles);
         let now = Instant::now();
         let until_next_frame = next_frame_at.map(|due| due.saturating_duration_since(now));
-        let wait_limit = longest_wait(animating, rotation.time_left(now), until_next_frame);
+        let wait_limit = longest_wait(
+            animating,
+            rotation.time_left(now),
+            until_next_frame,
+            idle_sleep.time_left(&screen, now),
+        );
 
         // the event that ended the wait, and everything else that is already waiting
         // all of it is handled before the next frame, so a burst of answers is drawn once
@@ -233,6 +242,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             // someone is using the screen, the page they are on stays for a whole page time again
             if matches!(event, PanelEvent::Press { .. } | PanelEvent::Release { .. }) {
                 rotation.restart(Instant::now());
+                idle_sleep.restart(Instant::now());
             }
 
             let changed_the_screen = handle_event(
@@ -259,6 +269,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         // the next page is checked after every wait, not only after one that ran out
         // a panel that is slow to draw always has an answer waiting, so its wait never runs out
         if rotation.flip_if_due(&mut screen, Instant::now()) {
+            want_frame_by(&mut next_frame_at, Instant::now());
+        }
+
+        // nobody touched the screen for the idle time, the black frame is drawn right away
+        if idle_sleep.sleep_if_due(&mut screen, Instant::now()) {
             want_frame_by(&mut next_frame_at, Instant::now());
         }
     }
@@ -290,16 +305,18 @@ fn want_frame_by(next_frame_at: &mut Option<Instant>, due: Instant) {
 }
 
 // How long the loop may wait for an event, None is for as long as it takes
-// it waits for the soonest of: the next frame of an animation, the next page, and a frame that is due
+// it waits for the soonest of: the next frame of an animation, the next page, a frame that is due, and the screen going to sleep
 fn longest_wait(
     animating: bool,
     time_until_next_page: Option<Duration>,
     time_until_frame_is_due: Option<Duration>,
+    time_until_sleep: Option<Duration>,
 ) -> Option<Duration> {
     [
         animating.then_some(ANIMATION_FRAME),
         time_until_next_page,
         time_until_frame_is_due,
+        time_until_sleep,
     ]
     .into_iter()
     .flatten()
@@ -375,12 +392,12 @@ mod tests {
 
     #[test]
     fn an_idle_panel_that_does_not_rotate_waits_for_as_long_as_it_takes() {
-        assert_eq!(longest_wait(false, None, None), None);
+        assert_eq!(longest_wait(false, None, None, None), None);
     }
 
     #[test]
     fn an_animation_waits_for_its_next_frame() {
-        assert_eq!(longest_wait(true, None, None), Some(ANIMATION_FRAME));
+        assert_eq!(longest_wait(true, None, None, None), Some(ANIMATION_FRAME));
     }
 
     #[test]
@@ -388,7 +405,7 @@ mod tests {
         let until_next_page = Duration::from_secs(12);
 
         assert_eq!(
-            longest_wait(false, Some(until_next_page), None),
+            longest_wait(false, Some(until_next_page), None, None),
             Some(until_next_page)
         );
     }
@@ -396,7 +413,7 @@ mod tests {
     #[test]
     fn an_animation_that_is_due_before_the_next_page_wins() {
         assert_eq!(
-            longest_wait(true, Some(Duration::from_secs(12)), None),
+            longest_wait(true, Some(Duration::from_secs(12)), None, None),
             Some(ANIMATION_FRAME)
         );
     }
@@ -405,7 +422,10 @@ mod tests {
     fn a_page_that_is_due_before_the_next_frame_wins() {
         let almost_due = Duration::from_millis(50);
 
-        assert_eq!(longest_wait(true, Some(almost_due), None), Some(almost_due));
+        assert_eq!(
+            longest_wait(true, Some(almost_due), None, None),
+            Some(almost_due)
+        );
     }
 
     #[test]
@@ -413,7 +433,7 @@ mod tests {
         let until_frame = Duration::from_millis(700);
 
         assert_eq!(
-            longest_wait(false, None, Some(until_frame)),
+            longest_wait(false, None, Some(until_frame), None),
             Some(until_frame)
         );
     }
@@ -423,14 +443,25 @@ mod tests {
         let soon = Duration::from_millis(300);
         let later = Duration::from_secs(12);
 
-        assert_eq!(longest_wait(false, Some(later), Some(soon)), Some(soon));
-        assert_eq!(longest_wait(false, Some(soon), Some(later)), Some(soon));
+        assert_eq!(
+            longest_wait(false, Some(later), Some(soon), None),
+            Some(soon)
+        );
+        assert_eq!(
+            longest_wait(false, Some(soon), Some(later), None),
+            Some(soon)
+        );
     }
 
     #[test]
     fn a_frame_that_is_due_now_means_no_waiting_at_all() {
         assert_eq!(
-            longest_wait(true, Some(Duration::from_secs(12)), Some(Duration::ZERO)),
+            longest_wait(
+                true,
+                Some(Duration::from_secs(12)),
+                Some(Duration::ZERO),
+                None
+            ),
             Some(Duration::ZERO)
         );
     }

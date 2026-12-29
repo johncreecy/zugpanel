@@ -58,6 +58,9 @@ pub struct DisplayConfig {
     /// The framebuffer device to draw on, like /dev/fb1, `None` to use /dev/fb0
     /// Only used by the linux framebuffer panel
     pub framebuffer: Option<String>,
+    /// How long without a touch before the screen goes to sleep, `None` to never sleep by itself
+    /// Only used by the linux framebuffer panel
+    pub sleep_after: Option<Duration>,
 }
 
 /// The layout and datasources
@@ -499,7 +502,18 @@ fn build_display(file_display: Option<&FileDisplay>) -> Result<DisplayConfig, St
         None => None,
     };
 
-    Ok(DisplayConfig { framebuffer })
+    let sleep_after = match &file_display.sleep_after {
+        Some(text) => match parse_range(text) {
+            Ok(idle_time) => Some(idle_time),
+            Err(error) => return Err(format!("display sleep_after {error}")),
+        },
+        None => None,
+    };
+
+    Ok(DisplayConfig {
+        framebuffer,
+        sleep_after,
+    })
 }
 
 // The dark theme, with the colors the file names changed
@@ -1255,6 +1269,8 @@ struct FilePage {
 #[serde(deny_unknown_fields)]
 struct FileDisplay {
     framebuffer: Option<String>,
+    // how long without a touch before the screen sleeps, like 10m
+    sleep_after: Option<String>,
 }
 
 // a color that is there must be text, so "text: #fff" (a comment in yaml, which leaves nothing) is an error
