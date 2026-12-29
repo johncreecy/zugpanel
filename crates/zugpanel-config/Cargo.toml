@@ -19,3 +19,4 @@ workspace = true
 
 [dev-dependencies]
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
+tiny-skia = "0.12.0"

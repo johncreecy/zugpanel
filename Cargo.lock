@@ -3597,6 +3597,7 @@ dependencies = [
  "rcgen",
  "serde",
  "serde-saphyr",
+ "tiny-skia 0.12.0",
  "zugpanel-data",
  "zugpanel-engine",
  "zugpanel-homeassistant",

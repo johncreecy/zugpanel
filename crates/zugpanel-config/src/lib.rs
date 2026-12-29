@@ -7,7 +7,7 @@ use serde::Deserialize;
 use zugpanel_data::{
     CurrentValueSource, DEFAULT_POLL_INTERVAL, Reading, TargetAction, ToggleAction,
 };
-use zugpanel_engine::{GraphOptions, History, Scale, Tile, Widget, tiles_past_the_grid};
+use zugpanel_engine::{GraphOptions, History, Scale, Theme, Tile, Widget, tiles_past_the_grid};
 use zugpanel_homeassistant::{
     HomeAssistantLock, HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle,
 };
@@ -84,6 +84,8 @@ pub struct Config {
     /// `None` when the file has no metrics block
     pub metrics: Option<MetricsConfig>,
     pub display: DisplayConfig,
+    /// The colors of the screen, the dark theme with the colors the file changes
+    pub theme: Theme,
     pub tile_labels: Vec<String>,
     /// What a text tile says, an empty text for every other tile
     pub tile_texts: Vec<String>,
@@ -255,6 +257,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
 
     let metrics = build_metrics(file_config.metrics.as_ref())?;
     let display = build_display(file_config.display.as_ref())?;
+    let theme = build_theme(file_config.theme.as_ref())?;
     let version = build_version(&file_config.version)?;
 
     let mut tile_pages = Vec::new();
@@ -336,6 +339,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         tile_pages,
         metrics,
         display,
+        theme,
         tile_labels,
         tile_texts,
         widgets,
@@ -496,6 +500,35 @@ fn build_display(file_display: Option<&FileDisplay>) -> Result<DisplayConfig, St
     };
 
     Ok(DisplayConfig { framebuffer })
+}
+
+// The dark theme, with the colors the file names changed
+fn build_theme(file_theme: Option<&FileTheme>) -> Result<Theme, String> {
+    let mut theme = Theme::dark();
+    let Some(file_theme) = file_theme else {
+        return Ok(theme);
+    };
+
+    // in the order of Theme::COLOR_NAMES
+    let chosen = [
+        &file_theme.background,
+        &file_theme.card,
+        &file_theme.card_pressed,
+        &file_theme.text,
+        &file_theme.text_muted,
+        &file_theme.nav_bar,
+        &file_theme.nav_active,
+        &file_theme.graph_line,
+        &file_theme.toggle_on,
+        &file_theme.toggle_off,
+    ];
+
+    for (color_name, hex) in Theme::COLOR_NAMES.into_iter().zip(chosen) {
+        if let Some(hex) = hex {
+            theme = theme.with_color(color_name, hex)?;
+        }
+    }
+    Ok(theme)
 }
 
 // The version is a short name for this edition of the file, like "7" or "summer"
@@ -1201,6 +1234,8 @@ struct FileConfig {
     poll_interval: Option<String>,
     metrics: Option<FileMetrics>,
     display: Option<FileDisplay>,
+    // colors to change from the dark theme, each one like #ffbe3c
+    theme: Option<FileTheme>,
     // a config of only Zugpanel info, system, network, hardware, log and text tiles needs none
     #[serde(default)]
     sources: BTreeMap<String, FileSource>,
@@ -1220,6 +1255,41 @@ struct FilePage {
 #[serde(deny_unknown_fields)]
 struct FileDisplay {
     framebuffer: Option<String>,
+}
+
+// a color that is there must be text, so "text: #fff" (a comment in yaml, which leaves nothing) is an error
+// and not a color that is quietly left at its default
+fn color_text<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(Some)
+}
+
+// the names are those of Theme::COLOR_NAMES
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileTheme {
+    #[serde(default, deserialize_with = "color_text")]
+    background: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    card: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    card_pressed: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    text: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    text_muted: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    nav_bar: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    nav_active: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    graph_line: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    toggle_on: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    toggle_off: Option<String>,
 }
 
 #[derive(Deserialize)]

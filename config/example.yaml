@@ -35,6 +35,20 @@ version: 0.1
 # display:
 #   framebuffer: /dev/fb1
 
+# optional, change the colors, each one is "#" and 6 hex digits, and must be in quotes (an unquoted # starts a comment in yaml)
+# leave out any you do not want to change, the ones not named stay as below
+# theme:
+#   background: "#000000"
+#   card: "#282828"          # the tiles
+#   card_pressed: "#424242"  # a toggle while a finger is on it
+#   text: "#ffffff"
+#   text_muted: "#969696"    # tabs that are not shown
+#   nav_bar: "#141414"
+#   nav_active: "#282828"    # the tab that is shown
+#   graph_line: "#50aaff"
+#   toggle_on: "#ffbe3c"     # toggle and lock track, on
+#   toggle_off: "#5a5a5a"    # toggle and lock track, off
+
 # optional, expose this panel's own metrics for prometheus to scrape at http://<panel>:8082/metrics
 # leave it out to turn it off
 # metrics:

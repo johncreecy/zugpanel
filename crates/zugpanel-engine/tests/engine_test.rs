@@ -2087,3 +2087,36 @@ fn a_sleep_tile_is_drawn() {
 
     assert!(frame.pixels().iter().any(|pixel| pixel.red() > 0));
 }
+
+// ---------------------------------------------------------------------------
+// theme colors
+// ---------------------------------------------------------------------------
+
+#[test]
+fn with_color_changes_one_color_and_keeps_the_rest() {
+    let Ok(theme) = Theme::dark().with_color("text", "#102030") else {
+        panic!("a good color was refused");
+    };
+
+    assert_eq!(theme.text.to_color_u8().red(), 16);
+    assert_eq!(theme.text.to_color_u8().green(), 32);
+    assert_eq!(theme.text.to_color_u8().blue(), 48);
+    assert_eq!(theme.card, Theme::dark().card);
+}
+
+#[test]
+fn with_color_refuses_a_name_that_is_not_a_color_of_the_theme() {
+    let message = Theme::dark().with_color("sparkle", "#ffffff").err();
+
+    assert_eq!(message.as_deref(), Some("theme has no color named sparkle"));
+}
+
+#[test]
+fn every_color_name_is_accepted() {
+    for color_name in Theme::COLOR_NAMES {
+        assert!(
+            Theme::dark().with_color(color_name, "#010203").is_ok(),
+            "{color_name}"
+        );
+    }
+}

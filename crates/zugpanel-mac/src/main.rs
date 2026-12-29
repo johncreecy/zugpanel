@@ -8,7 +8,7 @@ use zugpanel_config::{load, metrics_device_name};
 use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, ClockInfo, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen,
-    TextRenderer, Theme, Tile, Uptime, Widget, handle_event, render,
+    TextRenderer, Tile, Uptime, Widget, handle_event, render,
 };
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::Metrics;
@@ -20,10 +20,10 @@ const WINDOW_HEIGHT: u32 = 768;
 const BOARD_MODEL: &str = "mac";
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let theme = Theme::dark();
     let mut text_renderer = TextRenderer::new();
 
     let config = load()?;
+    let theme = config.theme;
 
     let metrics = match &config.metrics {
         Some(settings) => {

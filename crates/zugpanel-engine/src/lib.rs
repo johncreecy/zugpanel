@@ -70,6 +70,57 @@ impl Theme {
             toggle_off: Color::from_rgba8(90, 90, 90, 255),   // dark gray
         }
     }
+
+    /// The names a config can give a color, in the order of the fields
+    pub const COLOR_NAMES: [&'static str; 10] = [
+        "background",
+        "card",
+        "card_pressed",
+        "text",
+        "text_muted",
+        "nav_bar",
+        "nav_active",
+        "graph_line",
+        "toggle_on",
+        "toggle_off",
+    ];
+
+    /// This theme with one color changed, `color_name` is one of `COLOR_NAMES` and `hex` is like #ffbe3c
+    pub fn with_color(mut self, color_name: &str, hex: &str) -> Result<Self, String> {
+        let Some(color) = parse_hex_color(hex) else {
+            return Err(format!(
+                "theme {color_name} is \"{hex}\", write a color like #ffbe3c (# and 6 hex digits)"
+            ));
+        };
+
+        match color_name {
+            "background" => self.background = color,
+            "card" => self.card = color,
+            "card_pressed" => self.card_pressed = color,
+            "text" => self.text = color,
+            "text_muted" => self.text_muted = color,
+            "nav_bar" => self.nav_bar = color,
+            "nav_active" => self.nav_active = color,
+            "graph_line" => self.graph_line = color,
+            "toggle_on" => self.toggle_on = color,
+            "toggle_off" => self.toggle_off = color,
+            _ => return Err(format!("theme has no color named {color_name}")),
+        }
+        Ok(self)
+    }
+}
+
+// #rrggbb, nothing else, so a typo is caught and not guessed at
+fn parse_hex_color(text: &str) -> Option<Color> {
+    let digits = text.trim().strip_prefix('#')?;
+    if digits.len() != 6 || !digits.chars().all(|digit| digit.is_ascii_hexdigit()) {
+        return None;
+    }
+
+    let red = u8::from_str_radix(&digits[0..2], 16).ok()?;
+    let green = u8::from_str_radix(&digits[2..4], 16).ok()?;
+    let blue = u8::from_str_radix(&digits[4..6], 16).ok()?;
+    Some(Color::from_rgba8(red, green, blue, 255))
 }
 
 /// The tile a tap landed on, if that tile is on the page that is shown and is a toggle

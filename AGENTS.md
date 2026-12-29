@@ -102,6 +102,7 @@ pages:
 - Unknown keys are an error, so a misspelled key shows up in `--check`.
 - Use either `tiles` or `pages`, not both. Each page needs a name and at least one tile.
 - A source has a `kind` of `homeassistant`, `prometheus`, `postgres` or `ntfy`, and a `url`. An `ntfy` source also has `topics`, a list of one or more topic names. A tile names its source with `source:`. Add `poll_interval: 30s` to ask less often (5 seconds by default, on a tile, a source or the top level).
+- An optional `theme:` block changes the colors: `background`, `card`, `card_pressed`, `text`, `text_muted`, `nav_bar`, `nav_active`, `graph_line`, `toggle_on` and `toggle_off`. Each is `"#rrggbb"` and **must be in quotes**, an unquoted `#` starts a YAML comment. Colors not named keep the dark defaults. The colors of ntfy priorities and of the red error screen are fixed.
 - `layout.columns` and `layout.rows` are optional, the screen picks a grid that fits when they are left out. **Tiles past `columns` × `rows` on a page are not drawn, and nothing says so.** Count them, and move the extras to another page.
 - A tile is at least a fixed minimum height. A big grid on a small screen is shown with smaller tiles, a screen with spare height makes them taller.
 

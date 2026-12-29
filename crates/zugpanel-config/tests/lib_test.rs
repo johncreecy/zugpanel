@@ -2929,3 +2929,65 @@ fn a_grid_the_screen_picks_gives_no_warning() {
         let _ = std::fs::remove_file(path);
     }
 }
+
+// ---------------------------------------------------------------------------
+// theme
+// ---------------------------------------------------------------------------
+
+fn config_with_theme(theme_block: &str) -> String {
+    format!("{theme_block}\nsources:\n{HOME_SOURCE}\ntiles:\n{METRICS_TILES}\n")
+}
+
+fn red_green_blue(color: tiny_skia::Color) -> (u8, u8, u8) {
+    let bytes = color.to_color_u8();
+    (bytes.red(), bytes.green(), bytes.blue())
+}
+
+#[test]
+fn a_config_with_no_theme_block_uses_the_dark_theme() {
+    let config = config_from(VALID_CONFIG, TOKEN);
+
+    assert_eq!(red_green_blue(config.theme.toggle_on), (255, 190, 60));
+    assert_eq!(red_green_blue(config.theme.background), (0, 0, 0));
+}
+
+#[test]
+fn a_theme_block_changes_only_the_colors_it_names() {
+    let yaml_text = config_with_theme("theme:\n  toggle_on: \"#00ff7f\"\n  card: \"#102030\"");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(red_green_blue(config.theme.toggle_on), (0, 255, 127));
+    assert_eq!(red_green_blue(config.theme.card), (16, 32, 48));
+    assert_eq!(red_green_blue(config.theme.text), (255, 255, 255));
+}
+
+#[test]
+fn a_theme_color_must_be_a_hash_and_six_hex_digits() {
+    for bad_color in ["red", "#fff", "ffbe3c", "#ffbe3", "#ffbe3cc", "#gggggg", ""] {
+        let yaml_text = config_with_theme(&format!("theme:\n  text: \"{bad_color}\""));
+
+        let message = error_from(&yaml_text, TOKEN);
+
+        assert!(message.contains("theme text"), "{bad_color}: {message}");
+    }
+}
+
+#[test]
+fn a_theme_block_with_an_unknown_color_name_is_an_error() {
+    let yaml_text = config_with_theme("theme:\n  sparkle: \"#ffffff\"");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("sparkle"), "{message}");
+}
+
+#[test]
+fn a_theme_color_left_as_a_yaml_comment_is_an_error() {
+    // text: #ffffff is a comment in yaml, which leaves the color empty
+    let yaml_text = config_with_theme("theme:\n  text: #ffffff");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("invalid yaml"), "{message}");
+}

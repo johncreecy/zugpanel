@@ -60,6 +60,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
 
+    // the colors of a config that does not load, a loaded config has its own
     let theme = Theme::dark();
     let mut text_renderer = TextRenderer::new();
 
@@ -163,7 +164,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         eprintln!("{message}");
     }
 
-    let mut frame_drawer = FrameDrawer::new(theme, text_renderer, uptime, config.version.clone());
+    let mut frame_drawer =
+        FrameDrawer::new(config.theme, text_renderer, uptime, config.version.clone());
 
     live_tiles.take_first_cpu_reading();
     // when the next frame is drawn, None when the screen is as it should be
