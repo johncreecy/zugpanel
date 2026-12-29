@@ -3592,7 +3592,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zugpanel-config"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rcgen",
  "serde",
@@ -3608,11 +3608,11 @@ dependencies = [
 
 [[package]]
 name = "zugpanel-data"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "zugpanel-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cosmic-text",
  "jiff",
@@ -3623,7 +3623,7 @@ dependencies = [
 
 [[package]]
 name = "zugpanel-homeassistant"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde_json",
  "ureq",
@@ -3633,7 +3633,7 @@ dependencies = [
 
 [[package]]
 name = "zugpanel-http"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rcgen",
  "ureq",
@@ -3641,7 +3641,7 @@ dependencies = [
 
 [[package]]
 name = "zugpanel-linuxfb"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "evdev",
  "tiny-skia 0.12.0",
@@ -3653,7 +3653,7 @@ dependencies = [
 
 [[package]]
 name = "zugpanel-mac"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "softbuffer",
  "tiny-skia 0.12.0",
@@ -3666,7 +3666,7 @@ dependencies = [
 
 [[package]]
 name = "zugpanel-metrics"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "prometheus-client",
  "tiny_http",
@@ -3674,7 +3674,7 @@ dependencies = [
 
 [[package]]
 name = "zugpanel-ntfy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde_json",
  "ureq",
@@ -3684,7 +3684,7 @@ dependencies = [
 
 [[package]]
 name = "zugpanel-postgres"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "postgres",
  "rustls",
@@ -3696,7 +3696,7 @@ dependencies = [
 
 [[package]]
 name = "zugpanel-prometheus"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde_json",
  "ureq",
