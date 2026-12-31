@@ -5,7 +5,9 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use zugpanel_config::{load, metrics_device_name};
-use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
+use zugpanel_data::{
+    FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions_with_hold_over,
+};
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, ClockInfo, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen,
     TextRenderer, Tile, Uptime, Widget, handle_event, render,
@@ -82,10 +84,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => None,
     };
     let talk_actions = tile_actions(intercom.as_ref(), &config.tile_peers, &config.tile_buzzes);
-    let tile_requests = run_tile_actions(
+    let tile_requests = run_tile_actions_with_hold_over(
         config.actions,
         config.target_actions,
         talk_actions,
+        config.talk_hold_over,
         events_sender.clone(),
     );
     let mut presses = Presses::default();

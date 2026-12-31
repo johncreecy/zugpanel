@@ -1,7 +1,14 @@
 use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
 
 /// The port a panel listens on, and talks to, when nothing says another
 pub const DEFAULT_PORT: u16 = 5004;
+
+/// How loud the buzzer is when nothing says another, in percent of the loudest sound
+pub const DEFAULT_BUZZ_VOLUME_PERCENT: u8 = 37;
+
+/// How long one talk or one buzz may go on when nothing says another
+pub const DEFAULT_LONGEST_TALK: Duration = Duration::from_secs(60);
 
 /// What the intercom of a panel needs to know
 pub struct IntercomSettings {
@@ -15,6 +22,10 @@ pub struct IntercomSettings {
     pub playback_command: Vec<String>,
     /// The name this panel gives when it buzzes another, `None` is the name zugpanel
     pub name: Option<String>,
+    /// How loud the buzzer is when this panel is buzzed, from 1 to 100 percent of the loudest sound
+    pub buzz_volume_percent: u8,
+    /// How long one talk or buzz of this panel goes on at most, in case the finger never comes up
+    pub longest_talk: Duration,
 }
 
 impl IntercomSettings {
@@ -29,6 +40,8 @@ impl IntercomSettings {
         allowed: Vec<IpAddr>,
         device: Option<&str>,
         name: Option<String>,
+        buzz_volume_percent: u8,
+        longest_talk: Duration,
     ) -> IntercomSettings {
         if cfg!(target_os = "macos") {
             return IntercomSettings {
@@ -37,6 +50,8 @@ impl IntercomSettings {
                 capture_command: mac_capture_command(device),
                 playback_command: mac_playback_command(),
                 name,
+                buzz_volume_percent,
+                longest_talk,
             };
         }
 
@@ -46,6 +61,8 @@ impl IntercomSettings {
             capture_command: sound_command("arecord", device),
             playback_command: sound_command("aplay", device),
             name,
+            buzz_volume_percent,
+            longest_talk,
         }
     }
 }

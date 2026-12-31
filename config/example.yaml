@@ -49,6 +49,10 @@ version: 0.1
 #   allow: [192.168.1.60]         # addresses to play sound from, besides the peers of the tiles
 #   device: plughw:1,0            # the sound device, see arecord -l and aplay -l, the default device when left out
 #   name: Kitchen                 # the name a buzz shows on the other panel, the name of the machine when left out
+#   buzz_volume: 37               # how loud the buzzer is on this panel when it is buzzed, 1 to 100 percent, 37 when left out
+#   longest_talk: 60s             # how long one talk or buzz of this panel may go on, 1s to 10m, 60s when left out
+#   hold_over: 1s                 # how long the microphone stays on after the finger came up, 0ms to 5s, 1s when left out
+#                                 # a touch screen that loses the finger for a moment needs it, a good one can use less
 
 # optional, change the colors, each one is "#" and 6 hex digits, and must be in quotes (an unquoted # starts a comment in yaml)
 # leave out any you do not want to change, the ones not named stay as below
@@ -63,6 +67,8 @@ version: 0.1
 #   graph_line: "#50aaff"
 #   toggle_on: "#ffbe3c"     # toggle and lock track, on
 #   toggle_off: "#5a5a5a"    # toggle and lock track, off
+#   buzz_background: "#ffbe3c"  # the screen shown while another panel buzzes this one
+#   buzz_text: "#1e1400"        # the words on that screen
 
 # optional, expose this panel's own metrics for prometheus to scrape at http://<panel>:8082/metrics
 # leave it out to turn it off

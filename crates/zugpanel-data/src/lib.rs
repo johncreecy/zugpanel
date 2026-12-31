@@ -237,7 +237,7 @@ pub const TALK_HOLD_OVER: Duration = Duration::from_secs(1);
 /// `toggles`, `targets` and `talks` have one entry per tile, a tile with nothing to do has `None`
 /// A toggle or a target is answered on `events`, with `ToggleFinished` or `TargetFinished`
 /// Talking is not answered when it starts, only a problem is told, with `IntercomProblem`
-/// It ends `TALK_HOLD_OVER` after the stop was asked for, and that is told with `IntercomTalkEnded`
+/// It ends `TALK_HOLD_OVER` (or the hold over that is given) after the stop was asked for, and that is told with `IntercomTalkEnded`
 pub fn run_tile_actions(
     toggles: Vec<Option<Box<dyn ToggleAction>>>,
     targets: Vec<Option<Box<dyn TargetAction>>>,
@@ -247,7 +247,8 @@ pub fn run_tile_actions(
     run_tile_actions_with_hold_over(toggles, targets, talks, TALK_HOLD_OVER, events)
 }
 
-/// The same as `run_tile_actions`, with the hold over of the talking given, for tests that cannot wait a second
+/// The same as `run_tile_actions`, with the hold over of the talking given
+/// A config can set it, and tests that cannot wait a second use it too
 pub fn run_tile_actions_with_hold_over(
     toggles: Vec<Option<Box<dyn ToggleAction>>>,
     targets: Vec<Option<Box<dyn TargetAction>>>,

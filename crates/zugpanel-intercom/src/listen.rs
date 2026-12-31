@@ -59,6 +59,7 @@ pub(crate) fn listen(
     allowed: &[IpAddr],
     playback_command: &[String],
     talking: &AtomicBool,
+    buzz_volume_percent: u8,
     events: &Sender<PanelEvent>,
 ) {
     let mut packet_bytes = [0u8; MOST_SOUND_BYTES + 64];
@@ -66,7 +67,7 @@ pub(crate) fn listen(
         voice: None,
         gave_up: None,
         buzzing: None,
-        buzz_sound: buzz_sound(),
+        buzz_sound: buzz_sound(buzz_volume_percent),
     };
 
     loop {

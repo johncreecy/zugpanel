@@ -1,9 +1,9 @@
 // The screen that is shown over everything while another panel buzzes this one
 // It is loud on purpose, somebody wants this panel's attention
 
-use tiny_skia::{Color, Pixmap};
+use tiny_skia::Pixmap;
 
-use crate::{TextRenderer, scale};
+use crate::{TextRenderer, Theme, scale};
 
 // the width of the screen this is laid out for, a narrower screen gets everything made smaller
 const LAYOUT_WIDTH: f32 = 1280.0;
@@ -16,26 +16,19 @@ const TITLE_SIZE: f32 = 72.0;
 const NAME_SIZE: f32 = 128.0;
 const FROM: &str = "From ";
 
-fn background() -> Color {
-    Color::from_rgba8(255, 190, 60, 255)
-}
-
-// dark on amber, the same dark for both lines, the title is only smaller
-fn ink() -> Color {
-    Color::from_rgba8(30, 20, 0, 255)
-}
-
 /// Draws "From" and the name of the panel that buzzes, centered on the whole screen
 ///
 /// A name that is too wide for the screen is drawn smaller until it fits
+/// The colors are those of the theme, amber with dark words unless the config changes them
 pub fn render_buzz(
     width: u32,
     height: u32,
+    theme: &Theme,
     text_renderer: &mut TextRenderer,
     name: &str,
 ) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(width, height)?;
-    pixmap.fill(background());
+    pixmap.fill(theme.buzz_background);
 
     // a narrow screen is drawn at its own size with everything made smaller, like the other screens
     let screen_scale = (width as f32 / LAYOUT_WIDTH).min(1.0);
@@ -54,11 +47,25 @@ pub fn render_buzz(
     top = top.max(0.0);
 
     let title_left = centered_left(text_renderer, TITLE, TITLE_SIZE, width_in_layout);
-    text_renderer.draw(&mut pixmap, TITLE, title_left, top, TITLE_SIZE, ink());
+    text_renderer.draw(
+        &mut pixmap,
+        TITLE,
+        title_left,
+        top,
+        TITLE_SIZE,
+        theme.buzz_text,
+    );
     top += title_height + GAP;
 
     let words_left = centered_left(text_renderer, &words, words_size, width_in_layout);
-    text_renderer.draw(&mut pixmap, &words, words_left, top, words_size, ink());
+    text_renderer.draw(
+        &mut pixmap,
+        &words,
+        words_left,
+        top,
+        words_size,
+        theme.buzz_text,
+    );
 
     scale::set(1.0);
 

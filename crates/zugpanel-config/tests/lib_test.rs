@@ -3347,3 +3347,181 @@ fn a_buzz_tile_takes_no_graph_options() {
         "{message}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// intercom settings: buzz_volume, longest_talk, hold_over, and the colors of the buzz screen
+// ---------------------------------------------------------------------------
+
+const BUZZ_PEER_LINE: &str = "    peer: 192.168.1.50";
+
+fn buzz_config_with_intercom(intercom_lines: &str) -> String {
+    config_with_buzz_tile(BUZZ_PEER_LINE, &format!("intercom:\n{intercom_lines}"))
+}
+
+#[test]
+fn the_settings_of_the_intercom_have_defaults_when_the_file_says_nothing() {
+    let config = config_from(&config_with_buzz_tile(BUZZ_PEER_LINE, ""), TOKEN);
+
+    let Some(intercom) = config.intercom else {
+        panic!("the intercom was not made");
+    };
+    assert_eq!(intercom.buzz_volume_percent, 37);
+    assert_eq!(intercom.longest_talk, Duration::from_secs(60));
+    assert_eq!(config.talk_hold_over, Duration::from_secs(1));
+}
+
+#[test]
+fn a_panel_with_no_intercom_still_has_the_default_hold_over() {
+    let yaml_text = String::from("version: \"1\"\ntiles:\n  - label: Time\n    widget: clock\n");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert!(config.intercom.is_none());
+    assert_eq!(config.talk_hold_over, Duration::from_secs(1));
+}
+
+#[test]
+fn the_intercom_block_sets_the_volume_the_longest_talk_and_the_hold_over() {
+    let yaml_text =
+        buzz_config_with_intercom("  buzz_volume: 80\n  longest_talk: 2m\n  hold_over: 250ms");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let Some(intercom) = config.intercom else {
+        panic!("the intercom was not made");
+    };
+    assert_eq!(intercom.buzz_volume_percent, 80);
+    assert_eq!(intercom.longest_talk, Duration::from_secs(120));
+    assert_eq!(config.talk_hold_over, Duration::from_millis(250));
+}
+
+#[test]
+fn a_buzz_volume_from_1_to_100_is_good_and_anything_else_is_an_error() {
+    for good in ["1", "37", "100"] {
+        let yaml_text = buzz_config_with_intercom(&format!("  buzz_volume: {good}"));
+        assert!(config_from(&yaml_text, TOKEN).intercom.is_some(), "{good}");
+    }
+
+    for bad in ["0", "101", "5000"] {
+        let yaml_text = buzz_config_with_intercom(&format!("  buzz_volume: {bad}"));
+        let message = error_from(&yaml_text, TOKEN);
+        assert!(
+            message.contains("intercom buzz_volume") && message.contains("1 to 100"),
+            "{bad}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_buzz_volume_that_is_not_a_whole_number_is_an_error() {
+    for bad in ["loud", "\"40%\"", "-5", "37.5"] {
+        let yaml_text = buzz_config_with_intercom(&format!("  buzz_volume: {bad}"));
+        let message = error_from(&yaml_text, TOKEN);
+        assert!(message.contains("buzz_volume"), "{bad}: {message}");
+    }
+}
+
+#[test]
+fn a_longest_talk_of_a_second_to_ten_minutes_is_good() {
+    for (text, seconds) in [("1s", 1), ("30s", 30), ("10m", 600)] {
+        let yaml_text = buzz_config_with_intercom(&format!("  longest_talk: {text}"));
+        let Some(intercom) = config_from(&yaml_text, TOKEN).intercom else {
+            panic!("the intercom was not made");
+        };
+        assert_eq!(
+            intercom.longest_talk,
+            Duration::from_secs(seconds),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_longest_talk_that_is_zero_too_long_or_not_a_time_is_an_error() {
+    for (bad, words) in [
+        ("0s", "longer than zero"),
+        ("11m", "too long"),
+        ("1h", "too long"),
+        ("60", "needs a unit"),
+        ("soon", "needs a unit"),
+        ("1.5m", "whole number"),
+    ] {
+        let yaml_text = buzz_config_with_intercom(&format!("  longest_talk: {bad}"));
+        let message = error_from(&yaml_text, TOKEN);
+        assert!(
+            message.contains("intercom longest_talk") && message.contains(words),
+            "{bad}: {message}"
+        );
+    }
+}
+
+#[test]
+fn a_hold_over_of_nothing_to_five_seconds_is_good() {
+    for (text, milliseconds) in [("0ms", 0), ("300ms", 300), ("2s", 2000), ("5s", 5000)] {
+        let yaml_text = buzz_config_with_intercom(&format!("  hold_over: {text}"));
+        let config = config_from(&yaml_text, TOKEN);
+        assert_eq!(
+            config.talk_hold_over,
+            Duration::from_millis(milliseconds),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_hold_over_that_is_too_long_or_not_a_time_is_an_error() {
+    for (bad, words) in [
+        ("5001ms", "too long"),
+        ("6s", "too long"),
+        ("1m", "needs a unit"),
+        ("1", "needs a unit"),
+        ("fast", "needs a unit"),
+        ("1.5s", "whole number"),
+        ("-1s", "whole number"),
+    ] {
+        let yaml_text = buzz_config_with_intercom(&format!("  hold_over: {bad}"));
+        let message = error_from(&yaml_text, TOKEN);
+        assert!(
+            message.contains("intercom hold_over") && message.contains(words),
+            "{bad}: {message}"
+        );
+    }
+}
+
+#[test]
+fn an_intercom_block_with_a_key_that_does_not_exist_is_still_an_error() {
+    let yaml_text = buzz_config_with_intercom("  buzz_pitch: 200");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("buzz_pitch"), "{message}");
+}
+
+#[test]
+fn the_buzz_screen_has_amber_with_dark_words_unless_the_theme_changes_it() {
+    let config = config_from(&config_with_theme("theme:\n  card: \"#102030\""), TOKEN);
+
+    assert_eq!(red_green_blue(config.theme.buzz_background), (255, 190, 60));
+    assert_eq!(red_green_blue(config.theme.buzz_text), (30, 20, 0));
+}
+
+#[test]
+fn a_theme_block_changes_the_colors_of_the_buzz_screen() {
+    let yaml_text =
+        config_with_theme("theme:\n  buzz_background: \"#cc0000\"\n  buzz_text: \"#ffffff\"");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(red_green_blue(config.theme.buzz_background), (204, 0, 0));
+    assert_eq!(red_green_blue(config.theme.buzz_text), (255, 255, 255));
+    assert_eq!(red_green_blue(config.theme.toggle_on), (255, 190, 60));
+}
+
+#[test]
+fn a_color_of_the_buzz_screen_must_be_a_hash_and_six_hex_digits() {
+    let yaml_text = config_with_theme("theme:\n  buzz_text: \"white\"");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("theme buzz_text"), "{message}");
+}

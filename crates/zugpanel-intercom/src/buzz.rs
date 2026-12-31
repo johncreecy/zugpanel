@@ -26,25 +26,25 @@ const SAMPLES_PER_SECOND: usize = 16_000;
 // it divides 1600 evenly, so every 100 milliseconds of sound ends where a wave ends and the next one can start
 const SAMPLES_PER_WAVE: usize = 100;
 
-// how far from the middle the wave goes, 12000 of 32767 is a bit more than a third of the loudest
-// a buzzer that is full volume is hard on a small speaker, and the volume of the card can be turned up
-const LOUDNESS: i16 = 12_000;
-
-// a finger that never comes up must not leave the other panel buzzing for ever, 600 buzzes is one minute
-const MOST_BUZZES_FOR_ONE_PRESS: u32 = 600;
+// the loudest a sample can be, the buzzer at 100 percent
+const LOUDEST_SAMPLE: i32 = i16::MAX as i32;
 
 /// 100 milliseconds of the buzzer, as bytes the speaker can play
 ///
+/// `volume_percent` is how far from the middle the wave goes, as a part of the most it can, from 1 to 100
+/// A buzzer at full volume is hard on a small speaker, the default is about a third of it
+///
 /// It is a square wave: half of each wave at the loud end and half at the quiet end, over and over
 /// Played one after the other the pieces join up without a click, because each one is whole waves
-pub fn buzz_sound() -> Vec<u8> {
+pub fn buzz_sound(volume_percent: u8) -> Vec<u8> {
+    let loudness = (LOUDEST_SAMPLE * i32::from(volume_percent.min(100)) / 100) as i16;
     let waves = BUZZ_EVERY.as_millis() as usize * SAMPLES_PER_SECOND / 1_000 / SAMPLES_PER_WAVE;
     let mut sound = Vec::with_capacity(waves * SAMPLES_PER_WAVE * 2);
 
     for _ in 0..waves {
         for place_in_wave in 0..SAMPLES_PER_WAVE {
             let first_half = place_in_wave < SAMPLES_PER_WAVE / 2;
-            let sample = if first_half { LOUDNESS } else { -LOUDNESS };
+            let sample = if first_half { loudness } else { -loudness };
             sound.extend_from_slice(&sample.to_le_bytes());
         }
     }
@@ -75,11 +75,14 @@ impl Buzzer {
         socket: UdpSocket,
         peer: SocketAddr,
         name: String,
+        longest: Duration,
         events: Sender<PanelEvent>,
     ) -> Buzzer {
         let (stop, stopped) = mpsc::channel::<()>();
+        // a finger that never comes up must not leave the other panel buzzing for ever
+        let most_buzzes = (longest.as_millis() / BUZZ_EVERY.as_millis()).max(1) as u32;
         let thread = thread::spawn(move || {
-            send_buzzes(&socket, peer, &name, &stopped, &events);
+            send_buzzes(&socket, peer, &name, most_buzzes, &stopped, &events);
         });
 
         Buzzer { stop, thread }
@@ -97,6 +100,7 @@ fn send_buzzes(
     socket: &UdpSocket,
     peer: SocketAddr,
     name: &str,
+    most_buzzes: u32,
     stopped: &mpsc::Receiver<()>,
     events: &Sender<PanelEvent>,
 ) {
@@ -104,7 +108,7 @@ fn send_buzzes(
     let mut told_about_send_problem = false;
     let mut buzzes_sent = 0;
 
-    while buzzes_sent < MOST_BUZZES_FOR_ONE_PRESS {
+    while buzzes_sent < most_buzzes {
         let sent = socket.send_to(&buzz, peer);
         if let Err(error) = sent
             && !told_about_send_problem
