@@ -9,10 +9,9 @@ const BYTES_PER_WAVE: usize = 200;
 
 fn samples(sound: &[u8]) -> Vec<i16> {
     let mut samples = Vec::new();
-    for pair in sound.chunks_exact(2) {
-        if let [low, high] = pair {
-            samples.push(i16::from_le_bytes([*low, *high]));
-        }
+    // as_chunks gives the pairs of bytes, and the bytes left over that make no pair, there are none here
+    for pair in sound.as_chunks::<2>().0 {
+        samples.push(i16::from_le_bytes(*pair));
     }
     samples
 }
