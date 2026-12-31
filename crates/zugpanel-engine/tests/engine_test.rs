@@ -2487,3 +2487,45 @@ fn a_pressed_buzz_or_intercom_tile_is_animating_so_the_window_shows_the_end_soon
         assert!(!tile.is_animating());
     }
 }
+
+#[test]
+fn the_buzzed_screen_is_drawn_in_the_colors_of_the_theme() {
+    let Ok(theme) = Theme::dark().with_color("buzz_background", "#cc0000") else {
+        panic!("a good color was refused");
+    };
+    let Ok(theme) = theme.with_color("buzz_text", "#00ccff") else {
+        panic!("a good color was refused");
+    };
+    let mut screen = Screen::new(2, None);
+    screen.set_buzzed_by(Some(String::from("Garage")));
+
+    let drawn = render(
+        1024,
+        700,
+        &theme,
+        &mut TextRenderer::new(),
+        &screen,
+        &[buzz_tile()],
+    );
+    let Some(pixmap) = drawn else {
+        panic!("the frame was not drawn");
+    };
+
+    let all_pixels = (pixmap.width() * pixmap.height()) as usize;
+    let background = pixels_with_color(&pixmap, theme.buzz_background);
+    let words = pixels_with_color(&pixmap, theme.buzz_text);
+    assert!(
+        background > all_pixels * 8 / 10,
+        "{background} of {all_pixels}"
+    );
+    assert!(words > 0, "no words in the color of the theme");
+    // nothing is left of the amber of the dark theme
+    assert_eq!(pixels_with_color(&pixmap, buzz_screen_color()), 0);
+}
+
+#[test]
+fn the_dark_theme_has_the_amber_buzz_screen() {
+    let theme = Theme::dark();
+
+    assert_eq!(theme.buzz_background, buzz_screen_color());
+}

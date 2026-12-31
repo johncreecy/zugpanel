@@ -6,13 +6,16 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use zugpanel_data::{
-    CurrentValueSource, DEFAULT_POLL_INTERVAL, Reading, TargetAction, ToggleAction,
+    CurrentValueSource, DEFAULT_POLL_INTERVAL, Reading, TALK_HOLD_OVER, TargetAction, ToggleAction,
 };
 use zugpanel_engine::{GraphOptions, History, Scale, Theme, Tile, Widget, tiles_past_the_grid};
 use zugpanel_homeassistant::{
     HomeAssistantLock, HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle,
 };
-use zugpanel_intercom::{DEFAULT_PORT, IntercomSettings, MOST_NAME_BYTES};
+use zugpanel_intercom::{
+    DEFAULT_BUZZ_VOLUME_PERCENT, DEFAULT_LONGEST_TALK, DEFAULT_PORT, IntercomSettings,
+    MOST_NAME_BYTES,
+};
 use zugpanel_ntfy::NtfySource;
 use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
@@ -34,6 +37,10 @@ pub const DEFAULT_DEVICE_NAME: &str = "zugpanel";
 
 // the version is shown in the nav bar, so it is short
 const MAX_VERSION_LENGTH: usize = 12;
+
+// the most a config may ask of the intercom, a longer talk or wait is more likely a typo than a wish
+const MOST_LONGEST_TALK: Duration = Duration::from_secs(10 * 60);
+const MOST_HOLD_OVER: Duration = Duration::from_secs(5);
 
 /// Where and how this panel shares its own metrics
 pub struct MetricsConfig {
@@ -106,6 +113,8 @@ pub struct Config {
     pub tile_buzzes: Vec<bool>,
     /// `None` when the file has no intercom tile and no intercom block
     pub intercom: Option<IntercomSettings>,
+    /// How long a talking goes on after the finger came up, in case the finger comes back
+    pub talk_hold_over: Duration,
 }
 
 /// Where the config file is, from ZUGPANEL_CONFIG, else config/local.yaml
@@ -345,6 +354,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     }
 
     let intercom = build_intercom(file_config.intercom.as_ref(), &tile_peers)?;
+    let talk_hold_over = build_hold_over(file_config.intercom.as_ref())?;
 
     Ok(Config {
         version,
@@ -367,6 +377,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         tile_peers,
         tile_buzzes,
         intercom,
+        talk_hold_over,
     })
 }
 
@@ -583,6 +594,8 @@ fn build_intercom(
     let mut listen = SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT));
     let mut device = None;
     let mut name = None;
+    let mut buzz_volume_percent = DEFAULT_BUZZ_VOLUME_PERCENT;
+    let mut longest_talk = DEFAULT_LONGEST_TALK;
     // sound is played from the panels the tiles talk to, and from any the file adds
     let mut allowed: Vec<IpAddr> = peers.iter().map(SocketAddr::ip).collect();
 
@@ -618,6 +631,14 @@ fn build_intercom(
         if let Some(text) = &file_intercom.name {
             name = Some(check_buzz_name(text)?);
         }
+
+        if let Some(percent) = file_intercom.buzz_volume {
+            buzz_volume_percent = check_buzz_volume(percent)?;
+        }
+
+        if let Some(text) = &file_intercom.longest_talk {
+            longest_talk = check_longest_talk(text)?;
+        }
     }
 
     allowed.sort();
@@ -633,7 +654,75 @@ fn build_intercom(
         allowed,
         device.as_deref(),
         name,
+        buzz_volume_percent,
+        longest_talk,
     )))
+}
+
+// How loud the buzzer is, in percent, 0 would be no buzzer at all
+fn check_buzz_volume(percent: u32) -> Result<u8, String> {
+    if !(1..=100).contains(&percent) {
+        return Err(format!(
+            "intercom buzz_volume is {percent}, use a percent from 1 to 100"
+        ));
+    }
+
+    Ok(percent as u8)
+}
+
+// How long one talk or buzz may last, a minute when the file says nothing
+fn check_longest_talk(text: &str) -> Result<Duration, String> {
+    let longest = match parse_range(text) {
+        Ok(longest) => longest,
+        Err(error) => return Err(format!("intercom longest_talk {error}")),
+    };
+
+    if longest > MOST_LONGEST_TALK {
+        return Err(format!(
+            "intercom longest_talk \"{}\" is too long, use at most 10m",
+            text.trim()
+        ));
+    }
+
+    Ok(longest)
+}
+
+// How long the microphone stays on after the finger came up, 1s when the file says nothing
+// It is in milliseconds or seconds, 0ms is no waiting at all
+fn build_hold_over(file_intercom: Option<&FileIntercom>) -> Result<Duration, String> {
+    let text = match file_intercom {
+        Some(FileIntercom {
+            hold_over: Some(text),
+            ..
+        }) => text,
+        _ => return Ok(TALK_HOLD_OVER),
+    };
+
+    let text = text.trim();
+    let (number_text, milliseconds_per_unit) = if let Some(number) = text.strip_suffix("ms") {
+        (number, 1)
+    } else if let Some(number) = text.strip_suffix('s') {
+        (number, 1000)
+    } else {
+        return Err(format!(
+            "intercom hold_over \"{text}\" needs a unit, use ms or s like 500ms"
+        ));
+    };
+
+    let Ok(number) = number_text.trim().parse::<u64>() else {
+        return Err(format!(
+            "intercom hold_over \"{text}\" is not a whole number of milliseconds or seconds"
+        ));
+    };
+
+    let milliseconds = number.saturating_mul(milliseconds_per_unit);
+    if milliseconds > MOST_HOLD_OVER.as_millis() as u64 {
+        return Err(format!(
+            "intercom hold_over \"{text}\" is too long, use at most 5s"
+        ));
+    }
+
+    Ok(Duration::from_millis(milliseconds))
 }
 
 // The name a buzz carries, which is drawn on the screen of the panel that is buzzed
@@ -678,6 +767,8 @@ fn build_theme(file_theme: Option<&FileTheme>) -> Result<Theme, String> {
         &file_theme.graph_line,
         &file_theme.toggle_on,
         &file_theme.toggle_off,
+        &file_theme.buzz_background,
+        &file_theme.buzz_text,
     ];
 
     for (color_name, hex) in Theme::COLOR_NAMES.into_iter().zip(chosen) {
@@ -1440,6 +1531,12 @@ struct FileIntercom {
     device: Option<String>,
     // the name this panel gives when it buzzes another, the name of the machine when it is left out
     name: Option<String>,
+    // how loud the buzzer of this panel is when it is buzzed, 1 to 100 percent, 37 when it is left out
+    buzz_volume: Option<u32>,
+    // how long one talk or buzz may last, like 30s or 2m, a minute when it is left out
+    longest_talk: Option<String>,
+    // how long the microphone stays on after the finger came up, like 500ms or 2s, 1s when it is left out
+    hold_over: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1490,6 +1587,10 @@ struct FileTheme {
     toggle_on: Option<String>,
     #[serde(default, deserialize_with = "color_text")]
     toggle_off: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    buzz_background: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    buzz_text: Option<String>,
 }
 
 #[derive(Deserialize)]

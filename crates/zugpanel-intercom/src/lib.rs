@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 use zugpanel_data::{PanelEvent, TalkAction};
 
@@ -26,7 +27,9 @@ pub use packet::{
     MOST_NAME_BYTES, MOST_SOUND_BYTES, Packet, SOUND_BYTES_PER_PACKET, decode, encode_buzz,
     encode_end, encode_sound,
 };
-pub use settings::{DEFAULT_PORT, IntercomSettings};
+pub use settings::{
+    DEFAULT_BUZZ_VOLUME_PERCENT, DEFAULT_LONGEST_TALK, DEFAULT_PORT, IntercomSettings,
+};
 
 use buzz::Buzzer;
 use talk::Talker;
@@ -55,6 +58,8 @@ struct Shared {
     capture_command: Vec<String>,
     // the name a buzz carries
     name: String,
+    // how long one talk or buzz goes on at most
+    longest_talk: Duration,
     // set while a finger is held on an intercom tile, the panel does not play anything then
     talking: AtomicBool,
     // the talking or buzzing that is going on, if one is
@@ -96,6 +101,7 @@ impl Intercom {
             socket,
             capture_command: settings.capture_command,
             name: settings.name.unwrap_or_else(default_name),
+            longest_talk: settings.longest_talk,
             talking: AtomicBool::new(false),
             talker: Mutex::new(None),
             events: events.clone(),
@@ -108,6 +114,7 @@ impl Intercom {
                 &settings.allowed,
                 &settings.playback_command,
                 &for_listening.talking,
+                settings.buzz_volume_percent,
                 &events,
             );
         });
@@ -203,6 +210,7 @@ impl TalkAction for TalkToPeer {
                 socket,
                 self.peer,
                 self.shared.name.clone(),
+                self.shared.longest_talk,
                 self.shared.events.clone(),
             );
             *talker = Some(Active::Buzz(buzzer));
@@ -213,6 +221,7 @@ impl TalkAction for TalkToPeer {
             &self.shared.capture_command,
             socket,
             self.peer,
+            self.shared.longest_talk,
             self.shared.events.clone(),
         );
         match started {

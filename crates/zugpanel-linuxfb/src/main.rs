@@ -7,7 +7,9 @@ mod frame;
 
 use frame::{FrameDrawer, LiveTiles};
 use zugpanel_config::{check_file, config_path, load, metrics_device_name};
-use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
+use zugpanel_data::{
+    FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions_with_hold_over,
+};
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, IdleSleep, PageRotation, Presses, Screen, TextRenderer, Theme, Tile,
     Uptime, Widget, handle_event, render_config_error,
@@ -170,10 +172,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => None,
     };
     let talk_actions = tile_actions(intercom.as_ref(), &config.tile_peers, &config.tile_buzzes);
-    let tile_requests = run_tile_actions(
+    let tile_requests = run_tile_actions_with_hold_over(
         config.actions,
         config.target_actions,
         talk_actions,
+        config.talk_hold_over,
         events_sender.clone(),
     );
     let mut presses = Presses::default();

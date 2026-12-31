@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use zugpanel_data::PanelEvent;
 
 use crate::packet::{SOUND_BYTES_PER_PACKET, encode_end, encode_sound};
 
-// a finger that never comes up, because the touch screen lost it, must not leave the microphone on
-// 3000 packets of 20 milliseconds is one minute
-const MOST_PACKETS_FOR_ONE_TALK: u32 = 3_000;
+// every packet of sound is 20 milliseconds, as in packet.rs
+const MILLISECONDS_PER_PACKET: u128 = 20;
 
 // the end of the talking is sent a few times, one lost packet would leave the other panel waiting
 pub(crate) const END_PACKETS: u32 = 3;
@@ -30,6 +30,7 @@ impl Talker {
         capture_command: &[String],
         socket: UdpSocket,
         peer: SocketAddr,
+        longest: Duration,
         events: Sender<PanelEvent>,
     ) -> Result<Talker, String> {
         let Some((program, arguments)) = capture_command.split_first() else {
@@ -57,6 +58,9 @@ impl Talker {
             return Err(format!("intercom: could not read the sound of {program}"));
         };
 
+        // a finger that never comes up, because the touch screen lost it, must not leave the microphone on
+        let most_packets = (longest.as_millis() / MILLISECONDS_PER_PACKET).max(1) as u32;
+
         let stop = Arc::new(AtomicBool::new(false));
         let microphone = Arc::new(Mutex::new(microphone));
 
@@ -70,6 +74,7 @@ impl Talker {
                     &stop,
                     &socket,
                     peer,
+                    most_packets,
                     &events,
                 );
             })
@@ -106,13 +111,14 @@ fn send_sound(
     stop: &AtomicBool,
     socket: &UdpSocket,
     peer: SocketAddr,
+    most_packets: u32,
     events: &Sender<PanelEvent>,
 ) {
     let mut sound = [0u8; SOUND_BYTES_PER_PACKET];
     let mut told_about_send_problem = false;
     let mut packets_sent = 0;
 
-    while !stop.load(Ordering::Relaxed) && packets_sent < MOST_PACKETS_FOR_ONE_TALK {
+    while !stop.load(Ordering::Relaxed) && packets_sent < most_packets {
         if sound_from_microphone.read_exact(&mut sound).is_err() {
             // a microphone that was stopped on purpose is no problem
             if !stop.load(Ordering::Relaxed) {

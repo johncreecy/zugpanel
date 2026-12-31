@@ -52,6 +52,9 @@ pub struct Theme {
     // the track of a toggle switch when it is on, and when it is off
     pub toggle_on: Color,
     pub toggle_off: Color,
+    // the screen that is shown while another panel buzzes this one, and the color of its words
+    pub buzz_background: Color,
+    pub buzz_text: Color,
 }
 
 pub struct View {
@@ -71,11 +74,13 @@ impl Theme {
             graph_line: Color::from_rgba8(80, 170, 255, 255), // blue
             toggle_on: Color::from_rgba8(255, 190, 60, 255),  // amber
             toggle_off: Color::from_rgba8(90, 90, 90, 255),   // dark gray
+            buzz_background: Color::from_rgba8(255, 190, 60, 255), // amber
+            buzz_text: Color::from_rgba8(30, 20, 0, 255),     // almost black, dark on amber
         }
     }
 
     /// The names a config can give a color, in the order of the fields
-    pub const COLOR_NAMES: [&'static str; 10] = [
+    pub const COLOR_NAMES: [&'static str; 12] = [
         "background",
         "card",
         "card_pressed",
@@ -86,6 +91,8 @@ impl Theme {
         "graph_line",
         "toggle_on",
         "toggle_off",
+        "buzz_background",
+        "buzz_text",
     ];
 
     /// This theme with one color changed, `color_name` is one of `COLOR_NAMES` and `hex` is like #ffbe3c
@@ -107,6 +114,8 @@ impl Theme {
             "graph_line" => self.graph_line = color,
             "toggle_on" => self.toggle_on = color,
             "toggle_off" => self.toggle_off = color,
+            "buzz_background" => self.buzz_background = color,
+            "buzz_text" => self.buzz_text = color,
             _ => return Err(format!("theme has no color named {color_name}")),
         }
         Ok(self)
@@ -235,7 +244,7 @@ pub fn render(
 
     // another panel is buzzing this one, that is all the screen shows until it stops
     if let Some(name) = screen.buzzed_by() {
-        return buzz_screen::render_buzz(width, height, text_renderer, name);
+        return buzz_screen::render_buzz(width, height, theme, text_renderer, name);
     }
 
     // a narrow screen is drawn at its own size, everything in the layout is made smaller as it is drawn

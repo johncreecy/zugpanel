@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use zugpanel_data::PanelEvent;
 use zugpanel_intercom::{
-    Intercom, IntercomSettings, Packet, buzz_sound, decode, encode_buzz, tile_actions,
+    DEFAULT_BUZZ_VOLUME_PERCENT, DEFAULT_LONGEST_TALK, Intercom, IntercomSettings, Packet,
+    buzz_sound, decode, encode_buzz, tile_actions,
 };
 
 const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -48,6 +49,8 @@ fn settings(allowed: Vec<IpAddr>, capture: Vec<String>, playback: Vec<String>) -
         capture_command: capture,
         playback_command: playback,
         name: None,
+        buzz_volume_percent: DEFAULT_BUZZ_VOLUME_PERCENT,
+        longest_talk: DEFAULT_LONGEST_TALK,
     }
 }
 
@@ -220,6 +223,8 @@ fn a_panel_that_cannot_listen_says_why() {
             capture_command: silent_command(),
             playback_command: silent_command(),
             name: None,
+            buzz_volume_percent: DEFAULT_BUZZ_VOLUME_PERCENT,
+            longest_talk: DEFAULT_LONGEST_TALK,
         },
         events_sender,
     );
@@ -374,6 +379,8 @@ fn named(name: &str, capture: Vec<String>) -> IntercomSettings {
         capture_command: capture,
         playback_command: silent_command(),
         name: Some(name.to_string()),
+        buzz_volume_percent: DEFAULT_BUZZ_VOLUME_PERCENT,
+        longest_talk: DEFAULT_LONGEST_TALK,
     }
 }
 
@@ -403,7 +410,7 @@ fn a_buzz_is_shown_with_the_name_and_played_while_it_lasts_and_ends_with_the_fin
     let buzz = buzzer.buzz_to(listener_address);
     assert_eq!(buzz.start(), Ok(()));
     let shown = next_buzzing(&events, Duration::from_secs(2));
-    let played = wait_until_file_has(&heard, buzz_sound().len() * 2);
+    let played = wait_until_file_has(&heard, buzz_sound(DEFAULT_BUZZ_VOLUME_PERCENT).len() * 2);
     buzz.stop();
     let ended = next_buzzing(&events, Duration::from_secs(2));
 
@@ -426,11 +433,11 @@ fn what_the_speaker_is_given_for_a_buzz_is_the_buzzer_sound() {
 
     let buzz = buzzer.buzz_to(listener_address);
     assert_eq!(buzz.start(), Ok(()));
-    let played = wait_until_file_has(&heard, buzz_sound().len() * 2);
+    let played = wait_until_file_has(&heard, buzz_sound(DEFAULT_BUZZ_VOLUME_PERCENT).len() * 2);
     buzz.stop();
 
     assert!(played);
-    let sound = buzz_sound();
+    let sound = buzz_sound(DEFAULT_BUZZ_VOLUME_PERCENT);
     let given = fs::read(&heard).unwrap_or_default();
     // the file has whole pieces of the buzzer sound, one after the other
     assert!(given.len() >= sound.len() * 2);
@@ -637,7 +644,7 @@ fn the_voice_of_a_panel_is_not_played_while_it_buzzes() {
 
     // the zeros of the microphone would be 6400 bytes of silence among the buzz, there are none
     let given = fs::read(&heard).unwrap_or_default();
-    let sound = buzz_sound();
+    let sound = buzz_sound(DEFAULT_BUZZ_VOLUME_PERCENT);
     for piece in given.chunks_exact(sound.len()) {
         assert_eq!(piece, sound.as_slice());
     }
@@ -669,4 +676,108 @@ fn without_an_intercom_no_tile_gets_an_action() {
 
     assert_eq!(actions.len(), 2);
     assert!(actions.iter().all(|action| action.is_none()));
+}
+
+// ---------------------------------------------------------------------------
+// settings
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_talking_is_cut_off_at_the_longest_talk_the_settings_give() {
+    let Ok(receiver) = UdpSocket::bind(ANY_PORT) else {
+        panic!("could not open a socket to listen on");
+    };
+    let _ = receiver.set_read_timeout(Some(Duration::from_millis(200)));
+    let receiver_address = receiver.local_addr().unwrap_or(ANY_PORT);
+    let endless_microphone = shell("exec cat /dev/zero", "");
+    let (talker, _events) = started(IntercomSettings {
+        longest_talk: Duration::from_secs(1),
+        ..settings(vec![], endless_microphone, silent_command())
+    });
+
+    let talk = talker.talk_to(receiver_address);
+    assert_eq!(talk.start(), Ok(()));
+
+    let mut sound_packets = 0;
+    let mut saw_the_end = false;
+    let mut bytes = [0u8; 2_000];
+    let give_up_at = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < give_up_at && !saw_the_end {
+        let Ok(length) = receiver.recv(&mut bytes) else {
+            continue;
+        };
+        match bytes.get(..length).and_then(decode) {
+            Some(Packet::Sound(_)) => sound_packets += 1,
+            Some(Packet::End) => saw_the_end = true,
+            Some(Packet::Buzz(_)) | None => {}
+        }
+    }
+    talk.stop();
+
+    assert!(saw_the_end, "the talking was not cut off");
+    // a second is 50 packets of 20 milliseconds
+    assert_eq!(sound_packets, 50);
+}
+
+#[test]
+fn a_buzz_is_cut_off_at_the_longest_talk_the_settings_give() {
+    let Ok(receiver) = UdpSocket::bind(ANY_PORT) else {
+        panic!("could not open a socket to listen on");
+    };
+    let _ = receiver.set_read_timeout(Some(Duration::from_millis(200)));
+    let receiver_address = receiver.local_addr().unwrap_or(ANY_PORT);
+    let (buzzer, _events) = started(IntercomSettings {
+        longest_talk: Duration::from_secs(1),
+        ..named("Kitchen", no_microphone())
+    });
+
+    let buzz = buzzer.buzz_to(receiver_address);
+    assert_eq!(buzz.start(), Ok(()));
+
+    // the finger is never lifted
+    let mut buzzes = 0;
+    let mut saw_the_end = false;
+    let mut bytes = [0u8; 200];
+    let give_up_at = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < give_up_at && !saw_the_end {
+        let Ok(length) = receiver.recv(&mut bytes) else {
+            continue;
+        };
+        match bytes.get(..length).and_then(decode) {
+            Some(Packet::Buzz(_)) => buzzes += 1,
+            Some(Packet::End) => saw_the_end = true,
+            Some(Packet::Sound(_)) | None => {}
+        }
+    }
+    buzz.stop();
+
+    assert!(saw_the_end, "the buzzing was not cut off");
+    // a second is 10 buzzes of 100 milliseconds
+    assert_eq!(buzzes, 10);
+}
+
+#[test]
+fn the_buzzer_the_speaker_is_given_has_the_volume_of_the_settings() {
+    let heard = scratch_file("buzz-volume");
+    let (listener, _events) = started(IntercomSettings {
+        buzz_volume_percent: 100,
+        ..settings(vec![LOCALHOST], silent_command(), speaker_into(&heard))
+    });
+    let (buzzer, _buzzer_events) = started(named("Kitchen", no_microphone()));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+
+    let buzz = buzzer.buzz_to(listener_address);
+    assert_eq!(buzz.start(), Ok(()));
+    let played = wait_until_file_has(&heard, buzz_sound(100).len() * 2);
+    buzz.stop();
+
+    assert!(played);
+    let loudest_sound = buzz_sound(100);
+    let default_sound = buzz_sound(DEFAULT_BUZZ_VOLUME_PERCENT);
+    assert_ne!(loudest_sound, default_sound);
+    let given = fs::read(&heard).unwrap_or_default();
+    for piece in given.chunks_exact(loudest_sound.len()) {
+        assert_eq!(piece, loudest_sound.as_slice());
+    }
+    let _ = fs::remove_file(&heard);
 }
