@@ -4,6 +4,8 @@
 
 For a Raspberry Pi running Raspberry Pi OS Lite (no desktop). If your Pi boots to a desktop, read [If your Pi boots to a desktop](#if-your-pi-boots-to-a-desktop) first.
 
+The program is built on Debian 12 (bookworm) and linked dynamically against glibc, so the Pi needs Raspberry Pi OS bookworm or trixie, or another system with glibc 2.35 or newer. Raspberry Pi OS bullseye (Debian 11) and older are not supported, and the program will not start there. [Check your system](#check-your-system) shows how to see which one you have. Systems that do not use glibc, like Alpine, cannot run it.
+
 On the Pi, run this. It does everything on this page for you:
 
 ```
@@ -11,6 +13,24 @@ curl -fsSL https://github.com/johncreecy/zugpanel/releases/latest/download/insta
 ```
 
 It downloads the latest stable release, checks it, makes the `zugpanel` user and `/opt/zugpanel`, puts in a starter config and starts the service. The [README](README.md) says what to do next, and how to read the script before you run it.
+
+## Check your system
+
+```
+cat /etc/os-release
+ldd --version | head -n 1
+```
+
+`VERSION_CODENAME` should say `bookworm` or `trixie`, and the number on the `ldd` line should be 2.35 or higher.
+
+What the program needs from the system today:
+
+- **Three shared libraries**: `libc.so.6`, `libm.so.6` and `libgcc_s.so.1`, which Raspberry Pi OS and other Debian based systems have. Nothing else is linked. TLS (`rustls`) and the rest are built into the program, so there is no OpenSSL or fontconfig to install.
+- **glibc 2.35 or newer**, because that is the newest symbol version the 64-bit program asks for. It is built on Debian 12 (bookworm), where glibc is 2.36.
+- **The system's name lookup**, glibc's `getaddrinfo`, for the host names in the config. A name like `homeassistant.local` only resolves when the system itself can resolve it, which on Raspberry Pi OS comes from Avahi and `libnss-mdns`. An address like `192.168.1.50` always works.
+- **`arecord` and `aplay`** (`alsa-utils`), only for the intercom and buzz tiles. They are programs the panel runs, not libraries it links. The Mac window uses `ffmpeg` and `ffplay` instead.
+
+We may look at building with musl later, which would make one static program that does not depend on the C library of the system, and so would run on more systems. It is not planned yet. It would need a musl cross toolchain for the C code inside `rustls`, a check that names like `homeassistant.local` still resolve (musl has no NSS, so the program would need its own lookup for them), and a check that the speed and memory in [TESTED_ON.md](TESTED_ON.md) do not get worse.
 
 ## The same steps by hand
 
