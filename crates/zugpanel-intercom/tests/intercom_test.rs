@@ -9,7 +9,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use zugpanel_data::PanelEvent;
-use zugpanel_intercom::{Intercom, IntercomSettings, Packet, decode};
+use zugpanel_intercom::{
+    Intercom, IntercomSettings, Packet, buzz_sound, decode, encode_buzz, tile_actions,
+};
 
 const LOCALHOST: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const ANY_PORT: SocketAddr = SocketAddr::new(LOCALHOST, 0);
@@ -45,6 +47,7 @@ fn settings(allowed: Vec<IpAddr>, capture: Vec<String>, playback: Vec<String>) -
         allowed,
         capture_command: capture,
         playback_command: playback,
+        name: None,
     }
 }
 
@@ -216,6 +219,7 @@ fn a_panel_that_cannot_listen_says_why() {
             allowed: vec![],
             capture_command: silent_command(),
             playback_command: silent_command(),
+            name: None,
         },
         events_sender,
     );
@@ -341,7 +345,7 @@ fn a_talking_that_never_ends_is_cut_off_with_an_end_packet() {
         match bytes.get(..length).and_then(decode) {
             Some(Packet::Sound(_)) => sound_packets += 1,
             Some(Packet::End) => saw_the_end = true,
-            None => {}
+            Some(Packet::Buzz(_)) | None => {}
         }
     }
     talk.stop();
@@ -352,4 +356,317 @@ fn a_talking_that_never_ends_is_cut_off_with_an_end_packet() {
     );
     // 3000 packets of 20 milliseconds is one minute
     assert!(sound_packets <= 3_000, "{sound_packets} packets of sound");
+}
+
+// ---------------------------------------------------------------------------
+// buzz
+// ---------------------------------------------------------------------------
+
+// a panel that buzzes needs no microphone and no sound card, so its microphone is a program that is not there
+fn no_microphone() -> Vec<String> {
+    vec![String::from("zugpanel-no-such-program")]
+}
+
+fn named(name: &str, capture: Vec<String>) -> IntercomSettings {
+    IntercomSettings {
+        listen: ANY_PORT,
+        allowed: vec![],
+        capture_command: capture,
+        playback_command: silent_command(),
+        name: Some(name.to_string()),
+    }
+}
+
+// the next event that is a buzzing, with what it says, any other events on the way are skipped
+fn next_buzzing(events: &Receiver<PanelEvent>, time: Duration) -> Option<Option<String>> {
+    let give_up_at = Instant::now() + time;
+    while Instant::now() < give_up_at {
+        if let Ok(PanelEvent::IntercomBuzzing(who)) = events.recv_timeout(Duration::from_millis(50))
+        {
+            return Some(who);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_buzz_is_shown_with_the_name_and_played_while_it_lasts_and_ends_with_the_finger() {
+    let heard = scratch_file("buzzed");
+    let (listener, events) = started(settings(
+        vec![LOCALHOST],
+        silent_command(),
+        speaker_into(&heard),
+    ));
+    let (buzzer, _buzzer_events) = started(named("Kitchen", no_microphone()));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+
+    let buzz = buzzer.buzz_to(listener_address);
+    assert_eq!(buzz.start(), Ok(()));
+    let shown = next_buzzing(&events, Duration::from_secs(2));
+    let played = wait_until_file_has(&heard, buzz_sound().len() * 2);
+    buzz.stop();
+    let ended = next_buzzing(&events, Duration::from_secs(2));
+
+    assert_eq!(shown, Some(Some(String::from("Kitchen"))));
+    assert!(played, "the speaker was not given the buzzer sound");
+    assert_eq!(ended, Some(None), "the buzzing did not end with the finger");
+    let _ = fs::remove_file(&heard);
+}
+
+#[test]
+fn what_the_speaker_is_given_for_a_buzz_is_the_buzzer_sound() {
+    let heard = scratch_file("buzz-sound");
+    let (listener, _events) = started(settings(
+        vec![LOCALHOST],
+        silent_command(),
+        speaker_into(&heard),
+    ));
+    let (buzzer, _buzzer_events) = started(named("Kitchen", no_microphone()));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+
+    let buzz = buzzer.buzz_to(listener_address);
+    assert_eq!(buzz.start(), Ok(()));
+    let played = wait_until_file_has(&heard, buzz_sound().len() * 2);
+    buzz.stop();
+
+    assert!(played);
+    let sound = buzz_sound();
+    let given = fs::read(&heard).unwrap_or_default();
+    // the file has whole pieces of the buzzer sound, one after the other
+    assert!(given.len() >= sound.len() * 2);
+    for piece in given.chunks_exact(sound.len()) {
+        assert_eq!(piece, sound.as_slice());
+    }
+    let _ = fs::remove_file(&heard);
+}
+
+#[test]
+fn a_panel_that_buzzes_needs_no_microphone() {
+    let (buzzer, _events) = started(named("Kitchen", no_microphone()));
+
+    let buzz = buzzer.buzz_to(ANY_PORT);
+
+    // talking to the same panel would fail, there is no such program
+    assert_eq!(buzz.start(), Ok(()));
+    buzz.stop();
+    assert!(buzzer.talk_to(ANY_PORT).start().is_err());
+}
+
+#[test]
+fn a_buzz_stops_at_once_when_the_finger_comes_up_and_does_not_linger() {
+    let (buzzer, _events) = started(named("Kitchen", no_microphone()));
+
+    assert!(!buzzer.buzz_to(ANY_PORT).lingers());
+    assert!(buzzer.talk_to(ANY_PORT).lingers());
+}
+
+#[test]
+fn a_buzz_is_sent_every_100_milliseconds_with_the_name_and_ends_with_end_packets() {
+    let Ok(receiver) = UdpSocket::bind(ANY_PORT) else {
+        panic!("could not open a socket to listen on");
+    };
+    let _ = receiver.set_read_timeout(Some(Duration::from_millis(50)));
+    let receiver_address = receiver.local_addr().unwrap_or(ANY_PORT);
+    let (buzzer, _events) = started(named("Kitchen", no_microphone()));
+
+    let buzz = buzzer.buzz_to(receiver_address);
+    assert_eq!(buzz.start(), Ok(()));
+    thread::sleep(Duration::from_millis(550));
+    buzz.stop();
+
+    let mut buzzes = 0;
+    let mut ends = 0;
+    let mut bytes = [0u8; 200];
+    while let Ok(length) = receiver.recv(&mut bytes) {
+        match bytes.get(..length).and_then(decode) {
+            Some(Packet::Buzz(name)) => {
+                assert_eq!(name, "Kitchen");
+                buzzes += 1;
+            }
+            Some(Packet::End) => ends += 1,
+            _ => {}
+        }
+    }
+
+    // one at once and one more every 100 milliseconds, about 6 in 550, slow machines may have a few less
+    assert!((4..=7).contains(&buzzes), "{buzzes} buzzes");
+    assert_eq!(ends, 3);
+}
+
+#[test]
+fn a_panel_with_no_name_buzzes_as_zugpanel() {
+    let Ok(receiver) = UdpSocket::bind(ANY_PORT) else {
+        panic!("could not open a socket to listen on");
+    };
+    let _ = receiver.set_read_timeout(Some(Duration::from_secs(2)));
+    let receiver_address = receiver.local_addr().unwrap_or(ANY_PORT);
+    let (buzzer, _events) = started(settings(vec![], no_microphone(), silent_command()));
+
+    let buzz = buzzer.buzz_to(receiver_address);
+    assert_eq!(buzz.start(), Ok(()));
+    let mut bytes = [0u8; 200];
+    let length = receiver.recv(&mut bytes).unwrap_or(0);
+    buzz.stop();
+
+    assert_eq!(
+        bytes.get(..length).and_then(decode),
+        Some(Packet::Buzz("zugpanel"))
+    );
+}
+
+#[test]
+fn a_buzz_whose_end_was_lost_ends_when_the_buzzes_stop_coming() {
+    let (listener, events) = started(settings(
+        vec![LOCALHOST],
+        silent_command(),
+        silent_command(),
+    ));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+    let Ok(raw_sender) = UdpSocket::bind(ANY_PORT) else {
+        panic!("could not open a socket to send from");
+    };
+
+    // one buzz and nothing after it, not even an end
+    let sent = raw_sender.send_to(&encode_buzz("Garage"), listener_address);
+    assert!(sent.is_ok());
+
+    assert_eq!(
+        next_buzzing(&events, Duration::from_secs(2)),
+        Some(Some(String::from("Garage")))
+    );
+    assert_eq!(next_buzzing(&events, Duration::from_secs(3)), Some(None));
+}
+
+#[test]
+fn a_buzz_from_an_address_that_is_not_allowed_is_ignored() {
+    let heard = scratch_file("buzz-refused");
+    let stranger = IpAddr::V4(Ipv4Addr::new(10, 9, 9, 9));
+    let (listener, events) = started(settings(
+        vec![stranger],
+        silent_command(),
+        speaker_into(&heard),
+    ));
+    let (buzzer, _buzzer_events) = started(named("Kitchen", no_microphone()));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+
+    let buzz = buzzer.buzz_to(listener_address);
+    assert_eq!(buzz.start(), Ok(()));
+    let shown = next_buzzing(&events, Duration::from_millis(800));
+    buzz.stop();
+
+    assert_eq!(shown, None, "a stranger buzzed the screen");
+    assert!(!heard.exists(), "the speaker was started for a stranger");
+}
+
+#[test]
+fn a_panel_that_is_talking_is_not_buzzed() {
+    let heard = scratch_file("buzz-busy");
+    let (busy, events) = started(settings(
+        vec![LOCALHOST],
+        microphone(),
+        speaker_into(&heard),
+    ));
+    let (other, _other_events) = started(named("Kitchen", no_microphone()));
+    let busy_address = busy.local_addr().unwrap_or(ANY_PORT);
+    let other_address = other.local_addr().unwrap_or(ANY_PORT);
+
+    let busy_talk = busy.talk_to(other_address);
+    assert_eq!(busy_talk.start(), Ok(()));
+    let buzz = other.buzz_to(busy_address);
+    assert_eq!(buzz.start(), Ok(()));
+    let shown = next_buzzing(&events, Duration::from_millis(800));
+    buzz.stop();
+    busy_talk.stop();
+
+    assert_eq!(shown, None);
+    assert!(!heard.exists(), "a panel that was talking played a buzz");
+}
+
+#[test]
+fn a_speaker_that_cannot_start_still_shows_who_buzzes_and_tells_the_problem_once() {
+    let (listener, events) = started(settings(
+        vec![LOCALHOST],
+        silent_command(),
+        vec![String::from("zugpanel-no-such-program")],
+    ));
+    let (buzzer, _buzzer_events) = started(named("Kitchen", no_microphone()));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+
+    let buzz = buzzer.buzz_to(listener_address);
+    assert_eq!(buzz.start(), Ok(()));
+    let mut shown = None;
+    let mut problems = 0;
+    let give_up_at = Instant::now() + Duration::from_millis(1_000);
+    while Instant::now() < give_up_at {
+        match events.recv_timeout(Duration::from_millis(50)) {
+            Ok(PanelEvent::IntercomBuzzing(Some(name))) => shown = Some(name),
+            Ok(PanelEvent::IntercomProblem(_)) => problems += 1,
+            _ => {}
+        }
+    }
+    buzz.stop();
+
+    assert_eq!(shown.as_deref(), Some("Kitchen"));
+    assert_eq!(problems, 1);
+}
+
+#[test]
+fn the_voice_of_a_panel_is_not_played_while_it_buzzes() {
+    // the speaker has the buzz, a second player on the same sound card would only fail
+    let heard = scratch_file("buzz-and-voice");
+    let (listener, events) = started(settings(
+        vec![LOCALHOST],
+        silent_command(),
+        speaker_into(&heard),
+    ));
+    let (buzzer, _buzzer_events) = started(named("Kitchen", no_microphone()));
+    let (talker, _talker_events) = started(settings(vec![], microphone(), silent_command()));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+
+    let buzz = buzzer.buzz_to(listener_address);
+    assert_eq!(buzz.start(), Ok(()));
+    assert_eq!(
+        next_buzzing(&events, Duration::from_secs(2)),
+        Some(Some(String::from("Kitchen")))
+    );
+    let talk = talker.talk_to(listener_address);
+    assert_eq!(talk.start(), Ok(()));
+    thread::sleep(Duration::from_millis(600));
+    talk.stop();
+    buzz.stop();
+
+    // the zeros of the microphone would be 6400 bytes of silence among the buzz, there are none
+    let given = fs::read(&heard).unwrap_or_default();
+    let sound = buzz_sound();
+    for piece in given.chunks_exact(sound.len()) {
+        assert_eq!(piece, sound.as_slice());
+    }
+    let _ = fs::remove_file(&heard);
+}
+
+#[test]
+fn each_tile_gets_the_action_that_fits_it_and_a_tile_without_a_peer_gets_none() {
+    let (intercom, _events) = started(named("Kitchen", no_microphone()));
+    let peer = SocketAddr::new(LOCALHOST, 9);
+
+    // tile 0 buzzes, tile 1 talks, tile 2 has no peer, tile 3 has a peer but no flag in the list
+    let peers = [Some(peer), Some(peer), None, Some(peer)];
+    let buzzes = [true, false, false];
+    let actions = tile_actions(Some(&intercom), &peers, &buzzes);
+
+    assert_eq!(actions.len(), 4);
+    let lingers: Vec<Option<bool>> = actions
+        .iter()
+        .map(|action| action.as_ref().map(|action| action.lingers()))
+        .collect();
+    assert_eq!(lingers, vec![Some(false), Some(true), None, Some(true)]);
+}
+
+#[test]
+fn without_an_intercom_no_tile_gets_an_action() {
+    let peer = SocketAddr::new(LOCALHOST, 9);
+    let actions = tile_actions(None, &[Some(peer), None], &[true, false]);
+
+    assert_eq!(actions.len(), 2);
+    assert!(actions.iter().all(|action| action.is_none()));
 }

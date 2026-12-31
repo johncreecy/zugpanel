@@ -483,3 +483,114 @@ fn the_end_of_the_talking_of_a_tile_that_does_not_exist_is_ignored() {
         PanelEvent::IntercomTalkEnded { tile_index: 9 }
     ));
 }
+
+// ---------------------------------------------------------------------------
+// the buzzing of another panel
+// ---------------------------------------------------------------------------
+
+fn kitchen() -> Option<String> {
+    Some(String::from("Kitchen"))
+}
+
+#[test]
+fn a_buzz_puts_the_name_on_the_screen_and_redraws_it() {
+    let mut panel = panel();
+
+    let redraw = handle(&mut panel, PanelEvent::IntercomBuzzing(kitchen()));
+
+    assert!(redraw);
+    assert_eq!(panel.screen.buzzed_by(), Some("Kitchen"));
+}
+
+#[test]
+fn a_buzz_that_goes_on_has_nothing_new_to_draw() {
+    let mut panel = panel();
+    handle(&mut panel, PanelEvent::IntercomBuzzing(kitchen()));
+
+    let redraw = handle(&mut panel, PanelEvent::IntercomBuzzing(kitchen()));
+
+    assert!(!redraw);
+}
+
+#[test]
+fn the_end_of_the_buzzing_takes_the_name_off_the_screen_and_redraws_it() {
+    let mut panel = panel();
+    handle(&mut panel, PanelEvent::IntercomBuzzing(kitchen()));
+
+    let redraw = handle(&mut panel, PanelEvent::IntercomBuzzing(None));
+
+    assert!(redraw);
+    assert_eq!(panel.screen.buzzed_by(), None);
+}
+
+#[test]
+fn the_end_of_a_buzzing_that_was_not_shown_has_nothing_to_draw() {
+    let mut panel = panel();
+
+    assert!(!handle(&mut panel, PanelEvent::IntercomBuzzing(None)));
+}
+
+#[test]
+fn a_buzz_wakes_a_sleeping_screen() {
+    let mut panel = panel();
+    panel.screen.sleep();
+
+    let redraw = handle(&mut panel, PanelEvent::IntercomBuzzing(kitchen()));
+
+    assert!(redraw);
+    assert!(!panel.screen.is_asleep());
+    assert_eq!(panel.screen.buzzed_by(), Some("Kitchen"));
+}
+
+#[test]
+fn the_end_of_a_buzzing_does_not_wake_a_sleeping_screen() {
+    let mut panel = panel();
+    panel.screen.sleep();
+
+    handle(&mut panel, PanelEvent::IntercomBuzzing(None));
+
+    assert!(panel.screen.is_asleep());
+}
+
+#[test]
+fn a_tap_while_the_buzz_is_shown_presses_nothing_and_sends_nothing() {
+    let (requests, incoming) = mpsc::channel();
+    let mut panel = Panel {
+        tiles: vec![Tile::new(Widget::Buzz).with_text("Kitchen", "")],
+        screen: Screen::new(2, None),
+        presses: Presses::default(),
+        requests,
+        failures: FailureLog::new(Log::new(10), vec![String::from("first")]),
+    };
+    handle(&mut panel, PanelEvent::IntercomBuzzing(kitchen()));
+
+    handle(&mut panel, PanelEvent::Press { x: 100.0, y: 100.0 });
+    handle(&mut panel, PanelEvent::Release { x: 100.0, y: 100.0 });
+
+    // the buzz tile is under the buzz screen, and must not start a buzz of its own
+    assert!(incoming.try_recv().is_err());
+}
+
+#[test]
+fn a_buzz_tile_asks_to_start_and_to_stop_like_an_intercom_tile() {
+    let (requests, incoming) = mpsc::channel();
+    let mut panel = Panel {
+        tiles: vec![Tile::new(Widget::Buzz).with_text("Kitchen", "")],
+        screen: Screen::new(2, None),
+        presses: Presses::default(),
+        requests,
+        failures: FailureLog::new(Log::new(10), vec![String::from("first")]),
+    };
+
+    handle(&mut panel, PanelEvent::Press { x: 100.0, y: 100.0 });
+    handle(&mut panel, PanelEvent::Release { x: 100.0, y: 100.0 });
+
+    assert_eq!(
+        incoming.try_recv(),
+        Ok(TileRequest::StartTalking { tile_index: 0 })
+    );
+    assert_eq!(
+        incoming.try_recv(),
+        Ok(TileRequest::StopTalking { tile_index: 0 })
+    );
+}

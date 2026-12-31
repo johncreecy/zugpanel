@@ -110,13 +110,20 @@ pub trait TargetAction: Send {
     fn set_target(&self, target: f64) -> Result<Option<f64>, String>;
 }
 
-/// Something an intercom tile can do while a finger is held on it
+/// Something an intercom or buzz tile can do while a finger is held on it
 pub trait TalkAction: Send {
-    /// Starts sending what the microphone hears, until `stop` is called
+    /// Starts sending what the microphone hears, or the buzz, until `stop` is called
     fn start(&self) -> Result<(), String>;
 
     /// Stops sending, a stop that was not started first does nothing
     fn stop(&self);
+
+    /// Whether it goes on for the hold over after the finger came up
+    /// Talking does, so a finger the touch screen loses for a moment does not cut it
+    /// A buzz does not, it stops as soon as the finger is up
+    fn lingers(&self) -> bool {
+        true
+    }
 }
 
 /// Something a tile asks for, done on a background thread
@@ -153,6 +160,8 @@ pub enum PanelEvent {
     },
     /// Sound from another panel started playing, or the last of it ended
     IntercomReceiving(bool),
+    /// Another panel is buzzing this one, with its name, or `None` when the buzzing stopped
+    IntercomBuzzing(Option<String>),
     /// The talking of an intercom tile ended, after the finger had been up for the hold over
     IntercomTalkEnded { tile_index: usize },
     /// Something went wrong with the intercom, in words for the log
@@ -311,7 +320,17 @@ pub fn run_tile_actions_with_hold_over(
                     {
                         return;
                     }
-                    ending = Some((tile_index, Instant::now() + talk_hold_over));
+
+                    // a buzz stops at once, only talking waits to see if the finger comes back
+                    let lingers = match talks.get(tile_index) {
+                        Some(Some(action)) => action.lingers(),
+                        _ => true,
+                    };
+                    if lingers {
+                        ending = Some((tile_index, Instant::now() + talk_hold_over));
+                    } else if !end_talking(&talks, tile_index, &events) {
+                        return;
+                    }
                     continue;
                 }
                 TileRequest::Toggle { tile_index } => PanelEvent::ToggleFinished {

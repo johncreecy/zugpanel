@@ -501,6 +501,8 @@ type Talks = Vec<Option<Box<dyn TalkAction>>>;
 struct FakeTalk {
     told: Told,
     start_result: Result<(), String>,
+    // false for a buzz, which does not wait out the hold over
+    lingers: bool,
 }
 
 impl TalkAction for FakeTalk {
@@ -516,13 +518,22 @@ impl TalkAction for FakeTalk {
             told.push(String::from("stop"));
         }
     }
+
+    fn lingers(&self) -> bool {
+        self.lingers
+    }
 }
 
 fn one_talk(start_result: Result<(), String>) -> (Talks, Told) {
+    one_action(start_result, true)
+}
+
+fn one_action(start_result: Result<(), String>, lingers: bool) -> (Talks, Told) {
     let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let action = FakeTalk {
         told: std::sync::Arc::clone(&told),
         start_result,
+        lingers,
     };
     (vec![None, Some(Box::new(action))], told)
 }
@@ -721,4 +732,49 @@ fn a_tile_with_nothing_to_talk_to_is_a_problem_for_the_log() {
         next_event(&events),
         PanelEvent::IntercomProblem(_)
     ));
+}
+
+#[test]
+fn a_buzz_stops_at_once_and_does_not_wait_for_the_hold_over() {
+    let (events_sender, events) = mpsc::channel();
+    let (buzzes, told) = one_action(Ok(()), false);
+    // a hold over of a minute, a talk would wait all of it
+    let requests = run_tile_actions_with_hold_over(
+        Vec::new(),
+        Vec::new(),
+        buzzes,
+        Duration::from_secs(60),
+        events_sender,
+    );
+
+    ask(&requests, TileRequest::StartTalking { tile_index: 1 });
+    ask(&requests, TileRequest::StopTalking { tile_index: 1 });
+
+    assert!(matches!(
+        next_event(&events),
+        PanelEvent::IntercomTalkEnded { tile_index: 1 }
+    ));
+    assert_eq!(what_was_told(&told), ["start", "stop"]);
+}
+
+#[test]
+fn a_finger_that_comes_back_on_a_buzz_tile_starts_a_new_buzz() {
+    let (events_sender, events) = mpsc::channel();
+    let (buzzes, told) = one_action(Ok(()), false);
+    let requests = run_tile_actions_with_hold_over(
+        Vec::new(),
+        Vec::new(),
+        buzzes,
+        Duration::from_secs(60),
+        events_sender,
+    );
+
+    ask(&requests, TileRequest::StartTalking { tile_index: 1 });
+    ask(&requests, TileRequest::StopTalking { tile_index: 1 });
+    ask(&requests, TileRequest::StartTalking { tile_index: 1 });
+    ask(&requests, TileRequest::StopTalking { tile_index: 1 });
+
+    next_event(&events);
+    next_event(&events);
+    assert_eq!(what_was_told(&told), ["start", "stop", "start", "stop"]);
 }

@@ -12,7 +12,7 @@ use zugpanel_engine::{GraphOptions, History, Scale, Theme, Tile, Widget, tiles_p
 use zugpanel_homeassistant::{
     HomeAssistantLock, HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle,
 };
-use zugpanel_intercom::{DEFAULT_PORT, IntercomSettings};
+use zugpanel_intercom::{DEFAULT_PORT, IntercomSettings, MOST_NAME_BYTES};
 use zugpanel_ntfy::NtfySource;
 use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
@@ -100,8 +100,10 @@ pub struct Config {
     pub actions: Vec<Option<Box<dyn ToggleAction>>>,
     /// What the buttons of the tile do, `None` for a tile that is not a thermostat
     pub target_actions: Vec<Option<Box<dyn TargetAction>>>,
-    /// The panel an intercom tile talks to, `None` for a tile that is not an intercom
+    /// The panel an intercom or buzz tile talks to, `None` for a tile that is neither
     pub tile_peers: Vec<Option<SocketAddr>>,
+    /// `true` for a buzz tile, which sends a buzz and no sound, one entry per tile like `tile_peers`
+    pub tile_buzzes: Vec<bool>,
     /// `None` when the file has no intercom tile and no intercom block
     pub intercom: Option<IntercomSettings>,
 }
@@ -277,6 +279,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     let mut actions = Vec::new();
     let mut target_actions = Vec::new();
     let mut tile_peers = Vec::new();
+    let mut tile_buzzes = Vec::new();
 
     for (tile_index, (page_index, tile)) in tiles.iter().enumerate() {
         let tile_number = tile_index + 1;
@@ -330,6 +333,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         actions.push(action);
 
         tile_peers.push(build_peer(&describe_tile(tile_number, tile), tile)?);
+        tile_buzzes.push(matches!(tile.widget, FileWidget::Buzz));
 
         let target_action = build_target_action(
             tile_number,
@@ -361,6 +365,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         actions,
         target_actions,
         tile_peers,
+        tile_buzzes,
         intercom,
     })
 }
@@ -529,14 +534,16 @@ fn build_display(file_display: Option<&FileDisplay>) -> Result<DisplayConfig, St
     })
 }
 
-// The panel an intercom tile talks to, None for every other tile
+// The panel an intercom or buzz tile talks to, None for every other tile
 fn build_peer(tile_name: &str, tile: &FileTile) -> Result<Option<SocketAddr>, String> {
-    if !matches!(tile.widget, FileWidget::Intercom) {
-        return Ok(None);
-    }
+    let kind = match tile.widget {
+        FileWidget::Intercom => "an intercom",
+        FileWidget::Buzz => "a buzz",
+        _ => return Ok(None),
+    };
 
     let Some(peer) = &tile.peer else {
-        let message = format!("{tile_name}: an intercom tile needs a peer, like 192.168.1.50");
+        let message = format!("{tile_name}: {kind} tile needs a peer, like 192.168.1.50");
         return Err(message);
     };
 
@@ -575,6 +582,7 @@ fn build_intercom(
 
     let mut listen = SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT));
     let mut device = None;
+    let mut name = None;
     // sound is played from the panels the tiles talk to, and from any the file adds
     let mut allowed: Vec<IpAddr> = peers.iter().map(SocketAddr::ip).collect();
 
@@ -606,6 +614,10 @@ fn build_intercom(
             Some(name) => device = Some(name.trim().to_string()),
             None => {}
         }
+
+        if let Some(text) = &file_intercom.name {
+            name = Some(check_buzz_name(text)?);
+        }
     }
 
     allowed.sort();
@@ -620,7 +632,31 @@ fn build_intercom(
         listen,
         allowed,
         device.as_deref(),
+        name,
     )))
+}
+
+// The name a buzz carries, which is drawn on the screen of the panel that is buzzed
+fn check_buzz_name(text: &str) -> Result<String, String> {
+    let name = text.trim();
+
+    if name.is_empty() {
+        return Err(String::from(
+            "intercom name must not be empty, leave it out to use the name of the machine",
+        ));
+    }
+    if name.len() > MOST_NAME_BYTES {
+        return Err(format!(
+            "intercom name \"{name}\" is too long, use at most {MOST_NAME_BYTES} bytes"
+        ));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(String::from(
+            "intercom name must be plain text, with no control characters",
+        ));
+    }
+
+    Ok(name.to_string())
 }
 
 // The dark theme, with the colors the file names changed
@@ -715,9 +751,10 @@ fn build_widget(
         return Err(message);
     }
 
-    if tile.peer.is_some() && !matches!(tile.widget, FileWidget::Intercom) {
-        let message =
-            format!("{tile_name}: peer is for an intercom tile, it needs widget: intercom");
+    if tile.peer.is_some() && !matches!(tile.widget, FileWidget::Intercom | FileWidget::Buzz) {
+        let message = format!(
+            "{tile_name}: peer is for an intercom or buzz tile, it needs widget: intercom or widget: buzz"
+        );
         return Err(message);
     }
 
@@ -845,6 +882,14 @@ fn build_widget(
             }
 
             Ok(Widget::Intercom)
+        }
+        FileWidget::Buzz => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Buzz)
         }
         FileWidget::ScreenInfo => {
             if tile.graph.is_some() {
@@ -1153,6 +1198,7 @@ fn build_source(
         FileWidget::Text => return build_panel_source(&tile_name, tile, "text"),
         FileWidget::Sleep => return build_panel_source(&tile_name, tile, "sleep"),
         FileWidget::Intercom => return build_panel_source(&tile_name, tile, "intercom"),
+        FileWidget::Buzz => return build_panel_source(&tile_name, tile, "buzz"),
         FileWidget::ScreenInfo => return build_panel_source(&tile_name, tile, "screen"),
         FileWidget::Clock => return build_panel_source(&tile_name, tile, "clock"),
         _ => {}
@@ -1392,6 +1438,8 @@ struct FileIntercom {
     allow: Option<Vec<String>>,
     // the sound device for arecord and aplay, like plughw:1,0, the default device when it is left out
     device: Option<String>,
+    // the name this panel gives when it buzzes another, the name of the machine when it is left out
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1508,6 +1556,7 @@ enum FileWidget {
     Text,
     Sleep,
     Intercom,
+    Buzz,
     #[serde(rename = "screen")]
     ScreenInfo,
     Clock,
@@ -1558,6 +1607,6 @@ struct FileTile {
     step: Option<f64>,
     // a text tile only, what it says
     text: Option<String>,
-    // an intercom tile only, the panel it talks to, like 192.168.1.50 or 192.168.1.50:5004
+    // an intercom or buzz tile only, the panel it talks to, like 192.168.1.50 or 192.168.1.50:5004
     peer: Option<String>,
 }

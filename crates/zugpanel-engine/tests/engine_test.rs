@@ -2331,3 +2331,159 @@ fn a_pressed_intercom_tile_is_drawn_on_a_lighter_card() {
 
     assert!(drawn_with_card_pressed(&tile));
 }
+
+// ---------------------------------------------------------------------------
+// buzz
+// ---------------------------------------------------------------------------
+
+fn buzz_tile() -> Tile {
+    Tile::new(Widget::Buzz).with_text("Kitchen", "")
+}
+
+fn buzz_screen_color() -> tiny_skia::Color {
+    tiny_skia::Color::from_rgba8(255, 190, 60, 255)
+}
+
+#[test]
+fn a_finger_on_a_buzz_tile_starts_and_stops_like_one_on_an_intercom_tile() {
+    let mut tiles = [buzz_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+
+    let start = presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    let stop = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    assert_eq!(start, Some(TileRequest::StartTalking { tile_index: 0 }));
+    assert_eq!(stop, Some(TileRequest::StopTalking { tile_index: 0 }));
+}
+
+#[test]
+fn a_buzz_tile_does_not_listen() {
+    let mut tile = buzz_tile();
+
+    assert!(!tile.set_receiving(true));
+}
+
+#[test]
+fn a_pressed_buzz_tile_is_drawn_on_a_lighter_card() {
+    let mut tile = buzz_tile();
+    tile.set_pressed(true);
+
+    assert!(drawn_with_card_pressed(&tile));
+}
+
+#[test]
+fn a_tap_on_the_screen_while_it_is_buzzed_presses_nothing() {
+    let mut tiles = [buzz_tile()];
+    let mut screen = Screen::new(2, None);
+    screen.set_buzzed_by(Some(String::from("Garage")));
+    let mut presses = Presses::default();
+
+    let request = presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    assert_eq!(request, None);
+    assert!(!is_pressed(&tiles, 0));
+}
+
+#[test]
+fn the_screen_says_who_buzzes_and_forgets_it_when_the_buzzing_ends() {
+    let mut screen = Screen::new(2, None);
+
+    assert!(screen.set_buzzed_by(Some(String::from("Garage"))));
+    assert_eq!(screen.buzzed_by(), Some("Garage"));
+    assert!(!screen.set_buzzed_by(Some(String::from("Garage"))));
+    assert!(screen.set_buzzed_by(None));
+    assert_eq!(screen.buzzed_by(), None);
+}
+
+#[test]
+fn a_buzzed_screen_is_all_buzz_color_with_the_words_on_it() {
+    let mut screen = Screen::new(2, None);
+    screen.set_buzzed_by(Some(String::from("Garage")));
+
+    let pixmap = drawn_with(&screen, &[buzz_tile()]);
+
+    let all_pixels = (pixmap.width() * pixmap.height()) as usize;
+    let buzz_color = pixels_with_color(&pixmap, buzz_screen_color());
+    // most of it is the background, and the rest is the letters
+    assert!(
+        buzz_color > all_pixels * 8 / 10,
+        "{buzz_color} of {all_pixels}"
+    );
+    assert!(buzz_color < all_pixels, "no words were drawn");
+}
+
+#[test]
+fn a_buzzed_screen_hides_the_tiles_and_the_nav_bar() {
+    let mut screen = Screen::new(2, page_names(&["One", "Two"]));
+    let normal = pixels_with_color(&drawn_with(&screen, &[buzz_tile()]), buzz_screen_color());
+    screen.set_buzzed_by(Some(String::from("Garage")));
+
+    let buzzed = pixels_with_color(&drawn_with(&screen, &[buzz_tile()]), buzz_screen_color());
+
+    assert_eq!(normal, 0);
+    assert!(buzzed > 0);
+}
+
+#[test]
+fn a_name_as_long_as_a_buzz_may_carry_is_drawn_inside_the_screen() {
+    let mut screen = Screen::new(2, None);
+    screen.set_buzzed_by(Some("W".repeat(32)));
+
+    let pixmap = drawn_with(&screen, &[buzz_tile()]);
+
+    // the widest letters, shrunk to fit, so nothing of it is cut at the left or right edge of the picture
+    let width = pixmap.width() as usize;
+    let background = tiny_skia::Color::from_rgba8(255, 190, 60, 255).to_color_u8();
+    let mut touches_an_edge = false;
+    for (index, pixel) in pixmap.pixels().iter().enumerate() {
+        let column = index % width;
+        let is_letter = pixel.red() != background.red() || pixel.green() != background.green();
+        if is_letter && (column == 0 || column == width - 1) {
+            touches_an_edge = true;
+        }
+    }
+    assert!(!touches_an_edge);
+}
+
+#[test]
+fn a_sleeping_screen_stays_black_even_when_a_name_is_set() {
+    let mut screen = Screen::new(2, None);
+    screen.set_buzzed_by(Some(String::from("Garage")));
+    screen.sleep();
+
+    let pixmap = drawn_with(&screen, &[buzz_tile()]);
+
+    assert_eq!(pixels_with_color(&pixmap, buzz_screen_color()), 0);
+}
+
+#[test]
+fn a_pressed_buzz_or_intercom_tile_is_animating_so_the_window_shows_the_end_soon() {
+    for mut tile in [
+        buzz_tile(),
+        Tile::new(Widget::Intercom).with_text("Kitchen", ""),
+    ] {
+        assert!(!tile.is_animating());
+
+        tile.set_pressed(true);
+        assert!(tile.is_animating());
+
+        tile.set_pressed(false);
+        assert!(!tile.is_animating());
+    }
+}

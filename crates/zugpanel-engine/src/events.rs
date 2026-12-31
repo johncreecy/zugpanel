@@ -112,6 +112,15 @@ pub fn handle_event(
             }
             changed || woke
         }
+        PanelEvent::IntercomBuzzing(name) => {
+            // a sleeping screen is woken, somebody wants this panel
+            let woke = name.is_some() && screen.is_asleep();
+            if woke {
+                screen.wake();
+            }
+
+            screen.set_buzzed_by(name) || woke
+        }
         PanelEvent::IntercomTalkEnded { tile_index } => {
             // the tile stays pressed for the hold over after the finger came up
             // a finger that is down on it again keeps it pressed

@@ -78,6 +78,8 @@ pub enum Widget {
     Sleep,
     /// A button that sends the microphone to another panel for as long as a finger is held on it
     Intercom,
+    /// A button that buzzes another panel for as long as a finger is held on it
+    Buzz,
     /// A screen widget with its size, its pixels, its backlight and the tiles it shows
     ScreenInfo,
     /// The time of day as HH:MM, on the clock and in the time zone of the machine
@@ -161,7 +163,7 @@ pub(crate) fn draw(
             sleep::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
-        Widget::Intercom => {
+        Widget::Intercom | Widget::Buzz => {
             intercom::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }

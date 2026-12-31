@@ -45,7 +45,9 @@ An Armbian 26.11.0 Minimal image did not start on the same board and SD card, on
 | Pi 4 with the 7" DSI touchscreen, same system | the same HAT | the same | the same | played what the other Pi sent, its touch screen lets go of a finger for a moment, see below |
 | Mac window (`zugpanel-mac`), macOS | `ffmpeg` and `ffplay` | a USB microphone | the default output of the Mac | sent to a Pi |
 
-What is not tested: playing sound from a Pi on the Mac, other sound cards, and a Pi 5.
+A buzz tile (push to buzz, a full screen with the name of the sender and a buzzer sound) was tried from one Pi to the other with the same hardware, and worked. The buzzer is made by the panel that receives it, so the one that buzzes needs no sound card.
+
+What is not tested: playing sound or a buzz from a Pi on the Mac, a buzz from the Mac, other sound cards, and a Pi 5.
 
 The sound card starts with its microphone and speaker switched off or very quiet, so a fresh Pi needs the levels below. They are lost at a reboot until `sudo alsactl store` saves them.
 

@@ -1,9 +1,13 @@
-//! Push to talk between panels
+//! Push to talk and push to buzz between panels
 //!
 //! A tile holds a finger down and the microphone of the panel is sent to another panel, which plays it
 //! It is one way at a time, there is no echo cancelling
 //! The sound is recorded and played by arecord and aplay, which ship with Raspberry Pi OS
+//!
+//! A buzz tile sends the name of the panel while it is held, and the other panel makes the buzzer sound
+//! and shows who buzzes, so the panel that buzzes needs no microphone and the other one only a speaker
 
+mod buzz;
 mod listen;
 mod packet;
 mod settings;
@@ -17,21 +21,44 @@ use std::thread;
 
 use zugpanel_data::{PanelEvent, TalkAction};
 
+pub use buzz::{BUZZ_EVERY, BUZZ_HEAD_START, buzz_sound, pieces_to_play};
 pub use packet::{
-    MOST_SOUND_BYTES, Packet, SOUND_BYTES_PER_PACKET, decode, encode_end, encode_sound,
+    MOST_NAME_BYTES, MOST_SOUND_BYTES, Packet, SOUND_BYTES_PER_PACKET, decode, encode_buzz,
+    encode_end, encode_sound,
 };
 pub use settings::{DEFAULT_PORT, IntercomSettings};
 
+use buzz::Buzzer;
 use talk::Talker;
+
+// the name a panel gives when it buzzes, if nothing says another
+const DEFAULT_NAME: &str = "zugpanel";
+
+// what a finger held on a tile is doing
+enum Active {
+    Voice(Talker),
+    Buzz(Buzzer),
+}
+
+impl Active {
+    fn finish(self) {
+        match self {
+            Active::Voice(talker) => talker.finish(),
+            Active::Buzz(buzzer) => buzzer.finish(),
+        }
+    }
+}
 
 // what the listening thread and the talking share
 struct Shared {
     socket: UdpSocket,
     capture_command: Vec<String>,
+    // the name a buzz carries
+    name: String,
     // set while a finger is held on an intercom tile, the panel does not play anything then
     talking: AtomicBool,
-    // the talking that is going on, if one is
-    talker: Mutex<Option<Talker>>,
+    // the talking or buzzing that is going on, if one is
+    talker: Mutex<Option<Active>>,
     events: Sender<PanelEvent>,
 }
 
@@ -68,6 +95,7 @@ impl Intercom {
         let shared = Arc::new(Shared {
             socket,
             capture_command: settings.capture_command,
+            name: settings.name.unwrap_or_else(default_name),
             talking: AtomicBool::new(false),
             talker: Mutex::new(None),
             events: events.clone(),
@@ -100,13 +128,53 @@ impl Intercom {
         Box::new(TalkToPeer {
             shared: Arc::clone(&self.shared),
             peer,
+            buzzes: false,
         })
     }
+
+    /// What a buzz tile does, buzzing the panel at `peer`
+    pub fn buzz_to(&self, peer: SocketAddr) -> Box<dyn TalkAction> {
+        Box::new(TalkToPeer {
+            shared: Arc::clone(&self.shared),
+            peer,
+            buzzes: true,
+        })
+    }
+}
+
+fn default_name() -> String {
+    String::from(DEFAULT_NAME)
+}
+
+/// What every tile does when a finger is held on it, one entry per tile, in the order of the tiles
+///
+/// `peers` and `buzzes` are the ones of the config, a tile with no peer does nothing
+/// Without an intercom, because it did not start, no tile does anything
+pub fn tile_actions(
+    intercom: Option<&Intercom>,
+    peers: &[Option<SocketAddr>],
+    buzzes: &[bool],
+) -> Vec<Option<Box<dyn TalkAction>>> {
+    let mut actions = Vec::new();
+
+    for (tile_index, peer) in peers.iter().enumerate() {
+        let tile_buzzes = buzzes.get(tile_index).copied().unwrap_or(false);
+        let action = match (intercom, peer) {
+            (Some(intercom), Some(peer)) if tile_buzzes => Some(intercom.buzz_to(*peer)),
+            (Some(intercom), Some(peer)) => Some(intercom.talk_to(*peer)),
+            _ => None,
+        };
+        actions.push(action);
+    }
+
+    actions
 }
 
 struct TalkToPeer {
     shared: Arc<Shared>,
     peer: SocketAddr,
+    // a buzz tile, which sends a name and no sound
+    buzzes: bool,
 }
 
 impl TalkAction for TalkToPeer {
@@ -127,7 +195,20 @@ impl TalkAction for TalkToPeer {
             Err(error) => return Err(format!("intercom: could not set up the socket: {error}")),
         };
 
+        // the panel that buzzes plays nothing meanwhile, like one that talks
         self.shared.talking.store(true, Ordering::Relaxed);
+
+        if self.buzzes {
+            let buzzer = Buzzer::start(
+                socket,
+                self.peer,
+                self.shared.name.clone(),
+                self.shared.events.clone(),
+            );
+            *talker = Some(Active::Buzz(buzzer));
+            return Ok(());
+        }
+
         let started = Talker::start(
             &self.shared.capture_command,
             socket,
@@ -136,7 +217,7 @@ impl TalkAction for TalkToPeer {
         );
         match started {
             Ok(started) => {
-                *talker = Some(started);
+                *talker = Some(Active::Voice(started));
                 Ok(())
             }
             Err(message) => {
@@ -157,5 +238,10 @@ impl TalkAction for TalkToPeer {
             talking.finish();
         }
         self.shared.talking.store(false, Ordering::Relaxed);
+    }
+
+    // a buzz stops with the finger, talking waits a moment in case the finger comes back
+    fn lingers(&self) -> bool {
+        !self.buzzes
     }
 }

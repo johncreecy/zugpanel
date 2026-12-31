@@ -268,9 +268,9 @@ impl Tile {
         matches!(self.widget, Widget::Toggle | Widget::Lock)
     }
 
-    /// Whether holding a finger on this tile sends the microphone to another panel
+    /// Whether holding a finger on this tile sends the microphone, or a buzz, to another panel
     pub fn is_talk(&self) -> bool {
-        self.widget == Widget::Intercom
+        matches!(self.widget, Widget::Intercom | Widget::Buzz)
     }
 
     /// Whether tapping this tile puts the screen to sleep
@@ -281,7 +281,7 @@ impl Tile {
     /// Tells an intercom tile that sound from another panel is playing, or that it has ended
     /// Gives true when that changes what the tile shows
     pub fn set_receiving(&mut self, receiving: bool) -> bool {
-        let changed = self.is_talk() && self.receiving != receiving;
+        let changed = self.widget == Widget::Intercom && self.receiving != receiving;
         if changed {
             self.receiving = receiving;
         }
@@ -494,7 +494,8 @@ impl Tile {
 
     /// Whether the tile changes by itself over time, so the screen has to be redrawn often
     pub fn is_animating(&self) -> bool {
-        self.toggle_started.is_some()
+        // a talk or buzz tile stays pressed until its end is told, a window that looks often shows that quickly
+        self.toggle_started.is_some() || (self.is_talk() && self.pressed)
     }
 
     /// Shows why a toggle did not work, until the next answer from the source

@@ -15,7 +15,7 @@ use crate::packet::{SOUND_BYTES_PER_PACKET, encode_end, encode_sound};
 const MOST_PACKETS_FOR_ONE_TALK: u32 = 3_000;
 
 // the end of the talking is sent a few times, one lost packet would leave the other panel waiting
-const END_PACKETS: u32 = 3;
+pub(crate) const END_PACKETS: u32 = 3;
 
 /// One talking, from a finger going down to it coming up
 pub(crate) struct Talker {

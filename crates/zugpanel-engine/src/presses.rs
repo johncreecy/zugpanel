@@ -88,6 +88,12 @@ impl Presses {
             return None;
         }
 
+        // a tap on the buzz screen does nothing, the tiles under it are not shown and must not be pressed
+        if screen.buzzed_by().is_some() {
+            self.target = Some(Target::Woke);
+            return None;
+        }
+
         let (x, y) = screen.to_layout(x, y);
 
         if let Some(tab) = screen.tab_at(x, y) {

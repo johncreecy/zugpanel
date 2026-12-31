@@ -5,12 +5,12 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use zugpanel_config::{load, metrics_device_name};
-use zugpanel_data::{FailureLog, Log, PanelEvent, TalkAction, poll_data_sources, run_tile_actions};
+use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, ClockInfo, FrameStats, LOG_LINES_SHOWN, PageRotation, Presses, Screen,
     TextRenderer, Tile, Uptime, Widget, handle_event, render,
 };
-use zugpanel_intercom::Intercom;
+use zugpanel_intercom::{Intercom, tile_actions};
 use zugpanel_mac::Mouse;
 use zugpanel_metrics::Metrics;
 
@@ -65,24 +65,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     // the intercom of the Mac uses ffmpeg and ffplay, a problem of it is shown in the log
     let intercom = match config.intercom {
-        Some(settings) => match Intercom::start(settings, events_sender.clone()) {
-            Ok(intercom) => Some(intercom),
-            Err(message) => {
-                eprintln!("{message}");
-                failures.log().error(message);
-                None
+        Some(mut settings) => {
+            // a buzz says which panel it is from, the name of the machine when the config has none
+            let name = metrics_device_name(settings.name.as_deref(), None);
+            settings.name = Some(name);
+
+            match Intercom::start(settings, events_sender.clone()) {
+                Ok(intercom) => Some(intercom),
+                Err(message) => {
+                    eprintln!("{message}");
+                    failures.log().error(message);
+                    None
+                }
             }
-        },
+        }
         None => None,
     };
-    let mut talk_actions: Vec<Option<Box<dyn TalkAction>>> = Vec::new();
-    for peer in &config.tile_peers {
-        let action = match (&intercom, peer) {
-            (Some(intercom), Some(peer)) => Some(intercom.talk_to(*peer)),
-            _ => None,
-        };
-        talk_actions.push(action);
-    }
+    let talk_actions = tile_actions(intercom.as_ref(), &config.tile_peers, &config.tile_buzzes);
     let tile_requests = run_tile_actions(
         config.actions,
         config.target_actions,

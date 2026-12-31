@@ -7,12 +7,12 @@ mod frame;
 
 use frame::{FrameDrawer, LiveTiles};
 use zugpanel_config::{check_file, config_path, load, metrics_device_name};
-use zugpanel_data::{FailureLog, Log, PanelEvent, TalkAction, poll_data_sources, run_tile_actions};
+use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, IdleSleep, PageRotation, Presses, Screen, TextRenderer, Theme, Tile,
     Uptime, Widget, handle_event, render_config_error,
 };
-use zugpanel_intercom::Intercom;
+use zugpanel_intercom::{Intercom, tile_actions};
 use zugpanel_linuxfb::{
     Action, Backlight, Framebuffer, HELP, Touch, parse_arguments, read_hostname,
     wait_for_a_config_that_loads, watch_config,
@@ -153,25 +153,23 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     // the panel listens for other panels, and a tile that has a peer talks to it
     let intercom = match config.intercom {
-        Some(settings) => match Intercom::start(settings, events_sender.clone()) {
-            Ok(intercom) => Some(intercom),
-            Err(message) => {
-                eprintln!("{message}");
-                failures.log().error(message);
-                None
+        Some(mut settings) => {
+            // a buzz says which panel it is from, the name of the machine when the config has none
+            let name = metrics_device_name(settings.name.as_deref(), read_hostname().as_deref());
+            settings.name = Some(name);
+
+            match Intercom::start(settings, events_sender.clone()) {
+                Ok(intercom) => Some(intercom),
+                Err(message) => {
+                    eprintln!("{message}");
+                    failures.log().error(message);
+                    None
+                }
             }
-        },
+        }
         None => None,
     };
-    let mut talk_actions: Vec<Option<Box<dyn TalkAction>>> = Vec::new();
-    for peer in &config.tile_peers {
-        let action = match (&intercom, peer) {
-            (Some(intercom), Some(peer)) => Some(intercom.talk_to(*peer)),
-            _ => None,
-        };
-        talk_actions.push(action);
-    }
-
+    let talk_actions = tile_actions(intercom.as_ref(), &config.tile_peers, &config.tile_buzzes);
     let tile_requests = run_tile_actions(
         config.actions,
         config.target_actions,
@@ -271,9 +269,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 idle_sleep.restart(Instant::now());
             }
 
-            // sound from another panel wakes a sleeping screen, it must stay awake for a whole idle time
+            // sound or a buzz from another panel wakes a sleeping screen, it must stay awake for a whole idle time
             // or the screen would go back to sleep in the same turn of this loop
-            if matches!(event, PanelEvent::IntercomReceiving(_)) {
+            if matches!(
+                event,
+                PanelEvent::IntercomReceiving(_) | PanelEvent::IntercomBuzzing(_)
+            ) {
                 idle_sleep.restart(Instant::now());
             }
 

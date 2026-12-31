@@ -1,5 +1,6 @@
 use tiny_skia::{Pixmap, Rect};
 
+use super::Widget;
 use super::fit::fit_text;
 use super::{LABEL_FONT_SIZE, TILE_PADDING, VALUE_TOP_OFFSET};
 use crate::{TextRenderer, Theme, Tile};
@@ -22,12 +23,23 @@ pub(super) fn draw(
     text_renderer.draw(pixmap, &title, text_left, top, LABEL_FONT_SIZE, theme.text);
 
     // what is being done is in the color of an on switch, the hint is quiet
+    let buzzes = tile.widget == Widget::Buzz;
     let (words, color) = if tile.pressed {
-        ("Talking...", theme.toggle_on)
+        (
+            if buzzes { "Buzzing..." } else { "Talking..." },
+            theme.toggle_on,
+        )
     } else if tile.receiving {
         ("Listening...", theme.toggle_on)
     } else {
-        ("Hold to talk", theme.text_muted)
+        (
+            if buzzes {
+                "Hold to buzz"
+            } else {
+                "Hold to talk"
+            },
+            theme.text_muted,
+        )
     };
 
     let state = fit_text(text_renderer, words, STATE_FONT_SIZE, room_for_text);

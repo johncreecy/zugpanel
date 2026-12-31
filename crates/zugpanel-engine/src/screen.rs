@@ -65,6 +65,8 @@ pub struct Screen {
     next_page_in: Option<Duration>,
     // a sleeping screen is drawn black, the next tap wakes it
     asleep: bool,
+    // the name of the panel that is buzzing this one, drawn over everything while it buzzes
+    buzzed_by: Option<String>,
 }
 
 impl Screen {
@@ -96,6 +98,7 @@ impl Screen {
             pressed_tab: None,
             next_page_in: None,
             asleep: false,
+            buzzed_by: None,
         };
         screen.arrange();
 
@@ -231,6 +234,18 @@ impl Screen {
 
     pub fn wake(&mut self) {
         self.asleep = false;
+    }
+
+    /// Who is buzzing this panel, `None` when nobody is, while somebody is the screen shows only that
+    pub fn buzzed_by(&self) -> Option<&str> {
+        self.buzzed_by.as_deref()
+    }
+
+    /// Tells the screen who buzzes it, or that the buzzing is over, gives true when that changes what is shown
+    pub fn set_buzzed_by(&mut self, name: Option<String>) -> bool {
+        let changed = self.buzzed_by != name;
+        self.buzzed_by = name;
+        changed
     }
 
     /// The names of the pages, `None` when there is no nav bar

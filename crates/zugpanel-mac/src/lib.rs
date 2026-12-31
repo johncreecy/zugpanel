@@ -47,6 +47,8 @@ struct App {
     animating: Rc<Cell<bool>>,
     cursor: (f64, f64),
     display: Option<Display>,
+    // when the window was last drawn, the next draw is due a redraw interval after it
+    last_drawn_at: Instant,
 }
 
 /// Opens the window and draws it until it is closed
@@ -73,6 +75,7 @@ pub fn run(
         animating,
         cursor: (0.0, 0.0),
         display: None,
+        last_drawn_at: Instant::now(),
     };
     event_loop.run_app(&mut app)?;
     Ok(())
@@ -101,6 +104,8 @@ impl App {
     }
 
     fn render(&mut self) {
+        self.last_drawn_at = Instant::now();
+
         let Some(display) = self.display.as_mut() else {
             return;
         };
@@ -154,13 +159,14 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        //  wait until the next redraw
+        // wait until the next redraw, counted from the last one
+        // counting from now would push it back every time the mouse moves, and the window would not change
         let wait = if self.animating.get() {
             ANIMATION_INTERVAL
         } else {
             self.redraw_interval
         };
-        event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + wait));
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.last_drawn_at + wait));
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {

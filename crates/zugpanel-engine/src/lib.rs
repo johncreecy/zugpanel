@@ -1,4 +1,5 @@
 mod build_id;
+mod buzz_screen;
 mod error_screen;
 mod events;
 mod frame_stats;
@@ -216,6 +217,7 @@ pub(crate) fn target_button_at(
 }
 
 /// Draws the nav bar, if there is one, and the tiles of the page that is shown
+/// While another panel buzzes this one it draws that in place of all of it
 pub fn render(
     width: u32,
     height: u32,
@@ -229,6 +231,11 @@ pub fn render(
         let mut pixmap = Pixmap::new(width, height)?;
         pixmap.fill(Color::BLACK);
         return Some(pixmap);
+    }
+
+    // another panel is buzzing this one, that is all the screen shows until it stops
+    if let Some(name) = screen.buzzed_by() {
+        return buzz_screen::render_buzz(width, height, text_renderer, name);
     }
 
     // a narrow screen is drawn at its own size, everything in the layout is made smaller as it is drawn

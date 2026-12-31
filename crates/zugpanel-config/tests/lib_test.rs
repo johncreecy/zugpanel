@@ -3155,7 +3155,7 @@ fn a_peer_on_a_tile_that_is_not_an_intercom_is_an_error() {
     let message = error_from(&yaml_text, TOKEN);
 
     assert!(
-        message.contains("peer is for an intercom tile"),
+        message.contains("peer is for an intercom or buzz tile"),
         "{message}"
     );
 }
@@ -3205,4 +3205,145 @@ fn an_intercom_block_with_an_unknown_key_is_an_error() {
     let message = error_from(&yaml_text, TOKEN);
 
     assert!(message.contains("volume"), "{message}");
+}
+
+// ---------------------------------------------------------------------------
+// buzz
+// ---------------------------------------------------------------------------
+
+fn config_with_buzz_tile(extra_tile_lines: &str, top_level: &str) -> String {
+    format!(
+        "version: \"1\"\n{top_level}\ntiles:\n  - label: Kitchen\n    widget: buzz\n{extra_tile_lines}\n"
+    )
+}
+
+#[test]
+fn a_buzz_tile_has_a_peer_and_no_source_and_buzzes() {
+    let yaml_text = config_with_buzz_tile("    peer: 192.168.1.50", "");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Buzz]);
+    assert_eq!(config.actions.len(), 1);
+    assert_eq!(config.tile_buzzes, [true]);
+    let peer = config.tile_peers[0].map(|peer| peer.to_string());
+    assert_eq!(peer.as_deref(), Some("192.168.1.50:5004"));
+}
+
+#[test]
+fn an_intercom_tile_does_not_buzz() {
+    let yaml_text = config_with_intercom_tile("    peer: 192.168.1.50", "");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.tile_buzzes, [false]);
+}
+
+#[test]
+fn a_buzz_tile_without_a_peer_is_an_error() {
+    let message = error_from(&config_with_buzz_tile("", ""), TOKEN);
+
+    assert!(message.contains("a buzz tile needs a peer"), "{message}");
+}
+
+#[test]
+fn the_peer_of_a_buzz_tile_that_is_a_name_is_an_error_that_says_to_use_a_number() {
+    let message = error_from(&config_with_buzz_tile("    peer: kitchen.lan", ""), TOKEN);
+
+    assert!(message.contains("is not an address"), "{message}");
+}
+
+#[test]
+fn a_buzz_tile_has_no_source_or_entity() {
+    let yaml_text = config_with_buzz_tile("    peer: 192.168.1.50\n    entity: light.example", "");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("a buzz tile has no entity"), "{message}");
+}
+
+#[test]
+fn a_panel_with_only_a_buzz_tile_listens_for_the_buzzes_of_its_peer() {
+    let yaml_text = config_with_buzz_tile("    peer: 192.168.1.50", "");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let Some(intercom) = config.intercom else {
+        panic!("a buzz tile has no intercom to start");
+    };
+    assert_eq!(intercom.listen.port(), 5004);
+    let allowed: Vec<String> = intercom.allowed.iter().map(ToString::to_string).collect();
+    assert_eq!(allowed, ["192.168.1.50"]);
+    assert_eq!(intercom.name, None);
+}
+
+#[test]
+fn the_name_of_the_panel_is_the_one_the_intercom_block_gives() {
+    let yaml_text = config_with_buzz_tile("    peer: 192.168.1.50", "intercom:\n  name: Garage");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let name = config.intercom.and_then(|intercom| intercom.name);
+    assert_eq!(name.as_deref(), Some("Garage"));
+}
+
+#[test]
+fn the_name_of_the_panel_may_have_spaces_and_is_trimmed() {
+    let yaml_text = config_with_buzz_tile(
+        "    peer: 192.168.1.50",
+        "intercom:\n  name: \"  Back door  \"",
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let name = config.intercom.and_then(|intercom| intercom.name);
+    assert_eq!(name.as_deref(), Some("Back door"));
+}
+
+#[test]
+fn a_panel_that_only_receives_buzzes_has_an_intercom_block_with_who_may_buzz_it() {
+    let yaml_text = String::from(
+        "version: \"1\"\nintercom:\n  allow: [192.168.1.60]\n  device: plughw:1,0\ntiles:\n  - label: Time\n    widget: clock\n",
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let Some(intercom) = config.intercom else {
+        panic!("the intercom block was not used");
+    };
+    assert_eq!(intercom.allowed.len(), 1);
+    assert_eq!(config.tile_buzzes, [false]);
+}
+
+#[test]
+fn a_name_that_is_empty_too_long_or_not_plain_text_is_an_error() {
+    let empty = config_with_buzz_tile("    peer: 192.168.1.50", "intercom:\n  name: \"  \"");
+    let long_name = "k".repeat(33);
+    let long = config_with_buzz_tile(
+        "    peer: 192.168.1.50",
+        &format!("intercom:\n  name: {long_name}"),
+    );
+    let control = config_with_buzz_tile(
+        "    peer: 192.168.1.50",
+        "intercom:\n  name: \"Kit\\nchen\"",
+    );
+
+    assert!(error_from(&empty, TOKEN).contains("intercom name must not be empty"));
+    assert!(error_from(&long, TOKEN).contains("is too long"));
+    assert!(error_from(&control, TOKEN).contains("plain text"));
+}
+
+#[test]
+fn a_buzz_tile_takes_no_graph_options() {
+    let yaml_text = config_with_buzz_tile(
+        "    peer: 192.168.1.50\n    graph:\n      history: local",
+        "",
+    );
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(
+        message.contains("graph options need widget: graph"),
+        "{message}"
+    );
 }

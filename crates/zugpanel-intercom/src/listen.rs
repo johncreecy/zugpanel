@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use zugpanel_data::PanelEvent;
 
+use crate::buzz::{buzz_sound, pieces_to_play};
 use crate::packet::{MOST_SOUND_BYTES, Packet, decode};
 
 // how often the loop looks at the clock when no packet comes, the socket gives up waiting this often
@@ -14,6 +15,10 @@ pub(crate) const LOOK_AT_THE_CLOCK_EVERY: Duration = Duration::from_millis(200);
 
 // the talking has ended when nothing came for this long, the end packet may have been lost
 const SILENCE_THAT_ENDS_THE_TALKING: Duration = Duration::from_millis(600);
+
+// the buzzing has ended when no buzz came for this long, buzzes come every 100 milliseconds
+// the end packet is what normally ends it, this is for when it was lost
+const SILENCE_THAT_ENDS_THE_BUZZING: Duration = Duration::from_millis(350);
 
 // how long the speaker may take to play what it has left, a speaker that hangs is killed after it
 const SPEAKER_MAY_TAKE_TO_FINISH: Duration = Duration::from_secs(2);
@@ -25,7 +30,27 @@ struct Player {
     last_sound_at: Instant,
 }
 
-/// Plays what other panels say, until the program ends
+// another panel is buzzing this one
+struct Buzzing {
+    // None when the speaker could not be started, the screen still shows who is buzzing
+    speaker: Option<Player>,
+    started_at: Instant,
+    last_buzz_at: Instant,
+    // how many pieces of the buzzer sound the speaker was given
+    pieces_played: u32,
+}
+
+// everything the listening keeps between packets
+struct Listening {
+    voice: Option<Player>,
+    // set when the speaker could not be started or stopped working, the time of the latest packet since
+    // a talking that goes on is not tried again for every packet, that would be 50 tries and 50 log lines a second
+    gave_up: Option<Instant>,
+    buzzing: Option<Buzzing>,
+    buzz_sound: Vec<u8>,
+}
+
+/// Plays what other panels say, and buzzes when they buzz, until the program ends
 ///
 /// Only packets from `allowed` addresses are played, and none while this panel is talking itself,
 /// there is no echo cancelling, so two ways at once would only whistle
@@ -37,10 +62,12 @@ pub(crate) fn listen(
     events: &Sender<PanelEvent>,
 ) {
     let mut packet_bytes = [0u8; MOST_SOUND_BYTES + 64];
-    let mut player: Option<Player> = None;
-    // set when the speaker could not be started or stopped working, the time of the latest packet since
-    // a talking that goes on is not tried again for every packet, that would be 50 tries and 50 log lines a second
-    let mut gave_up: Option<Instant> = None;
+    let mut listening = Listening {
+        voice: None,
+        gave_up: None,
+        buzzing: None,
+        buzz_sound: buzz_sound(),
+    };
 
     loop {
         match socket.recv_from(&mut packet_bytes) {
@@ -52,7 +79,7 @@ pub(crate) fn listen(
                     && known_sender
                     && !talking.load(Ordering::Relaxed)
                 {
-                    handle_packet(packet, &mut player, &mut gave_up, playback_command, events);
+                    handle_packet(packet, &mut listening, playback_command, events);
                 }
             }
             Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
@@ -64,64 +91,151 @@ pub(crate) fn listen(
             }
         }
 
-        let silent_for_too_long = player
-            .as_ref()
-            .is_some_and(|player| player.last_sound_at.elapsed() > SILENCE_THAT_ENDS_THE_TALKING);
-        if silent_for_too_long || talking.load(Ordering::Relaxed) {
-            end_playing(&mut player, events);
+        let talking_now = talking.load(Ordering::Relaxed);
+        if talking_now || voice_has_gone_silent(&listening.voice) {
+            end_playing(&mut listening.voice, events);
         }
+        if talking_now || buzzing_has_gone_silent(&listening.buzzing) {
+            stop_buzzing(&mut listening.buzzing, events);
+        }
+    }
+}
+
+fn voice_has_gone_silent(voice: &Option<Player>) -> bool {
+    match voice {
+        Some(player) => player.last_sound_at.elapsed() > SILENCE_THAT_ENDS_THE_TALKING,
+        None => false,
+    }
+}
+
+fn buzzing_has_gone_silent(buzzing: &Option<Buzzing>) -> bool {
+    match buzzing {
+        Some(buzzing) => buzzing.last_buzz_at.elapsed() > SILENCE_THAT_ENDS_THE_BUZZING,
+        None => false,
     }
 }
 
 fn handle_packet(
     packet: Packet<'_>,
-    player: &mut Option<Player>,
-    gave_up: &mut Option<Instant>,
+    listening: &mut Listening,
     playback_command: &[String],
     events: &Sender<PanelEvent>,
 ) {
     match packet {
         Packet::End => {
-            *gave_up = None;
-            end_playing(player, events);
+            listening.gave_up = None;
+            end_playing(&mut listening.voice, events);
+            stop_buzzing(&mut listening.buzzing, events);
         }
-        Packet::Sound(sound) => {
-            if player.is_none() {
-                // the same talking as when the speaker failed, which has not been quiet for long
-                if let Some(latest) = *gave_up {
-                    if latest.elapsed() <= SILENCE_THAT_ENDS_THE_TALKING {
-                        *gave_up = Some(Instant::now());
-                        return;
-                    }
-                    *gave_up = None;
-                }
+        Packet::Buzz(name) => handle_buzz(name, listening, playback_command, events),
+        Packet::Sound(sound) => handle_sound(sound, listening, playback_command, events),
+    }
+}
 
-                match start_player(playback_command) {
-                    Ok(started) => {
-                        *player = Some(started);
-                        let _ = events.send(PanelEvent::IntercomReceiving(true));
-                    }
-                    Err(message) => {
-                        *gave_up = Some(Instant::now());
-                        let _ = events.send(PanelEvent::IntercomProblem(message));
-                        return;
-                    }
-                }
-            }
+fn handle_sound(
+    sound: &[u8],
+    listening: &mut Listening,
+    playback_command: &[String],
+    events: &Sender<PanelEvent>,
+) {
+    // a buzz has the speaker, two players on one sound card would only fail
+    if listening.buzzing.is_some() {
+        return;
+    }
 
-            let Some(playing) = player.as_mut() else {
+    if listening.voice.is_none() {
+        // the same talking as when the speaker failed, which has not been quiet for long
+        if let Some(latest) = listening.gave_up {
+            if latest.elapsed() <= SILENCE_THAT_ENDS_THE_TALKING {
+                listening.gave_up = Some(Instant::now());
                 return;
-            };
-            playing.last_sound_at = Instant::now();
-
-            // the speaker program is gone, like when the sound device is busy or missing
-            if playing.sound_to_speaker.write_all(sound).is_err() {
-                let message =
-                    "intercom: the speaker stopped, is the sound device right and not busy?";
-                let _ = events.send(PanelEvent::IntercomProblem(String::from(message)));
-                *gave_up = Some(Instant::now());
-                end_playing(player, events);
             }
+            listening.gave_up = None;
+        }
+
+        match start_player(playback_command) {
+            Ok(started) => {
+                listening.voice = Some(started);
+                let _ = events.send(PanelEvent::IntercomReceiving(true));
+            }
+            Err(message) => {
+                listening.gave_up = Some(Instant::now());
+                let _ = events.send(PanelEvent::IntercomProblem(message));
+                return;
+            }
+        }
+    }
+
+    let Some(playing) = listening.voice.as_mut() else {
+        return;
+    };
+    playing.last_sound_at = Instant::now();
+
+    // the speaker program is gone, like when the sound device is busy or missing
+    if playing.sound_to_speaker.write_all(sound).is_err() {
+        let message = "intercom: the speaker stopped, is the sound device right and not busy?";
+        let _ = events.send(PanelEvent::IntercomProblem(String::from(message)));
+        listening.gave_up = Some(Instant::now());
+        end_playing(&mut listening.voice, events);
+    }
+}
+
+fn handle_buzz(
+    name: &str,
+    listening: &mut Listening,
+    playback_command: &[String],
+    events: &Sender<PanelEvent>,
+) {
+    // somebody is talking to this panel, a buzz would have to share the speaker with them
+    if listening.voice.is_some() {
+        return;
+    }
+
+    if listening.buzzing.is_none() {
+        let speaker = match start_player(playback_command) {
+            Ok(started) => Some(started),
+            Err(message) => {
+                // the screen still says who buzzes, only the sound is missing
+                let _ = events.send(PanelEvent::IntercomProblem(message));
+                None
+            }
+        };
+        let now = Instant::now();
+        listening.buzzing = Some(Buzzing {
+            speaker,
+            started_at: now,
+            last_buzz_at: now,
+            pieces_played: 0,
+        });
+        let _ = events.send(PanelEvent::IntercomBuzzing(Some(name.to_string())));
+    }
+
+    let Some(buzzing) = listening.buzzing.as_mut() else {
+        return;
+    };
+    buzzing.last_buzz_at = Instant::now();
+
+    let pieces = pieces_to_play(buzzing.started_at.elapsed(), buzzing.pieces_played);
+    let mut speaker_stopped = false;
+    if let Some(speaker) = buzzing.speaker.as_mut() {
+        for _ in 0..pieces {
+            if speaker
+                .sound_to_speaker
+                .write_all(&listening.buzz_sound)
+                .is_err()
+            {
+                speaker_stopped = true;
+                break;
+            }
+            buzzing.pieces_played += 1;
+        }
+    }
+
+    if speaker_stopped {
+        let message = "intercom: the speaker stopped, is the sound device right and not busy?";
+        let _ = events.send(PanelEvent::IntercomProblem(String::from(message)));
+        if let Some(gone) = buzzing.speaker.take() {
+            stop_player_now(gone);
         }
     }
 }
@@ -187,4 +301,28 @@ fn end_playing(player: &mut Option<Player>, events: &Sender<PanelEvent>) {
         }
     }
     let _ = events.send(PanelEvent::IntercomReceiving(false));
+}
+
+// Ends the buzzing at once, what the speaker has left is thrown away, a buzz that goes on is no help
+fn stop_buzzing(buzzing: &mut Option<Buzzing>, events: &Sender<PanelEvent>) {
+    let Some(ended) = buzzing.take() else {
+        return;
+    };
+
+    if let Some(speaker) = ended.speaker {
+        stop_player_now(speaker);
+    }
+    let _ = events.send(PanelEvent::IntercomBuzzing(None));
+}
+
+fn stop_player_now(player: Player) {
+    let Player {
+        mut speaker,
+        sound_to_speaker,
+        ..
+    } = player;
+
+    drop(sound_to_speaker);
+    let _ = speaker.kill();
+    let _ = speaker.wait();
 }

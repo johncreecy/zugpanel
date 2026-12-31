@@ -48,6 +48,7 @@ version: 0.1
 #   listen: 0.0.0.0:5004          # where to listen, 5004 when left out
 #   allow: [192.168.1.60]         # addresses to play sound from, besides the peers of the tiles
 #   device: plughw:1,0            # the sound device, see arecord -l and aplay -l, the default device when left out
+#   name: Kitchen                 # the name a buzz shows on the other panel, the name of the machine when left out
 
 # optional, change the colors, each one is "#" and 6 hex digits, and must be in quotes (an unquoted # starts a comment in yaml)
 # leave out any you do not want to change, the ones not named stay as below
@@ -212,6 +213,11 @@ tiles:
   # - label: Kitchen
   #   widget: intercom
   #   peer: 192.168.1.60  # or 192.168.1.60:5004
+  # experimental, hold the tile and the panel at the peer address shows who is buzzing and plays a buzzer, let go to stop
+  # this panel needs no microphone, the other panel only a speaker, and this panel in its intercom allow or as a peer
+  # - label: Buzz kitchen
+  #   widget: buzz
+  #   peer: 192.168.1.60
   # the most recent problems of the panel, like a source that cannot be reached, with how long ago and why
   # it has no source either, and is as wide as the screen, so it has a row of its own below the others
   # - label: Error log

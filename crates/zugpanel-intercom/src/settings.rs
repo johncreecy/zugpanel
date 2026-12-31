@@ -13,6 +13,8 @@ pub struct IntercomSettings {
     pub capture_command: Vec<String>,
     /// The program that plays the sound it is given on its input, and its arguments
     pub playback_command: Vec<String>,
+    /// The name this panel gives when it buzzes another, `None` is the name zugpanel
+    pub name: Option<String>,
 }
 
 impl IntercomSettings {
@@ -22,13 +24,19 @@ impl IntercomSettings {
     ///
     /// A Mac has no arecord and aplay, it uses ffmpeg and ffplay, and `device` is the microphone
     /// as ffmpeg names it, like :0 or :default, ffplay plays on the default output
-    pub fn new(listen: SocketAddr, allowed: Vec<IpAddr>, device: Option<&str>) -> IntercomSettings {
+    pub fn new(
+        listen: SocketAddr,
+        allowed: Vec<IpAddr>,
+        device: Option<&str>,
+        name: Option<String>,
+    ) -> IntercomSettings {
         if cfg!(target_os = "macos") {
             return IntercomSettings {
                 listen,
                 allowed,
                 capture_command: mac_capture_command(device),
                 playback_command: mac_playback_command(),
+                name,
             };
         }
 
@@ -37,6 +45,7 @@ impl IntercomSettings {
             allowed,
             capture_command: sound_command("arecord", device),
             playback_command: sound_command("aplay", device),
+            name,
         }
     }
 }
