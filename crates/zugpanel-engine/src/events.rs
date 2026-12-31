@@ -80,7 +80,10 @@ pub fn handle_event(
             screen.shows(tile) || (logged && screen.shows_log(tiles))
         }
         PanelEvent::Press { x, y } => {
-            presses.press(screen, tiles, x, y);
+            // holding an intercom tile starts the talking at once
+            if let Some(request) = presses.press(screen, tiles, x, y) {
+                send_request(request, tiles, tile_requests, failures);
+            }
             true
         }
         PanelEvent::Release { x, y } => {
@@ -91,25 +94,39 @@ pub fn handle_event(
                 return true;
             };
 
-            // without this the tile would wait for an answer that can never come
-            if tile_requests.send(request).is_err() {
-                let message = "the request was not sent, its thread has stopped";
-                match request {
-                    TileRequest::Toggle { tile_index } => {
-                        failures.report(tile_index, message);
-                        if let Some(tile) = tiles.get_mut(tile_index) {
-                            tile.show_toggle_error("could not send the toggle");
-                        }
-                    }
-                    TileRequest::SetTarget { tile_index, .. } => {
-                        failures.report(tile_index, message);
-                        if let Some(tile) = tiles.get_mut(tile_index) {
-                            tile.show_target_error("could not send the new value");
-                        }
-                    }
+            send_request(request, tiles, tile_requests, failures);
+            true
+        }
+        PanelEvent::IntercomReceiving(receiving) => {
+            // a sleeping screen is woken, somebody is talking to this panel
+            let woke = receiving && screen.is_asleep();
+            if woke {
+                screen.wake();
+            }
+
+            let mut changed = false;
+            for tile in tiles.iter_mut() {
+                if tile.set_receiving(receiving) && screen.shows(tile) {
+                    changed = true;
                 }
             }
-            true
+            changed || woke
+        }
+        PanelEvent::IntercomTalkEnded { tile_index } => {
+            // the tile stays pressed for the hold over after the finger came up
+            // a finger that is down on it again keeps it pressed
+            if presses.is_on_talk_tile(tile_index) {
+                return false;
+            }
+            let Some(tile) = tiles.get_mut(tile_index) else {
+                return false;
+            };
+            tile.set_pressed(false);
+            screen.shows(tile)
+        }
+        PanelEvent::IntercomProblem(message) => {
+            failures.log().error(message);
+            screen.shows_log(tiles)
         }
         PanelEvent::TargetFinished { tile_index, result } => {
             let logged = failures.record_target(tile_index, &result);
@@ -146,4 +163,36 @@ fn record_fetch(
     };
 
     metrics.record_fetch(label, kind, fetch_duration, succeeded);
+}
+
+// Sends a request to the thread that does it, and shows it on the tile when that thread is gone
+fn send_request(
+    request: TileRequest,
+    tiles: &mut [Tile],
+    tile_requests: &Sender<TileRequest>,
+    failures: &mut FailureLog,
+) {
+    // without this the tile would wait for an answer that can never come
+    if tile_requests.send(request).is_ok() {
+        return;
+    }
+
+    let message = "the request was not sent, its thread has stopped";
+    match request {
+        TileRequest::Toggle { tile_index } => {
+            failures.report(tile_index, message);
+            if let Some(tile) = tiles.get_mut(tile_index) {
+                tile.show_toggle_error("could not send the toggle");
+            }
+        }
+        TileRequest::SetTarget { tile_index, .. } => {
+            failures.report(tile_index, message);
+            if let Some(tile) = tiles.get_mut(tile_index) {
+                tile.show_target_error("could not send the new value");
+            }
+        }
+        TileRequest::StartTalking { tile_index } | TileRequest::StopTalking { tile_index } => {
+            failures.report(tile_index, message);
+        }
+    }
 }

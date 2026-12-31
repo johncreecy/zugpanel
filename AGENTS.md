@@ -105,6 +105,7 @@ pages:
 - An optional `display: sleep_after: 10m` (`s`, `m` or `h`) blanks the screen when nobody has touched it for that long, and a tap wakes it. It is off unless set, so set it only on a touch screen, a panel that is only watched would go dark.
 - An optional `theme:` block changes the colors: `background`, `card`, `card_pressed`, `text`, `text_muted`, `nav_bar`, `nav_active`, `graph_line`, `toggle_on` and `toggle_off`. Each is `"#rrggbb"` and **must be in quotes**, an unquoted `#` starts a YAML comment. Colors not named keep the dark defaults. The colors of ntfy priorities and of the red error screen are fixed.
 - `layout.columns` and `layout.rows` are optional, the screen picks a grid that fits when they are left out. **Tiles past `columns` × `rows` on a page are not drawn, and nothing says so.** Count them, and move the extras to another page.
+- An `intercom` tile is push to talk: holding it sends the microphone of the panel to the panel named by `peer:` (an address like `192.168.1.60`, not a name, optionally with `:port`, 5004 by default), and a panel plays sound only from the addresses of its intercom tiles and of `intercom: allow:`. One way at a time. It needs `arecord` and `aplay` (`alsa-utils`) on the Pi, and `intercom: device:` names the sound card when the default is not the right one.
 - A tile is at least a fixed minimum height. A big grid on a small screen is shown with smaller tiles, a screen with spare height makes them taller.
 
 ### Widgets

@@ -5,6 +5,7 @@ mod events;
 mod fit;
 mod graph;
 mod hardware;
+mod intercom;
 mod lock;
 mod log;
 mod network;
@@ -75,6 +76,8 @@ pub enum Widget {
     Text,
     /// A button that blacks out the screen, the next tap anywhere wakes it
     Sleep,
+    /// A button that sends the microphone to another panel for as long as a finger is held on it
+    Intercom,
     /// A screen widget with its size, its pixels, its backlight and the tiles it shows
     ScreenInfo,
     /// The time of day as HH:MM, on the clock and in the time zone of the machine
@@ -156,6 +159,10 @@ pub(crate) fn draw(
         }
         Widget::Sleep => {
             sleep::draw(pixmap, theme, text_renderer, rect, tile);
+            Some(())
+        }
+        Widget::Intercom => {
+            intercom::draw(pixmap, theme, text_renderer, rect, tile);
             Some(())
         }
         Widget::ScreenInfo => {

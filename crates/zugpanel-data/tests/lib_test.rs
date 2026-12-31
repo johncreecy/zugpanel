@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use zugpanel_data::{
     CurrentValueSource, DEFAULT_NOTICE_PRIORITY, Notice, PanelEvent, Reading, SourceUpdate,
-    TargetAction, TileRequest, ToggleAction, poll_data_sources, run_tile_actions,
+    TalkAction, TargetAction, TileRequest, ToggleAction, poll_data_sources, run_tile_actions,
+    run_tile_actions_with_hold_over,
 };
 
 const WAIT_FOR_EVENT: Duration = Duration::from_secs(2);
@@ -242,6 +243,7 @@ fn a_toggle_that_works_reports_success_for_its_tile() {
     let requests = run_tile_actions(
         toggle_actions(vec![None, Some(Ok(Some(1.0)))]),
         Vec::new(),
+        Vec::new(),
         events_sender,
     );
 
@@ -267,6 +269,7 @@ fn a_toggle_that_fails_reports_its_error() {
     let requests = run_tile_actions(
         toggle_actions(vec![Some(Err(String::from("home assistant is down")))]),
         Vec::new(),
+        Vec::new(),
         events_sender,
     );
 
@@ -291,6 +294,7 @@ fn a_tile_with_nothing_to_toggle_gets_an_error_so_it_stops_waiting() {
     let (events_sender, events) = mpsc::channel();
     let requests = run_tile_actions(
         toggle_actions(vec![None, Some(Ok(Some(1.0)))]),
+        Vec::new(),
         Vec::new(),
         events_sender,
     );
@@ -346,6 +350,7 @@ fn a_target_that_is_set_reports_what_the_thermostat_says() {
     let requests = run_tile_actions(
         Vec::new(),
         target_actions(vec![None, Some(Ok(Some(70.5)))]),
+        Vec::new(),
         events_sender,
     );
 
@@ -370,7 +375,7 @@ fn a_target_that_is_set_reports_what_the_thermostat_says() {
 fn the_target_asked_for_reaches_the_action() {
     let (events_sender, events) = mpsc::channel();
     let echo: Vec<Option<Box<dyn TargetAction>>> = vec![Some(Box::new(EchoTarget))];
-    let requests = run_tile_actions(Vec::new(), echo, events_sender);
+    let requests = run_tile_actions(Vec::new(), echo, Vec::new(), events_sender);
 
     send(
         &requests,
@@ -392,6 +397,7 @@ fn a_target_that_fails_reports_its_error() {
     let requests = run_tile_actions(
         Vec::new(),
         target_actions(vec![Some(Err(String::from("thermostat is offline")))]),
+        Vec::new(),
         events_sender,
     );
 
@@ -414,7 +420,12 @@ fn a_target_that_fails_reports_its_error() {
 #[test]
 fn a_tile_with_no_thermostat_gets_an_error_so_it_stops_waiting() {
     let (events_sender, events) = mpsc::channel();
-    let requests = run_tile_actions(Vec::new(), target_actions(vec![None]), events_sender);
+    let requests = run_tile_actions(
+        Vec::new(),
+        target_actions(vec![None]),
+        Vec::new(),
+        events_sender,
+    );
 
     // tile 0 has no action and tile 5 does not exist
     send(
@@ -448,6 +459,7 @@ fn toggles_and_targets_are_answered_in_the_order_they_were_asked() {
     let requests = run_tile_actions(
         toggle_actions(vec![Some(Ok(Some(0.0))), None]),
         target_actions(vec![None, Some(Ok(Some(71.0)))]),
+        Vec::new(),
         events_sender,
     );
 
@@ -476,4 +488,237 @@ fn toggles_and_targets_are_answered_in_the_order_they_were_asked() {
         .collect();
 
     assert_eq!(kinds, vec!["target", "toggle", "target"]);
+}
+
+// ---------------------------------------------------------------------------
+// talking
+// ---------------------------------------------------------------------------
+
+// what a fake talk was told to do, in order
+type Told = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+type Talks = Vec<Option<Box<dyn TalkAction>>>;
+
+struct FakeTalk {
+    told: Told,
+    start_result: Result<(), String>,
+}
+
+impl TalkAction for FakeTalk {
+    fn start(&self) -> Result<(), String> {
+        if let Ok(mut told) = self.told.lock() {
+            told.push(String::from("start"));
+        }
+        self.start_result.clone()
+    }
+
+    fn stop(&self) {
+        if let Ok(mut told) = self.told.lock() {
+            told.push(String::from("stop"));
+        }
+    }
+}
+
+fn one_talk(start_result: Result<(), String>) -> (Talks, Told) {
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let action = FakeTalk {
+        told: std::sync::Arc::clone(&told),
+        start_result,
+    };
+    (vec![None, Some(Box::new(action))], told)
+}
+
+fn ask(requests: &mpsc::Sender<TileRequest>, request: TileRequest) {
+    if requests.send(request).is_err() {
+        panic!("could not ask for talking");
+    }
+}
+
+fn what_was_told(told: &Told) -> Vec<String> {
+    told.lock().map(|told| told.clone()).unwrap_or_default()
+}
+
+#[test]
+fn talking_that_starts_and_stops_ends_after_the_hold_over_and_tells_the_screen() {
+    let (events_sender, events) = mpsc::channel();
+    let (talks, told) = one_talk(Ok(()));
+    let requests = run_tile_actions_with_hold_over(
+        Vec::new(),
+        Vec::new(),
+        talks,
+        Duration::from_millis(50),
+        events_sender,
+    );
+
+    ask(&requests, TileRequest::StartTalking { tile_index: 1 });
+    ask(&requests, TileRequest::StopTalking { tile_index: 1 });
+
+    assert!(matches!(
+        next_event(&events),
+        PanelEvent::IntercomTalkEnded { tile_index: 1 }
+    ));
+    assert_eq!(
+        what_was_told(&told),
+        vec![String::from("start"), String::from("stop")]
+    );
+}
+
+#[test]
+fn the_microphone_stays_on_until_the_hold_over_is_over() {
+    let (events_sender, events) = mpsc::channel();
+    let (talks, told) = one_talk(Ok(()));
+    let requests = run_tile_actions_with_hold_over(
+        Vec::new(),
+        Vec::new(),
+        talks,
+        Duration::from_millis(400),
+        events_sender,
+    );
+
+    ask(&requests, TileRequest::StartTalking { tile_index: 1 });
+    ask(&requests, TileRequest::StopTalking { tile_index: 1 });
+    // a toggle is answered once the two before it were handled
+    ask(&requests, TileRequest::Toggle { tile_index: 0 });
+    assert!(matches!(
+        next_event(&events),
+        PanelEvent::ToggleFinished { .. }
+    ));
+    assert_eq!(what_was_told(&told), vec![String::from("start")]);
+
+    assert!(matches!(
+        next_event(&events),
+        PanelEvent::IntercomTalkEnded { .. }
+    ));
+    assert_eq!(
+        what_was_told(&told),
+        vec![String::from("start"), String::from("stop")]
+    );
+}
+
+#[test]
+fn a_finger_that_comes_back_within_the_hold_over_talks_on_without_a_new_start() {
+    let (events_sender, events) = mpsc::channel();
+    let (talks, told) = one_talk(Ok(()));
+    let requests = run_tile_actions_with_hold_over(
+        Vec::new(),
+        Vec::new(),
+        talks,
+        Duration::from_millis(300),
+        events_sender,
+    );
+
+    // the finger is lost and found again, twice, and then it comes up for good
+    for request in [
+        TileRequest::StartTalking { tile_index: 1 },
+        TileRequest::StopTalking { tile_index: 1 },
+        TileRequest::StartTalking { tile_index: 1 },
+        TileRequest::StopTalking { tile_index: 1 },
+        TileRequest::StartTalking { tile_index: 1 },
+        TileRequest::StopTalking { tile_index: 1 },
+    ] {
+        ask(&requests, request);
+    }
+
+    assert!(matches!(
+        next_event(&events),
+        PanelEvent::IntercomTalkEnded { tile_index: 1 }
+    ));
+    // one start and one stop, the talking was never cut
+    assert_eq!(
+        what_was_told(&told),
+        vec![String::from("start"), String::from("stop")]
+    );
+}
+
+#[test]
+fn a_finger_that_comes_back_after_the_hold_over_starts_new_talking() {
+    let (events_sender, events) = mpsc::channel();
+    let (talks, told) = one_talk(Ok(()));
+    let requests = run_tile_actions_with_hold_over(
+        Vec::new(),
+        Vec::new(),
+        talks,
+        Duration::from_millis(50),
+        events_sender,
+    );
+
+    ask(&requests, TileRequest::StartTalking { tile_index: 1 });
+    ask(&requests, TileRequest::StopTalking { tile_index: 1 });
+    assert!(matches!(
+        next_event(&events),
+        PanelEvent::IntercomTalkEnded { .. }
+    ));
+
+    ask(&requests, TileRequest::StartTalking { tile_index: 1 });
+    ask(&requests, TileRequest::StopTalking { tile_index: 1 });
+    assert!(matches!(
+        next_event(&events),
+        PanelEvent::IntercomTalkEnded { .. }
+    ));
+
+    assert_eq!(
+        what_was_told(&told),
+        vec![
+            String::from("start"),
+            String::from("stop"),
+            String::from("start"),
+            String::from("stop")
+        ]
+    );
+}
+
+#[test]
+fn a_tile_with_nothing_to_talk_to_still_gets_its_talking_ended() {
+    let (events_sender, events) = mpsc::channel();
+    let requests = run_tile_actions_with_hold_over(
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Duration::from_millis(20),
+        events_sender,
+    );
+
+    ask(&requests, TileRequest::StopTalking { tile_index: 4 });
+
+    assert!(matches!(
+        next_event(&events),
+        PanelEvent::IntercomTalkEnded { tile_index: 4 }
+    ));
+}
+
+#[test]
+fn talking_that_cannot_start_is_a_problem_for_the_log() {
+    let (events_sender, events) = mpsc::channel();
+    let (talks, _told) = one_talk(Err(String::from("intercom: no microphone")));
+    let requests = run_tile_actions(Vec::new(), Vec::new(), talks, events_sender);
+
+    if requests
+        .send(TileRequest::StartTalking { tile_index: 1 })
+        .is_err()
+    {
+        panic!("could not ask for talking");
+    }
+
+    match next_event(&events) {
+        PanelEvent::IntercomProblem(message) => assert_eq!(message, "intercom: no microphone"),
+        _ => panic!("expected a problem"),
+    }
+}
+
+#[test]
+fn a_tile_with_nothing_to_talk_to_is_a_problem_for_the_log() {
+    let (events_sender, events) = mpsc::channel();
+    let (talks, _told) = one_talk(Ok(()));
+    let requests = run_tile_actions(Vec::new(), Vec::new(), talks, events_sender);
+
+    if requests
+        .send(TileRequest::StartTalking { tile_index: 0 })
+        .is_err()
+    {
+        panic!("could not ask for talking");
+    }
+
+    assert!(matches!(
+        next_event(&events),
+        PanelEvent::IntercomProblem(_)
+    ));
 }

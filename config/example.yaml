@@ -40,6 +40,15 @@ version: 0.1
 #   # some DSI screens also turn their backlight off, an HDMI monitor is only shown black
 #   sleep_after: 10m  # s, m or h
 
+# optional and experimental, its settings may still change, push to talk between panels, hold an intercom tile and the microphone is sent to the panel it names
+# it is one way at a time, sound is recorded and played by arecord and aplay (package alsa-utils, on Raspberry Pi OS already)
+# a panel plays sound only from the addresses of its intercom tiles and of allow, use numbers, not names
+# an intercom tile alone is enough, the block only changes what is below
+# intercom:
+#   listen: 0.0.0.0:5004          # where to listen, 5004 when left out
+#   allow: [192.168.1.60]         # addresses to play sound from, besides the peers of the tiles
+#   device: plughw:1,0            # the sound device, see arecord -l and aplay -l, the default device when left out
+
 # optional, change the colors, each one is "#" and 6 hex digits, and must be in quotes (an unquoted # starts a comment in yaml)
 # leave out any you do not want to change, the ones not named stay as below
 # theme:
@@ -198,6 +207,11 @@ tiles:
   # the panel keeps reading its sources while it sleeps
   # - label: Sleep
   #   widget: sleep
+  # hold the tile and the microphone of this panel is heard on the panel at the peer address, let go to stop
+  # the other panel needs an intercom tile with this panel as its peer, or this panel in intercom allow
+  # - label: Kitchen
+  #   widget: intercom
+  #   peer: 192.168.1.60  # or 192.168.1.60:5004
   # the most recent problems of the panel, like a source that cannot be reached, with how long ago and why
   # it has no source either, and is as wide as the screen, so it has a row of its own below the others
   # - label: Error log

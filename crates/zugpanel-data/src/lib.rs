@@ -2,7 +2,7 @@ mod log;
 
 pub use log::{FailureLog, Log, LogEntry};
 
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -110,9 +110,22 @@ pub trait TargetAction: Send {
     fn set_target(&self, target: f64) -> Result<Option<f64>, String>;
 }
 
+/// Something an intercom tile can do while a finger is held on it
+pub trait TalkAction: Send {
+    /// Starts sending what the microphone hears, until `stop` is called
+    fn start(&self) -> Result<(), String>;
+
+    /// Stops sending, a stop that was not started first does nothing
+    fn stop(&self);
+}
+
 /// Something a tile asks for, done on a background thread
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TileRequest {
+    /// A finger went down on an intercom tile, start sending the sound of the microphone
+    StartTalking { tile_index: usize },
+    /// The finger came up again, stop sending
+    StopTalking { tile_index: usize },
     /// Flip the light or switch of a toggle tile
     Toggle { tile_index: usize },
     /// Set the target temperature of a thermostat tile
@@ -138,6 +151,12 @@ pub enum PanelEvent {
         tile_index: usize,
         result: Result<Option<f64>, String>,
     },
+    /// Sound from another panel started playing, or the last of it ended
+    IntercomReceiving(bool),
+    /// The talking of an intercom tile ended, after the finger had been up for the hold over
+    IntercomTalkEnded { tile_index: usize },
+    /// Something went wrong with the intercom, in words for the log
+    IntercomProblem(String),
 }
 
 /// A new result from one source, tagged with which source sent it
@@ -198,22 +217,103 @@ pub fn poll_data_sources(
     }
 }
 
+/// How long the talking of an intercom tile goes on after the finger came up
+///
+/// A touch screen can lose a finger for a moment while it is held, this keeps that from ending the talking
+/// A finger that comes back on the tile within this time carries on with the same talking
+pub const TALK_HOLD_OVER: Duration = Duration::from_secs(1);
+
 /// Does what tiles ask for on a background thread, so a slow request never freezes the screen
 ///
-/// `toggles` and `targets` have one entry per tile, a tile with nothing to do has `None`
-/// Every request is answered on `events`, with `ToggleFinished` or `TargetFinished`
+/// `toggles`, `targets` and `talks` have one entry per tile, a tile with nothing to do has `None`
+/// A toggle or a target is answered on `events`, with `ToggleFinished` or `TargetFinished`
+/// Talking is not answered when it starts, only a problem is told, with `IntercomProblem`
+/// It ends `TALK_HOLD_OVER` after the stop was asked for, and that is told with `IntercomTalkEnded`
 pub fn run_tile_actions(
     toggles: Vec<Option<Box<dyn ToggleAction>>>,
     targets: Vec<Option<Box<dyn TargetAction>>>,
+    talks: Vec<Option<Box<dyn TalkAction>>>,
+    events: Sender<PanelEvent>,
+) -> Sender<TileRequest> {
+    run_tile_actions_with_hold_over(toggles, targets, talks, TALK_HOLD_OVER, events)
+}
+
+/// The same as `run_tile_actions`, with the hold over of the talking given, for tests that cannot wait a second
+pub fn run_tile_actions_with_hold_over(
+    toggles: Vec<Option<Box<dyn ToggleAction>>>,
+    targets: Vec<Option<Box<dyn TargetAction>>>,
+    talks: Vec<Option<Box<dyn TalkAction>>>,
+    talk_hold_over: Duration,
     events: Sender<PanelEvent>,
 ) -> Sender<TileRequest> {
     let (requests, incoming) = mpsc::channel::<TileRequest>();
 
     thread::spawn(move || {
+        // the talking whose finger came up, and when it ends if the finger does not come back
+        let mut ending: Option<(usize, Instant)> = None;
+
         // the loop ends when every sender for requests has been dropped
-        for request in incoming {
+        loop {
+            let request = match ending {
+                Some((tile_index, ends_at)) => {
+                    let wait = ends_at.saturating_duration_since(Instant::now());
+                    match incoming.recv_timeout(wait) {
+                        Ok(request) => request,
+                        Err(RecvTimeoutError::Timeout) => {
+                            ending = None;
+                            if !end_talking(&talks, tile_index, &events) {
+                                return;
+                            }
+                            continue;
+                        }
+                        Err(RecvTimeoutError::Disconnected) => {
+                            // the panel is shutting down, the microphone is not left open
+                            end_talking(&talks, tile_index, &events);
+                            return;
+                        }
+                    }
+                }
+                None => match incoming.recv() {
+                    Ok(request) => request,
+                    Err(_) => return,
+                },
+            };
+
             // a tile that waits for an answer must always get one, even when there is nothing to do
             let event = match request {
+                TileRequest::StartTalking { tile_index } => {
+                    // the finger came back on the tile that was about to stop, it talks on as it was
+                    if let Some((ending_index, _)) = ending.take() {
+                        if ending_index == tile_index {
+                            continue;
+                        }
+                        // another tile takes over, the one before it ends now
+                        if !end_talking(&talks, ending_index, &events) {
+                            return;
+                        }
+                    }
+
+                    let started = match talks.get(tile_index) {
+                        Some(Some(action)) => action.start(),
+                        _ => Err(String::from("intercom: this tile has nothing to talk to")),
+                    };
+                    // nothing to tell when it worked, the tile already shows that it is talking
+                    let Err(message) = started else {
+                        continue;
+                    };
+                    PanelEvent::IntercomProblem(message)
+                }
+                TileRequest::StopTalking { tile_index } => {
+                    // a different tile that was about to stop ends now, only one talking waits at a time
+                    if let Some((ending_index, _)) = ending
+                        && ending_index != tile_index
+                        && !end_talking(&talks, ending_index, &events)
+                    {
+                        return;
+                    }
+                    ending = Some((tile_index, Instant::now() + talk_hold_over));
+                    continue;
+                }
                 TileRequest::Toggle { tile_index } => PanelEvent::ToggleFinished {
                     tile_index,
                     result: match toggles.get(tile_index) {
@@ -238,6 +338,20 @@ pub fn run_tile_actions(
     });
 
     requests
+}
+
+// stops the talking of a tile and tells the screen, false means nobody is listening any more
+fn end_talking(
+    talks: &[Option<Box<dyn TalkAction>>],
+    tile_index: usize,
+    events: &Sender<PanelEvent>,
+) -> bool {
+    if let Some(Some(action)) = talks.get(tile_index) {
+        action.stop();
+    }
+    events
+        .send(PanelEvent::IntercomTalkEnded { tile_index })
+        .is_ok()
 }
 
 fn poll_until_receiver_is_dropped(

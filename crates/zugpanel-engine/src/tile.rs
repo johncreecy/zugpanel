@@ -29,8 +29,10 @@ pub struct Tile {
     pub(crate) history_error: Option<String>,
     // the page this tile is on, as a position in the list of pages
     pub(crate) page: usize,
-    // a finger is down on this tile, toggles only
+    // a finger is down on this tile, toggles and intercom tiles only
     pub(crate) pressed: bool,
+    // sound from another panel is playing, intercom tiles only
+    pub(crate) receiving: bool,
     // when the toggle was sent, None unless the tile is waiting for the source to confirm it
     pub(crate) toggle_started: Option<Instant>,
     // the state a toggle had before it was tapped, and when it was tapped, when the source did not say the new state
@@ -79,6 +81,7 @@ impl Tile {
             history_error: None,
             page: 0,
             pressed: false,
+            receiving: false,
             toggle_started: None,
             state_before_toggle: None,
             pressed_button: None,
@@ -265,9 +268,24 @@ impl Tile {
         matches!(self.widget, Widget::Toggle | Widget::Lock)
     }
 
+    /// Whether holding a finger on this tile sends the microphone to another panel
+    pub fn is_talk(&self) -> bool {
+        self.widget == Widget::Intercom
+    }
+
     /// Whether tapping this tile puts the screen to sleep
     pub fn is_sleep(&self) -> bool {
         self.widget == Widget::Sleep
+    }
+
+    /// Tells an intercom tile that sound from another panel is playing, or that it has ended
+    /// Gives true when that changes what the tile shows
+    pub fn set_receiving(&mut self, receiving: bool) -> bool {
+        let changed = self.is_talk() && self.receiving != receiving;
+        if changed {
+            self.receiving = receiving;
+        }
+        changed
     }
 
     /// Whether the tile shows the time of day, it is never drawn again just for itself
@@ -277,7 +295,7 @@ impl Tile {
 
     /// Whether a finger is down on the tile, a pressed toggle is drawn lighter
     pub fn set_pressed(&mut self, pressed: bool) {
-        if self.is_toggle() {
+        if self.is_toggle() || self.is_talk() {
             self.pressed = pressed;
         }
     }

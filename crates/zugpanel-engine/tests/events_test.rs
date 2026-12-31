@@ -431,3 +431,55 @@ fn notices_for_a_tile_that_does_not_exist_are_ignored() {
 
     assert!(!handle(&mut panel, notices_for(9, vec![a_notice("a")])));
 }
+
+// ---------------------------------------------------------------------------
+// the talking of an intercom tile
+// ---------------------------------------------------------------------------
+
+fn panel_with_an_intercom_tile() -> Panel {
+    let (requests, _incoming) = mpsc::channel();
+
+    Panel {
+        tiles: vec![Tile::new(Widget::Intercom).with_text("Kitchen", "")],
+        screen: Screen::new(2, None),
+        presses: Presses::default(),
+        requests,
+        failures: FailureLog::new(Log::new(10), vec![String::from("first")]),
+    }
+}
+
+#[test]
+fn the_end_of_the_talking_redraws_the_tile_once_the_finger_is_up() {
+    let mut panel = panel_with_an_intercom_tile();
+    handle(&mut panel, PanelEvent::Press { x: 100.0, y: 100.0 });
+    handle(&mut panel, PanelEvent::Release { x: 100.0, y: 100.0 });
+
+    assert!(handle(
+        &mut panel,
+        PanelEvent::IntercomTalkEnded { tile_index: 0 }
+    ));
+}
+
+#[test]
+fn the_end_of_the_talking_changes_nothing_while_a_finger_is_down_on_the_tile_again() {
+    let mut panel = panel_with_an_intercom_tile();
+    handle(&mut panel, PanelEvent::Press { x: 100.0, y: 100.0 });
+    handle(&mut panel, PanelEvent::Release { x: 100.0, y: 100.0 });
+    handle(&mut panel, PanelEvent::Press { x: 100.0, y: 100.0 });
+
+    assert!(!handle(
+        &mut panel,
+        PanelEvent::IntercomTalkEnded { tile_index: 0 }
+    ));
+    assert!(panel.presses.is_on_talk_tile(0));
+}
+
+#[test]
+fn the_end_of_the_talking_of_a_tile_that_does_not_exist_is_ignored() {
+    let mut panel = panel_with_an_intercom_tile();
+
+    assert!(!handle(
+        &mut panel,
+        PanelEvent::IntercomTalkEnded { tile_index: 9 }
+    ));
+}

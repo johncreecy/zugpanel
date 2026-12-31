@@ -3601,6 +3601,7 @@ dependencies = [
  "zugpanel-data",
  "zugpanel-engine",
  "zugpanel-homeassistant",
+ "zugpanel-intercom",
  "zugpanel-ntfy",
  "zugpanel-postgres",
  "zugpanel-prometheus",
@@ -3640,6 +3641,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zugpanel-intercom"
+version = "0.1.2"
+dependencies = [
+ "zugpanel-data",
+]
+
+[[package]]
 name = "zugpanel-linuxfb"
 version = "0.1.2"
 dependencies = [
@@ -3648,6 +3656,7 @@ dependencies = [
  "zugpanel-config",
  "zugpanel-data",
  "zugpanel-engine",
+ "zugpanel-intercom",
  "zugpanel-metrics",
 ]
 
@@ -3661,6 +3670,7 @@ dependencies = [
  "zugpanel-config",
  "zugpanel-data",
  "zugpanel-engine",
+ "zugpanel-intercom",
  "zugpanel-metrics",
 ]
 

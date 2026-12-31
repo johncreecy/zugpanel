@@ -1,0 +1,11 @@
+[package]
+name = "zugpanel-intercom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+zugpanel-data = { version = "0.1.0", path = "../zugpanel-data" }
+
+[lints]
+workspace = true

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -11,6 +12,7 @@ use zugpanel_engine::{GraphOptions, History, Scale, Theme, Tile, Widget, tiles_p
 use zugpanel_homeassistant::{
     HomeAssistantLock, HomeAssistantSource, HomeAssistantTarget, HomeAssistantToggle,
 };
+use zugpanel_intercom::{DEFAULT_PORT, IntercomSettings};
 use zugpanel_ntfy::NtfySource;
 use zugpanel_postgres::PostgresSource;
 use zugpanel_prometheus::PrometheusSource;
@@ -98,6 +100,10 @@ pub struct Config {
     pub actions: Vec<Option<Box<dyn ToggleAction>>>,
     /// What the buttons of the tile do, `None` for a tile that is not a thermostat
     pub target_actions: Vec<Option<Box<dyn TargetAction>>>,
+    /// The panel an intercom tile talks to, `None` for a tile that is not an intercom
+    pub tile_peers: Vec<Option<SocketAddr>>,
+    /// `None` when the file has no intercom tile and no intercom block
+    pub intercom: Option<IntercomSettings>,
 }
 
 /// Where the config file is, from ZUGPANEL_CONFIG, else config/local.yaml
@@ -270,6 +276,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     let mut sources = Vec::new();
     let mut actions = Vec::new();
     let mut target_actions = Vec::new();
+    let mut tile_peers = Vec::new();
 
     for (tile_index, (page_index, tile)) in tiles.iter().enumerate() {
         let tile_number = tile_index + 1;
@@ -322,6 +329,8 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         )?;
         actions.push(action);
 
+        tile_peers.push(build_peer(&describe_tile(tile_number, tile), tile)?);
+
         let target_action = build_target_action(
             tile_number,
             tile,
@@ -330,6 +339,8 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         )?;
         target_actions.push(target_action);
     }
+
+    let intercom = build_intercom(file_config.intercom.as_ref(), &tile_peers)?;
 
     Ok(Config {
         version,
@@ -349,6 +360,8 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         sources,
         actions,
         target_actions,
+        tile_peers,
+        intercom,
     })
 }
 
@@ -516,6 +529,100 @@ fn build_display(file_display: Option<&FileDisplay>) -> Result<DisplayConfig, St
     })
 }
 
+// The panel an intercom tile talks to, None for every other tile
+fn build_peer(tile_name: &str, tile: &FileTile) -> Result<Option<SocketAddr>, String> {
+    if !matches!(tile.widget, FileWidget::Intercom) {
+        return Ok(None);
+    }
+
+    let Some(peer) = &tile.peer else {
+        let message = format!("{tile_name}: an intercom tile needs a peer, like 192.168.1.50");
+        return Err(message);
+    };
+
+    match parse_address(peer) {
+        Ok(address) => Ok(Some(address)),
+        Err(error) => Err(format!("{tile_name}: peer {error}")),
+    }
+}
+
+// An address like 192.168.1.50 or 192.168.1.50:5004, the port is the one of the intercom when it is left out
+// a name is not taken, so a panel never waits for a name server while its config loads
+fn parse_address(text: &str) -> Result<SocketAddr, String> {
+    let text = text.trim();
+
+    if let Ok(address) = text.parse::<SocketAddr>() {
+        return Ok(address);
+    }
+    if let Ok(address) = text.parse::<IpAddr>() {
+        return Ok(SocketAddr::new(address, DEFAULT_PORT));
+    }
+
+    Err(format!(
+        "\"{text}\" is not an address, use a number like 192.168.1.50 or 192.168.1.50:{DEFAULT_PORT}"
+    ))
+}
+
+// What the intercom of the panel listens on and plays, None when nothing in the file uses an intercom
+fn build_intercom(
+    file_intercom: Option<&FileIntercom>,
+    tile_peers: &[Option<SocketAddr>],
+) -> Result<Option<IntercomSettings>, String> {
+    let peers: Vec<SocketAddr> = tile_peers.iter().flatten().copied().collect();
+    if file_intercom.is_none() && peers.is_empty() {
+        return Ok(None);
+    }
+
+    let mut listen = SocketAddr::from(([0, 0, 0, 0], DEFAULT_PORT));
+    let mut device = None;
+    // sound is played from the panels the tiles talk to, and from any the file adds
+    let mut allowed: Vec<IpAddr> = peers.iter().map(SocketAddr::ip).collect();
+
+    if let Some(file_intercom) = file_intercom {
+        if let Some(text) = &file_intercom.listen {
+            listen = match parse_address(text) {
+                Ok(address) => address,
+                Err(error) => return Err(format!("intercom listen {error}")),
+            };
+        }
+
+        for text in file_intercom.allow.iter().flatten() {
+            match text.trim().parse::<IpAddr>() {
+                Ok(address) => allowed.push(address),
+                Err(_) => {
+                    return Err(format!(
+                        "intercom allow \"{text}\" is not an address, use a number like 192.168.1.50"
+                    ));
+                }
+            }
+        }
+
+        match &file_intercom.device {
+            Some(name) if name.trim().is_empty() => {
+                return Err(String::from(
+                    "intercom device must not be empty, leave it out to use the default sound device",
+                ));
+            }
+            Some(name) => device = Some(name.trim().to_string()),
+            None => {}
+        }
+    }
+
+    allowed.sort();
+    allowed.dedup();
+    if allowed.is_empty() {
+        return Err(String::from(
+            "intercom plays sound from nobody, give an intercom tile a peer or list addresses in intercom allow",
+        ));
+    }
+
+    Ok(Some(IntercomSettings::new(
+        listen,
+        allowed,
+        device.as_deref(),
+    )))
+}
+
 // The dark theme, with the colors the file names changed
 fn build_theme(file_theme: Option<&FileTheme>) -> Result<Theme, String> {
     let mut theme = Theme::dark();
@@ -605,6 +712,12 @@ fn build_widget(
 ) -> Result<Widget, String> {
     if tile.step.is_some() && !matches!(tile.widget, FileWidget::Dimmer) {
         let message = format!("{tile_name}: step is for a dimmer, it needs widget: dimmer");
+        return Err(message);
+    }
+
+    if tile.peer.is_some() && !matches!(tile.widget, FileWidget::Intercom) {
+        let message =
+            format!("{tile_name}: peer is for an intercom tile, it needs widget: intercom");
         return Err(message);
     }
 
@@ -725,6 +838,14 @@ fn build_widget(
 
             Ok(Widget::Sleep)
         }
+        FileWidget::Intercom => {
+            if tile.graph.is_some() {
+                let message = format!("{tile_name}: graph options need widget: graph");
+                return Err(message);
+            }
+
+            Ok(Widget::Intercom)
+        }
         FileWidget::ScreenInfo => {
             if tile.graph.is_some() {
                 let message = format!("{tile_name}: graph options need widget: graph");
@@ -843,7 +964,8 @@ fn build_panel_source(
 
     for (name, is_set) in settings_it_does_not_have {
         if is_set {
-            let message = format!("{tile_name}: a {kind} tile has no {name}, remove it");
+            let article = if kind.starts_with('i') { "an" } else { "a" };
+            let message = format!("{tile_name}: {article} {kind} tile has no {name}, remove it");
             return Err(message);
         }
     }
@@ -1030,6 +1152,7 @@ fn build_source(
         FileWidget::Hardware => return build_panel_source(&tile_name, tile, "hardware"),
         FileWidget::Text => return build_panel_source(&tile_name, tile, "text"),
         FileWidget::Sleep => return build_panel_source(&tile_name, tile, "sleep"),
+        FileWidget::Intercom => return build_panel_source(&tile_name, tile, "intercom"),
         FileWidget::ScreenInfo => return build_panel_source(&tile_name, tile, "screen"),
         FileWidget::Clock => return build_panel_source(&tile_name, tile, "clock"),
         _ => {}
@@ -1248,6 +1371,8 @@ struct FileConfig {
     poll_interval: Option<String>,
     metrics: Option<FileMetrics>,
     display: Option<FileDisplay>,
+    // the panel can talk to other panels and play what they say, left out when there is no intercom tile
+    intercom: Option<FileIntercom>,
     // colors to change from the dark theme, each one like #ffbe3c
     theme: Option<FileTheme>,
     // a config of only Zugpanel info, system, network, hardware, log and text tiles needs none
@@ -1256,6 +1381,17 @@ struct FileConfig {
     // a plain list of tiles, or pages that each have their own tiles, one of the two
     tiles: Option<Vec<FileTile>>,
     pages: Option<Vec<FilePage>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileIntercom {
+    // where to listen, like 0.0.0.0:5004, the port is 5004 when it is left out
+    listen: Option<String>,
+    // addresses to play sound from besides the peers of the tiles, like 192.168.1.50
+    allow: Option<Vec<String>>,
+    // the sound device for arecord and aplay, like plughw:1,0, the default device when it is left out
+    device: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1371,6 +1507,7 @@ enum FileWidget {
     Hardware,
     Text,
     Sleep,
+    Intercom,
     #[serde(rename = "screen")]
     ScreenInfo,
     Clock,
@@ -1421,4 +1558,6 @@ struct FileTile {
     step: Option<f64>,
     // a text tile only, what it says
     text: Option<String>,
+    // an intercom tile only, the panel it talks to, like 192.168.1.50 or 192.168.1.50:5004
+    peer: Option<String>,
 }

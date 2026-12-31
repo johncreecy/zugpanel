@@ -27,7 +27,7 @@ if ! id "$service_user" > /dev/null 2>&1; then
 fi
 
 # groups of the user that exist on this system, a pi without a touch screen group is no reason to stop
-for group_name in video input; do
+for group_name in video input audio; do
   if getent group "$group_name" > /dev/null; then
     usermod --append --groups "$group_name" "$service_user"
   fi

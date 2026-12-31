@@ -2120,3 +2120,214 @@ fn every_color_name_is_accepted() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// intercom
+// ---------------------------------------------------------------------------
+
+fn intercom_tile() -> Tile {
+    Tile::new(Widget::Intercom).with_text("Kitchen", "")
+}
+
+#[test]
+fn a_finger_on_an_intercom_tile_starts_the_talking_at_once() {
+    let mut tiles = [value_tile(), intercom_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+
+    let request = presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_SECOND_TILE.0,
+        INSIDE_SECOND_TILE.1,
+    );
+
+    assert_eq!(request, Some(TileRequest::StartTalking { tile_index: 1 }));
+    assert!(is_pressed(&tiles, 1));
+}
+
+#[test]
+fn lifting_the_finger_stops_the_talking() {
+    let mut tiles = [intercom_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    let request = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    assert_eq!(request, Some(TileRequest::StopTalking { tile_index: 0 }));
+    // the tile stays pressed through the hold over, IntercomTalkEnded clears it
+    assert!(is_pressed(&tiles, 0));
+}
+
+#[test]
+fn a_finger_that_slides_off_an_intercom_tile_still_stops_the_talking() {
+    let mut tiles = [intercom_tile(), value_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    let request = presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_SECOND_TILE.0,
+        INSIDE_SECOND_TILE.1,
+    );
+
+    assert_eq!(request, Some(TileRequest::StopTalking { tile_index: 0 }));
+}
+
+#[test]
+fn a_finger_that_comes_back_on_the_intercom_tile_asks_to_talk_again() {
+    let mut tiles = [intercom_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+    presses.release(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    let request = presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    // the tile that does the talking knows to carry on when the first stop has not happened yet
+    assert_eq!(request, Some(TileRequest::StartTalking { tile_index: 0 }));
+    assert!(is_pressed(&tiles, 0));
+    assert!(presses.is_on_talk_tile(0));
+}
+
+#[test]
+fn a_finger_that_never_came_up_stops_the_talking_when_the_next_one_goes_down() {
+    let mut tiles = [intercom_tile(), value_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    let request = presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_SECOND_TILE.0,
+        INSIDE_SECOND_TILE.1,
+    );
+
+    assert_eq!(request, Some(TileRequest::StopTalking { tile_index: 0 }));
+    // the first tile stays pressed until its talking has ended
+    assert!(is_pressed(&tiles, 0));
+}
+
+#[test]
+fn a_finger_that_never_came_up_does_not_leave_its_intercom_tile_pressed_when_another_one_is_held() {
+    let mut tiles = [intercom_tile(), intercom_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+    presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    let request = presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_SECOND_TILE.0,
+        INSIDE_SECOND_TILE.1,
+    );
+
+    // the second talking takes over the microphone, nothing else will ever clear the first tile
+    assert_eq!(request, Some(TileRequest::StartTalking { tile_index: 1 }));
+    assert!(!is_pressed(&tiles, 0));
+    assert!(is_pressed(&tiles, 1));
+}
+
+#[test]
+fn a_tap_on_a_sleeping_screen_wakes_it_and_does_not_start_the_talking() {
+    let mut tiles = [intercom_tile()];
+    let mut screen = Screen::new(2, None);
+    screen.sleep();
+    let mut presses = Presses::default();
+
+    let request = presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    assert_eq!(request, None);
+    assert!(!screen.is_asleep());
+}
+
+#[test]
+fn a_finger_on_a_tile_that_is_not_an_intercom_starts_no_talking() {
+    let mut tiles = [value_tile(), intercom_tile()];
+    let mut screen = Screen::new(2, None);
+    let mut presses = Presses::default();
+
+    let request = presses.press(
+        &mut screen,
+        &mut tiles,
+        INSIDE_FIRST_TILE.0,
+        INSIDE_FIRST_TILE.1,
+    );
+
+    assert_eq!(request, None);
+}
+
+#[test]
+fn only_an_intercom_tile_listens() {
+    let mut intercom = intercom_tile();
+    let mut value = value_tile();
+
+    assert!(intercom.set_receiving(true));
+    assert!(!value.set_receiving(true));
+}
+
+#[test]
+fn an_intercom_tile_that_already_listens_has_nothing_new_to_show() {
+    let mut tile = intercom_tile();
+    tile.set_receiving(true);
+
+    assert!(!tile.set_receiving(true));
+    assert!(tile.set_receiving(false));
+}
+
+#[test]
+fn a_pressed_intercom_tile_is_drawn_on_a_lighter_card() {
+    let mut tile = intercom_tile();
+    tile.set_pressed(true);
+
+    assert!(drawn_with_card_pressed(&tile));
+}

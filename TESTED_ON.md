@@ -37,6 +37,36 @@ Things to know when you set one up:
 
 An Armbian 26.11.0 Minimal image did not start on the same board and SD card, only the red light came on. The cause was not found, and it may have been a bad write of the card, so it says little about Armbian on this board.
 
+## Intercom (experimental)
+
+| Panel | Sound | Microphone | Speaker | Worked |
+|---|---|---|---|---|
+| Pi 4 with the 7" DSI touchscreen, Raspberry Pi OS (Debian 13 trixie), 64-bit | WM8960 audio HAT, `dtoverlay=wm8960-soundcard` | the microphone on the HAT | a small speaker on the speaker output of the HAT | played what the Mac sent |
+| Pi 4 with the 7" DSI touchscreen, same system | the same HAT | the same | the same | played what the other Pi sent, its touch screen lets go of a finger for a moment, see below |
+| Mac window (`zugpanel-mac`), macOS | `ffmpeg` and `ffplay` | a USB microphone | the default output of the Mac | sent to a Pi |
+
+What is not tested: playing sound from a Pi on the Mac, other sound cards, and a Pi 5.
+
+The sound card starts with its microphone and speaker switched off or very quiet, so a fresh Pi needs the levels below. They are lost at a reboot until `sudo alsactl store` saves them.
+
+```
+amixer -c wm8960soundcard sset 'Left Input Mixer Boost' on
+amixer -c wm8960soundcard sset 'Right Input Mixer Boost' on
+amixer -c wm8960soundcard sset 'ADC High Pass Filter' on
+amixer -c wm8960soundcard sset 'Left Output Mixer PCM' on
+amixer -c wm8960soundcard sset 'Right Output Mixer PCM' on
+amixer -c wm8960soundcard sset 'Capture' 60
+amixer -c wm8960soundcard sset 'Speaker' 100%
+amixer -c wm8960soundcard sset 'Playback' 100%
+sudo alsactl store
+```
+
+- **Microphone.** The two Input Mixer Boost switches have to be on, with them off the microphone is silent. `Capture` is 0 to 63 in steps of 0.75 dB, 60 is +27.75 dB. At +12 dB (39) speech was quiet, at about +24 dB (55) and above it was clear, and 60 is what both Pis use.
+- **High pass filter.** On, it removes the thump when the microphone starts.
+- **Speaker.** The two Output Mixer PCM switches have to be on, with them off the speaker is silent. `Speaker` is 0 to 127 in steps of 1 dB, 121 is 0 dB (95%) and 127 is +6 dB (100%). At 50% it was too quiet to hear.
+- **Sound device.** Set `intercom: device: plughw:wm8960soundcard` in the config. Another board has another name, see `arecord -l`.
+- **A touch screen that lets go.** On one of the two panels, holding the talk tile made it flip between "Talking..." and "Hold to talk", because the touch screen reported the finger lifting and landing again many times a second. The same Pi software and touch controller on the other panel did not. The panel keeps talking for one second after a finger lifts, which hides short gaps, and it is the hardware of that one unit, not the program.
+
 ## Not tested yet
 
 - 32 bits per pixel on a Raspberry Pi, they all ran at 16

@@ -139,6 +139,12 @@ pub fn sleep_tile_at(screen: &Screen, tiles: &[Tile], x: f32, y: f32) -> Option<
     tile.is_sleep().then_some(tile_index)
 }
 
+/// Like `toggle_tile_at`, for a tile that sends the microphone to another panel
+pub fn talk_tile_at(screen: &Screen, tiles: &[Tile], x: f32, y: f32) -> Option<usize> {
+    let (tile_index, tile) = tile_at(screen, tiles, x, y)?;
+    tile.is_talk().then_some(tile_index)
+}
+
 // The tile a tap landed on, if it is on the page that is shown, with its place in the list of all tiles
 fn tile_at<'a>(screen: &Screen, tiles: &'a [Tile], x: f32, y: f32) -> Option<(usize, &'a Tile)> {
     for (tile_index, position, tile) in screen.placed_tiles(tiles) {

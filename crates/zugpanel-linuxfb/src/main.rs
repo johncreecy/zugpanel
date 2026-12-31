@@ -7,11 +7,12 @@ mod frame;
 
 use frame::{FrameDrawer, LiveTiles};
 use zugpanel_config::{check_file, config_path, load, metrics_device_name};
-use zugpanel_data::{FailureLog, Log, PanelEvent, poll_data_sources, run_tile_actions};
+use zugpanel_data::{FailureLog, Log, PanelEvent, TalkAction, poll_data_sources, run_tile_actions};
 use zugpanel_engine::{
     BUILD_ID, BUILD_TIME, IdleSleep, PageRotation, Presses, Screen, TextRenderer, Theme, Tile,
     Uptime, Widget, handle_event, render_config_error,
 };
+use zugpanel_intercom::Intercom;
 use zugpanel_linuxfb::{
     Action, Backlight, Framebuffer, HELP, Touch, parse_arguments, read_hostname,
     wait_for_a_config_that_loads, watch_config,
@@ -150,8 +151,33 @@ fn main() -> Result<(), Box<dyn Error>> {
         config.poll_intervals,
         events_sender.clone(),
     );
-    let tile_requests =
-        run_tile_actions(config.actions, config.target_actions, events_sender.clone());
+    // the panel listens for other panels, and a tile that has a peer talks to it
+    let intercom = match config.intercom {
+        Some(settings) => match Intercom::start(settings, events_sender.clone()) {
+            Ok(intercom) => Some(intercom),
+            Err(message) => {
+                eprintln!("{message}");
+                failures.log().error(message);
+                None
+            }
+        },
+        None => None,
+    };
+    let mut talk_actions: Vec<Option<Box<dyn TalkAction>>> = Vec::new();
+    for peer in &config.tile_peers {
+        let action = match (&intercom, peer) {
+            (Some(intercom), Some(peer)) => Some(intercom.talk_to(*peer)),
+            _ => None,
+        };
+        talk_actions.push(action);
+    }
+
+    let tile_requests = run_tile_actions(
+        config.actions,
+        config.target_actions,
+        talk_actions,
+        events_sender.clone(),
+    );
     let mut presses = Presses::default();
 
     // a panel with no touchscreen still shows its tiles
@@ -242,6 +268,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             // someone is using the screen, the page they are on stays for a whole page time again
             if matches!(event, PanelEvent::Press { .. } | PanelEvent::Release { .. }) {
                 rotation.restart(Instant::now());
+                idle_sleep.restart(Instant::now());
+            }
+
+            // sound from another panel wakes a sleeping screen, it must stay awake for a whole idle time
+            // or the screen would go back to sleep in the same turn of this loop
+            if matches!(event, PanelEvent::IntercomReceiving(_)) {
                 idle_sleep.restart(Instant::now());
             }
 

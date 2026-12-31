@@ -21,8 +21,8 @@ After=getty@tty1.service
 [Service]
 Type=simple
 User=@USER@
-# the framebuffer is in video, the touchscreen is in input
-SupplementaryGroups=video input
+# the framebuffer is in video, the touchscreen is in input, the sound card (for an intercom tile) is in audio
+SupplementaryGroups=video input audio
 WorkingDirectory=@FOLDER@
 # HA_TOKEN, POSTGRES_PASSWORD and so on, the same file run-pi.sh copies
 EnvironmentFile=@FOLDER@/.env.pi

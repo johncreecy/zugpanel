@@ -3027,3 +3027,182 @@ fn a_bad_sleep_after_is_an_error_that_names_it() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// intercom
+// ---------------------------------------------------------------------------
+
+fn config_with_intercom_tile(extra_tile_lines: &str, top_level: &str) -> String {
+    format!(
+        "version: \"1\"\n{top_level}\ntiles:\n  - label: Kitchen\n    widget: intercom\n{extra_tile_lines}\n"
+    )
+}
+
+#[test]
+fn an_intercom_tile_has_a_peer_and_no_source() {
+    let yaml_text = config_with_intercom_tile("    peer: 192.168.1.50", "");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.widgets, vec![Widget::Intercom]);
+    let peer = config.tile_peers[0].map(|peer| peer.to_string());
+    assert_eq!(peer.as_deref(), Some("192.168.1.50:5004"));
+    assert_eq!(config.actions.len(), 1);
+}
+
+#[test]
+fn a_peer_may_name_its_port() {
+    let yaml_text = config_with_intercom_tile("    peer: 192.168.1.50:6000", "");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(config.tile_peers[0].map(|peer| peer.port()), Some(6000));
+}
+
+#[test]
+fn a_panel_with_an_intercom_tile_listens_on_the_port_5004_and_plays_its_peer() {
+    let yaml_text = config_with_intercom_tile("    peer: 192.168.1.50", "");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let Some(intercom) = config.intercom else {
+        panic!("the intercom was not set up");
+    };
+    assert_eq!(intercom.listen.port(), 5004);
+    assert_eq!(intercom.allowed.len(), 1);
+    assert_eq!(intercom.allowed[0].to_string(), "192.168.1.50");
+    // a Mac has no arecord and aplay, it uses ffmpeg and ffplay
+    if cfg!(target_os = "macos") {
+        assert_eq!(intercom.capture_command[0], "ffmpeg");
+        assert_eq!(intercom.playback_command[0], "ffplay");
+    } else {
+        assert_eq!(intercom.capture_command[0], "arecord");
+        assert_eq!(intercom.playback_command[0], "aplay");
+    }
+}
+
+#[test]
+fn an_intercom_block_changes_the_port_the_addresses_and_the_device() {
+    let yaml_text = config_with_intercom_tile(
+        "    peer: 192.168.1.50",
+        "intercom:\n  listen: 0.0.0.0:6000\n  allow: [192.168.1.60, 192.168.1.50]\n  device: plughw:1,0\n",
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    let Some(intercom) = config.intercom else {
+        panic!("the intercom was not set up");
+    };
+    assert_eq!(intercom.listen.port(), 6000);
+    // the peer is listed twice and kept once
+    assert_eq!(intercom.allowed.len(), 2);
+    assert!(
+        intercom
+            .capture_command
+            .contains(&String::from("plughw:1,0"))
+    );
+    // ffplay plays on the default output, so the device of the Mac is only for the microphone
+    let speaker_uses_the_device = intercom
+        .playback_command
+        .contains(&String::from("plughw:1,0"));
+    assert_eq!(speaker_uses_the_device, !cfg!(target_os = "macos"));
+}
+
+#[test]
+fn a_panel_that_only_listens_has_an_intercom_block_and_no_tile() {
+    let yaml_text =
+        format!("version: \"1\"\nintercom:\n  allow: [192.168.1.50]\ntiles:\n{SYSTEM_TILE}\n");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert!(config.intercom.is_some());
+    assert_eq!(config.tile_peers, vec![None]);
+}
+
+#[test]
+fn a_panel_with_no_intercom_tile_and_no_block_has_no_intercom() {
+    let config = config_from(VALID_CONFIG, TOKEN);
+
+    assert!(config.intercom.is_none());
+    assert!(config.tile_peers.iter().all(Option::is_none));
+}
+
+#[test]
+fn an_intercom_tile_without_a_peer_is_an_error() {
+    let yaml_text = config_with_intercom_tile("", "");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("needs a peer"), "{message}");
+}
+
+#[test]
+fn a_peer_that_is_a_name_is_an_error_that_says_to_use_a_number() {
+    let yaml_text = config_with_intercom_tile("    peer: zp-kitchen", "");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("peer"), "{message}");
+    assert!(message.contains("is not an address"), "{message}");
+}
+
+#[test]
+fn a_peer_on_a_tile_that_is_not_an_intercom_is_an_error() {
+    let yaml_text = String::from(
+        "version: \"1\"\ntiles:\n  - label: machine\n    widget: system\n    peer: 192.168.1.50\n",
+    );
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(
+        message.contains("peer is for an intercom tile"),
+        "{message}"
+    );
+}
+
+#[test]
+fn an_intercom_tile_has_no_source_or_entity() {
+    let yaml_text =
+        config_with_intercom_tile("    peer: 192.168.1.50\n    entity: light.example", "");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(
+        message.contains("an intercom tile has no entity"),
+        "{message}"
+    );
+}
+
+#[test]
+fn an_intercom_that_plays_nobody_is_an_error() {
+    let yaml_text =
+        format!("version: \"1\"\nintercom:\n  listen: 0.0.0.0:5004\ntiles:\n{SYSTEM_TILE}\n");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("plays sound from nobody"), "{message}");
+}
+
+#[test]
+fn a_bad_allow_address_or_device_is_an_error_that_names_it() {
+    let bad_allow =
+        config_with_intercom_tile("    peer: 192.168.1.50", "intercom:\n  allow: [kitchen]\n");
+    let bad_device =
+        config_with_intercom_tile("    peer: 192.168.1.50", "intercom:\n  device: \"\"\n");
+    let bad_listen =
+        config_with_intercom_tile("    peer: 192.168.1.50", "intercom:\n  listen: kitchen\n");
+
+    assert!(error_from(&bad_allow, TOKEN).contains("intercom allow"));
+    assert!(error_from(&bad_device, TOKEN).contains("intercom device"));
+    assert!(error_from(&bad_listen, TOKEN).contains("intercom listen"));
+}
+
+#[test]
+fn an_intercom_block_with_an_unknown_key_is_an_error() {
+    let yaml_text =
+        config_with_intercom_tile("    peer: 192.168.1.50", "intercom:\n  volume: 10\n");
+
+    let message = error_from(&yaml_text, TOKEN);
+
+    assert!(message.contains("volume"), "{message}");
+}
