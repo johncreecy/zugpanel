@@ -88,8 +88,8 @@ impl Presses {
             return None;
         }
 
-        // a tap on the buzz screen does nothing, the tiles under it are not shown and must not be pressed
-        if screen.buzzed_by().is_some() {
+        // a tap on the buzz screen or the intercom screen does nothing, the tiles under it are not shown and must not be pressed
+        if screen.is_covered() {
             self.target = Some(Target::Woke);
             return None;
         }

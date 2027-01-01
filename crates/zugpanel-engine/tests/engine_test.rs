@@ -2777,6 +2777,159 @@ fn the_buzzed_screen_is_drawn_in_the_colors_of_the_theme() {
     assert_eq!(pixels_with_color(&pixmap, buzz_screen_color()), 0);
 }
 
+// ---------------------------------------------------------------------------
+// the intercom screen
+// ---------------------------------------------------------------------------
+
+fn intercom_screen_color() -> tiny_skia::Color {
+    tiny_skia::Color::from_rgba8(60, 200, 120, 255)
+}
+
+#[test]
+fn a_screen_remembers_who_talks_to_it() {
+    let mut screen = Screen::new(2, None);
+    assert_eq!(screen.talking_from(), None);
+    assert!(!screen.is_covered());
+
+    assert!(screen.set_talking_from(Some(String::from("Garage"))));
+    assert_eq!(screen.talking_from(), Some("Garage"));
+    assert!(screen.is_covered());
+    assert!(!screen.set_talking_from(Some(String::from("Garage"))));
+    assert!(screen.set_talking_from(None));
+    assert_eq!(screen.talking_from(), None);
+    assert!(!screen.is_covered());
+}
+
+#[test]
+fn a_screen_is_covered_by_a_buzz_too() {
+    let mut screen = Screen::new(2, None);
+
+    screen.set_buzzed_by(Some(String::from("Garage")));
+
+    assert!(screen.is_covered());
+}
+
+#[test]
+fn the_intercom_screen_is_all_intercom_color_with_the_words_on_it() {
+    let mut screen = Screen::new(2, None);
+    screen.set_talking_from(Some(String::from("Garage")));
+
+    let pixmap = drawn_with(&screen, &[buzz_tile()]);
+
+    let all_pixels = (pixmap.width() * pixmap.height()) as usize;
+    let color = pixels_with_color(&pixmap, intercom_screen_color());
+    assert!(color > all_pixels * 8 / 10, "{color} of {all_pixels}");
+    assert!(color < all_pixels, "no words were drawn");
+    // it is not the amber of the buzz screen
+    assert_eq!(pixels_with_color(&pixmap, buzz_screen_color()), 0);
+}
+
+#[test]
+fn the_intercom_screen_hides_the_tiles_and_the_nav_bar() {
+    let mut screen = Screen::new(2, page_names(&["One", "Two"]));
+    let normal = pixels_with_color(
+        &drawn_with(&screen, &[buzz_tile()]),
+        intercom_screen_color(),
+    );
+    screen.set_talking_from(Some(String::from("Garage")));
+
+    let talked_to = pixels_with_color(
+        &drawn_with(&screen, &[buzz_tile()]),
+        intercom_screen_color(),
+    );
+
+    assert_eq!(normal, 0);
+    assert!(talked_to > 0);
+}
+
+#[test]
+fn the_intercom_screen_says_who_is_talking() {
+    let mut garage = Screen::new(2, None);
+    garage.set_talking_from(Some(String::from("Garage")));
+    let mut kitchen = Screen::new(2, None);
+    kitchen.set_talking_from(Some(String::from("Kitchen")));
+
+    let garage_frame = drawn_with(&garage, &[]);
+    let kitchen_frame = drawn_with(&kitchen, &[]);
+
+    assert_ne!(garage_frame.data(), kitchen_frame.data());
+}
+
+#[test]
+fn the_intercom_screen_is_not_the_buzz_screen() {
+    let mut buzzed = Screen::new(2, None);
+    buzzed.set_buzzed_by(Some(String::from("Garage")));
+    let mut talked_to = Screen::new(2, None);
+    talked_to.set_talking_from(Some(String::from("Garage")));
+
+    assert_ne!(
+        drawn_with(&buzzed, &[]).data(),
+        drawn_with(&talked_to, &[]).data()
+    );
+}
+
+#[test]
+fn a_buzz_is_shown_before_the_talking_when_both_are_set() {
+    let mut screen = Screen::new(2, None);
+    screen.set_talking_from(Some(String::from("Garage")));
+    screen.set_buzzed_by(Some(String::from("Kitchen")));
+
+    let pixmap = drawn_with(&screen, &[]);
+
+    assert!(pixels_with_color(&pixmap, buzz_screen_color()) > 0);
+    assert_eq!(pixels_with_color(&pixmap, intercom_screen_color()), 0);
+}
+
+#[test]
+fn a_sleeping_screen_stays_black_while_it_is_talked_to() {
+    let mut screen = Screen::new(2, None);
+    screen.set_talking_from(Some(String::from("Garage")));
+    screen.sleep();
+
+    let pixmap = drawn_with(&screen, &[]);
+
+    assert_eq!(pixels_with_color(&pixmap, intercom_screen_color()), 0);
+}
+
+#[test]
+fn the_intercom_screen_is_drawn_in_the_colors_of_the_theme() {
+    let Ok(theme) = Theme::dark().with_color("intercom_background", "#0033cc") else {
+        panic!("a good color was refused");
+    };
+    let Ok(theme) = theme.with_color("intercom_text", "#ffee00") else {
+        panic!("a good color was refused");
+    };
+    let mut screen = Screen::new(2, None);
+    screen.set_talking_from(Some(String::from("Garage")));
+
+    let drawn = render(1024, 700, &theme, &mut TextRenderer::new(), &screen, &[]);
+    let Some(pixmap) = drawn else {
+        panic!("the frame was not drawn");
+    };
+
+    let all_pixels = (pixmap.width() * pixmap.height()) as usize;
+    assert!(pixels_with_color(&pixmap, theme.intercom_background) > all_pixels * 8 / 10);
+    assert!(pixels_with_color(&pixmap, theme.intercom_text) > 0);
+    assert_eq!(pixels_with_color(&pixmap, intercom_screen_color()), 0);
+}
+
+#[test]
+fn a_name_that_is_wider_than_the_screen_is_drawn_smaller_on_the_intercom_screen() {
+    let mut screen = Screen::new(2, None);
+    screen.set_talking_from(Some("W".repeat(60)));
+
+    let pixmap = drawn_with(&screen, &[]);
+
+    assert!(pixels_with_color(&pixmap, intercom_screen_color()) > 0);
+}
+
+#[test]
+fn the_dark_theme_has_the_green_intercom_screen() {
+    let theme = Theme::dark();
+
+    assert_eq!(theme.intercom_background, intercom_screen_color());
+}
+
 #[test]
 fn the_dark_theme_has_the_amber_buzz_screen() {
     let theme = Theme::dark();

@@ -43,6 +43,8 @@ version: 0.1
 # optional and experimental, its settings may still change, push to talk between panels, hold an intercom tile and the microphone is sent to the panel it names
 # it is one way at a time, sound is recorded and played by arecord and aplay (package alsa-utils, on Raspberry Pi OS already)
 # a panel plays sound only from the addresses of its intercom tiles and of allow, use numbers, not names
+# a panel that is talked to wakes up and shows a full screen, INTERCOM and who it is from, until the talking ends
+# who is the label of the tile that has that address as its peer, or the address when no tile does
 # an intercom tile alone is enough, the block only changes what is below
 # intercom:
 #   listen: 0.0.0.0:5004          # where to listen, 5004 when left out
@@ -69,6 +71,8 @@ version: 0.1
 #   toggle_off: "#5a5a5a"    # toggle and lock track, off
 #   buzz_background: "#ffbe3c"  # the screen shown while another panel buzzes this one
 #   buzz_text: "#1e1400"        # the words on that screen
+#   intercom_background: "#3cc878"  # the screen shown while another panel talks to this one
+#   intercom_text: "#001e0f"        # the words on that screen
 #   graph_range: "#ffe14d"      # the time range, like 15m, in the top right corner of a graph
 
 # optional, expose this panel's own metrics for prometheus to scrape at http://<panel>:8082/metrics

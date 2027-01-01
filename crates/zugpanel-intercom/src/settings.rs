@@ -26,6 +26,9 @@ pub struct IntercomSettings {
     pub buzz_volume_percent: u8,
     /// How long one talk or buzz of this panel goes on at most, in case the finger never comes up
     pub longest_talk: Duration,
+    /// What to call the panel at an address when it talks to this one, like the label of the tile that talks to it
+    /// an address that is not here is shown as the address
+    pub peer_names: Vec<(IpAddr, String)>,
 }
 
 impl IntercomSettings {
@@ -42,6 +45,7 @@ impl IntercomSettings {
         name: Option<String>,
         buzz_volume_percent: u8,
         longest_talk: Duration,
+        peer_names: Vec<(IpAddr, String)>,
     ) -> IntercomSettings {
         if cfg!(target_os = "macos") {
             return IntercomSettings {
@@ -52,6 +56,7 @@ impl IntercomSettings {
                 name,
                 buzz_volume_percent,
                 longest_talk,
+                peer_names,
             };
         }
 
@@ -63,6 +68,7 @@ impl IntercomSettings {
             name,
             buzz_volume_percent,
             longest_talk,
+            peer_names,
         }
     }
 }

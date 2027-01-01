@@ -115,6 +115,7 @@ impl Intercom {
                 &settings.playback_command,
                 &for_listening.talking,
                 settings.buzz_volume_percent,
+                &settings.peer_names,
                 &events,
             );
         });

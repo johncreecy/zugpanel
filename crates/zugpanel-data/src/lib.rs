@@ -158,8 +158,9 @@ pub enum PanelEvent {
         tile_index: usize,
         result: Result<Option<f64>, String>,
     },
-    /// Sound from another panel started playing, or the last of it ended
-    IntercomReceiving(bool),
+    /// Sound from another panel started playing, with the name of the panel, or `None` when the last of it ended
+    /// The name is the label of the tile that talks to that panel, and its address when no tile does
+    IntercomReceiving(Option<String>),
     /// Another panel is buzzing this one, with its name, or `None` when the buzzing stopped
     IntercomBuzzing(Option<String>),
     /// The talking of an intercom tile ended, after the finger had been up for the hold over

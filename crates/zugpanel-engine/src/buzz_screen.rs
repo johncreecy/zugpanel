@@ -1,7 +1,7 @@
-// The screen that is shown over everything while another panel buzzes this one
-// It is loud on purpose, somebody wants this panel's attention
+// The screens that are shown over everything while another panel buzzes this one, or talks to it over the intercom
+// The buzz is loud on purpose, somebody wants this panel's attention
 
-use tiny_skia::Pixmap;
+use tiny_skia::{Color, Pixmap};
 
 use crate::{TextRenderer, Theme, scale};
 
@@ -11,7 +11,8 @@ const SIDE_MARGIN: f32 = 64.0;
 const LINE_HEIGHT_FACTOR: f32 = 1.3;
 const GAP: f32 = 24.0;
 
-const TITLE: &str = "BUZZ";
+const BUZZ_TITLE: &str = "BUZZ";
+const INTERCOM_TITLE: &str = "INTERCOM";
 const TITLE_SIZE: f32 = 72.0;
 const NAME_SIZE: f32 = 128.0;
 const FROM: &str = "From ";
@@ -27,8 +28,48 @@ pub fn render_buzz(
     text_renderer: &mut TextRenderer,
     name: &str,
 ) -> Option<Pixmap> {
+    let look = Look {
+        title: BUZZ_TITLE,
+        background: theme.buzz_background,
+        text: theme.buzz_text,
+    };
+    render_alert(width, height, text_renderer, &look, name)
+}
+
+/// Draws "INTERCOM", then "From" and the name of the panel that talks, centered on the whole screen
+///
+/// It is laid out like the buzz screen, in the intercom colors of the theme, green with dark words unless the config changes them
+pub fn render_intercom(
+    width: u32,
+    height: u32,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    name: &str,
+) -> Option<Pixmap> {
+    let look = Look {
+        title: INTERCOM_TITLE,
+        background: theme.intercom_background,
+        text: theme.intercom_text,
+    };
+    render_alert(width, height, text_renderer, &look, name)
+}
+
+// What tells one of these screens from the other
+struct Look {
+    title: &'static str,
+    background: Color,
+    text: Color,
+}
+
+fn render_alert(
+    width: u32,
+    height: u32,
+    text_renderer: &mut TextRenderer,
+    look: &Look,
+    name: &str,
+) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(width, height)?;
-    pixmap.fill(theme.buzz_background);
+    pixmap.fill(look.background);
 
     // a narrow screen is drawn at its own size with everything made smaller, like the other screens
     let screen_scale = (width as f32 / LAYOUT_WIDTH).min(1.0);
@@ -46,26 +87,19 @@ pub fn render_buzz(
     let mut top = (height_in_layout - (title_height + GAP + words_height)) / 2.0;
     top = top.max(0.0);
 
-    let title_left = centered_left(text_renderer, TITLE, TITLE_SIZE, width_in_layout);
+    let title_left = centered_left(text_renderer, look.title, TITLE_SIZE, width_in_layout);
     text_renderer.draw(
         &mut pixmap,
-        TITLE,
+        look.title,
         title_left,
         top,
         TITLE_SIZE,
-        theme.buzz_text,
+        look.text,
     );
     top += title_height + GAP;
 
     let words_left = centered_left(text_renderer, &words, words_size, width_in_layout);
-    text_renderer.draw(
-        &mut pixmap,
-        &words,
-        words_left,
-        top,
-        words_size,
-        theme.buzz_text,
-    );
+    text_renderer.draw(&mut pixmap, &words, words_left, top, words_size, look.text);
 
     scale::set(1.0);
 

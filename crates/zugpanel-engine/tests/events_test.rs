@@ -571,6 +571,112 @@ fn a_tap_while_the_buzz_is_shown_presses_nothing_and_sends_nothing() {
     assert!(incoming.try_recv().is_err());
 }
 
+// ---------------------------------------------------------------------------
+// the talking of another panel
+// ---------------------------------------------------------------------------
+
+#[test]
+fn talking_puts_the_name_on_the_screen_and_redraws_it() {
+    let mut panel = panel();
+
+    let redraw = handle(&mut panel, PanelEvent::IntercomReceiving(kitchen()));
+
+    assert!(redraw);
+    assert_eq!(panel.screen.talking_from(), Some("Kitchen"));
+}
+
+#[test]
+fn talking_that_goes_on_has_nothing_new_to_draw() {
+    let mut panel = panel();
+    handle(&mut panel, PanelEvent::IntercomReceiving(kitchen()));
+
+    let redraw = handle(&mut panel, PanelEvent::IntercomReceiving(kitchen()));
+
+    assert!(!redraw);
+}
+
+#[test]
+fn the_end_of_the_talking_takes_the_name_off_the_screen_and_redraws_it() {
+    let mut panel = panel();
+    handle(&mut panel, PanelEvent::IntercomReceiving(kitchen()));
+
+    let redraw = handle(&mut panel, PanelEvent::IntercomReceiving(None));
+
+    assert!(redraw);
+    assert_eq!(panel.screen.talking_from(), None);
+}
+
+#[test]
+fn the_end_of_a_talking_that_was_not_shown_has_nothing_to_draw() {
+    let mut panel = panel();
+
+    assert!(!handle(&mut panel, PanelEvent::IntercomReceiving(None)));
+}
+
+#[test]
+fn talking_wakes_a_sleeping_screen() {
+    let mut panel = panel();
+    panel.screen.sleep();
+
+    let redraw = handle(&mut panel, PanelEvent::IntercomReceiving(kitchen()));
+
+    assert!(redraw);
+    assert!(!panel.screen.is_asleep());
+    assert_eq!(panel.screen.talking_from(), Some("Kitchen"));
+}
+
+#[test]
+fn the_end_of_a_talking_does_not_wake_a_sleeping_screen() {
+    let mut panel = panel();
+    panel.screen.sleep();
+
+    handle(&mut panel, PanelEvent::IntercomReceiving(None));
+
+    assert!(panel.screen.is_asleep());
+}
+
+#[test]
+fn a_tap_while_the_intercom_screen_is_shown_presses_nothing_and_sends_nothing() {
+    let (requests, incoming) = mpsc::channel();
+    let mut panel = Panel {
+        tiles: vec![Tile::new(Widget::Intercom).with_text("Kitchen", "")],
+        screen: Screen::new(2, None),
+        presses: Presses::default(),
+        requests,
+        failures: FailureLog::new(Log::new(10), vec![String::from("first")]),
+    };
+    handle(&mut panel, PanelEvent::IntercomReceiving(kitchen()));
+
+    handle(&mut panel, PanelEvent::Press { x: 100.0, y: 100.0 });
+    handle(&mut panel, PanelEvent::Release { x: 100.0, y: 100.0 });
+
+    // the intercom tile is under the intercom screen, and must not start a talk of its own
+    assert!(incoming.try_recv().is_err());
+}
+
+#[test]
+fn a_tap_on_the_intercom_screen_does_not_change_the_page() {
+    let mut panel = panel();
+    handle(&mut panel, PanelEvent::IntercomReceiving(kitchen()));
+    let page_before = panel.screen.active_page();
+
+    handle(&mut panel, PanelEvent::Press { x: 100.0, y: 10.0 });
+    handle(&mut panel, PanelEvent::Release { x: 100.0, y: 10.0 });
+
+    assert_eq!(panel.screen.active_page(), page_before);
+}
+
+#[test]
+fn the_talking_is_on_the_screen_until_its_own_end_even_after_a_tap() {
+    let mut panel = panel();
+    handle(&mut panel, PanelEvent::IntercomReceiving(kitchen()));
+
+    handle(&mut panel, PanelEvent::Press { x: 100.0, y: 100.0 });
+    handle(&mut panel, PanelEvent::Release { x: 100.0, y: 100.0 });
+
+    assert_eq!(panel.screen.talking_from(), Some("Kitchen"));
+}
+
 #[test]
 fn a_buzz_tile_asks_to_start_and_to_stop_like_an_intercom_tile() {
     let (requests, incoming) = mpsc::channel();

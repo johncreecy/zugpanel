@@ -51,6 +51,7 @@ fn settings(allowed: Vec<IpAddr>, capture: Vec<String>, playback: Vec<String>) -
         name: None,
         buzz_volume_percent: DEFAULT_BUZZ_VOLUME_PERCENT,
         longest_talk: DEFAULT_LONGEST_TALK,
+        peer_names: Vec::new(),
     }
 }
 
@@ -103,8 +104,59 @@ fn what_one_panel_says_is_played_by_the_other() {
     let first_event = events.recv_timeout(Duration::from_secs(2));
     assert!(matches!(
         first_event,
-        Ok(PanelEvent::IntercomReceiving(true))
+        Ok(PanelEvent::IntercomReceiving(Some(_)))
     ));
+    let _ = fs::remove_file(&heard);
+}
+
+// the name in the first event that says sound is coming in
+fn name_of_the_talker(events: &Receiver<PanelEvent>) -> Option<String> {
+    let give_up_at = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < give_up_at {
+        if let Ok(PanelEvent::IntercomReceiving(Some(name))) =
+            events.recv_timeout(Duration::from_millis(200))
+        {
+            return Some(name);
+        }
+    }
+    None
+}
+
+#[test]
+fn the_talker_is_named_by_the_peer_names_of_the_settings() {
+    let heard = scratch_file("named-talker");
+    let mut listener_settings = settings(vec![LOCALHOST], silent_command(), speaker_into(&heard));
+    listener_settings.peer_names = vec![(LOCALHOST, String::from("Garage"))];
+    let (listener, events) = started(listener_settings);
+    let (talker, _talker_events) = started(settings(vec![], microphone(), silent_command()));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+
+    let talk = talker.talk_to(listener_address);
+    assert_eq!(talk.start(), Ok(()));
+    let name = name_of_the_talker(&events);
+    talk.stop();
+
+    assert_eq!(name.as_deref(), Some("Garage"));
+    let _ = fs::remove_file(&heard);
+}
+
+#[test]
+fn a_talker_with_no_name_is_shown_as_its_address() {
+    let heard = scratch_file("unnamed-talker");
+    let (listener, events) = started(settings(
+        vec![LOCALHOST],
+        silent_command(),
+        speaker_into(&heard),
+    ));
+    let (talker, _talker_events) = started(settings(vec![], microphone(), silent_command()));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+
+    let talk = talker.talk_to(listener_address);
+    assert_eq!(talk.start(), Ok(()));
+    let name = name_of_the_talker(&events);
+    talk.stop();
+
+    assert_eq!(name, Some(LOCALHOST.to_string()));
     let _ = fs::remove_file(&heard);
 }
 
@@ -129,8 +181,8 @@ fn the_end_of_the_talking_ends_the_playing() {
     let give_up_at = Instant::now() + Duration::from_secs(3);
     while Instant::now() < give_up_at && !said_done {
         match events.recv_timeout(Duration::from_millis(200)) {
-            Ok(PanelEvent::IntercomReceiving(true)) => said_receiving = true,
-            Ok(PanelEvent::IntercomReceiving(false)) => said_done = true,
+            Ok(PanelEvent::IntercomReceiving(Some(_))) => said_receiving = true,
+            Ok(PanelEvent::IntercomReceiving(None)) => said_done = true,
             _ => {}
         }
     }
@@ -225,6 +277,7 @@ fn a_panel_that_cannot_listen_says_why() {
             name: None,
             buzz_volume_percent: DEFAULT_BUZZ_VOLUME_PERCENT,
             longest_talk: DEFAULT_LONGEST_TALK,
+            peer_names: Vec::new(),
         },
         events_sender,
     );
@@ -315,7 +368,7 @@ fn a_speaker_that_does_not_stop_when_its_sound_ends_is_ended_anyway() {
     let mut said_done = false;
     let give_up_at = Instant::now() + Duration::from_secs(6);
     while Instant::now() < give_up_at && !said_done {
-        if let Ok(PanelEvent::IntercomReceiving(false)) =
+        if let Ok(PanelEvent::IntercomReceiving(None)) =
             events.recv_timeout(Duration::from_millis(200))
         {
             said_done = true;
@@ -381,6 +434,7 @@ fn named(name: &str, capture: Vec<String>) -> IntercomSettings {
         name: Some(name.to_string()),
         buzz_volume_percent: DEFAULT_BUZZ_VOLUME_PERCENT,
         longest_talk: DEFAULT_LONGEST_TALK,
+        peer_names: Vec::new(),
     }
 }
 

@@ -357,7 +357,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         target_actions.push(target_action);
     }
 
-    let intercom = build_intercom(file_config.intercom.as_ref(), &tile_peers)?;
+    let intercom = build_intercom(file_config.intercom.as_ref(), &tile_peers, &tile_labels)?;
     let talk_hold_over = build_hold_over(file_config.intercom.as_ref())?;
 
     Ok(Config {
@@ -590,6 +590,7 @@ fn parse_address(text: &str) -> Result<SocketAddr, String> {
 fn build_intercom(
     file_intercom: Option<&FileIntercom>,
     tile_peers: &[Option<SocketAddr>],
+    tile_labels: &[String],
 ) -> Result<Option<IntercomSettings>, String> {
     let peers: Vec<SocketAddr> = tile_peers.iter().flatten().copied().collect();
     if file_intercom.is_none() && peers.is_empty() {
@@ -661,7 +662,32 @@ fn build_intercom(
         name,
         buzz_volume_percent,
         longest_talk,
+        peer_names(tile_labels, tile_peers),
     )))
+}
+
+// What a panel is called when it talks to this one: the label of the first tile that has its address as a peer
+// `tile_labels` and `tile_peers` have one entry for each tile
+fn peer_names(tile_labels: &[String], tile_peers: &[Option<SocketAddr>]) -> Vec<(IpAddr, String)> {
+    let mut names: Vec<(IpAddr, String)> = Vec::new();
+
+    for (label, peer) in tile_labels.iter().zip(tile_peers) {
+        let Some(peer) = peer else {
+            continue;
+        };
+
+        let mut known = false;
+        for (address, _) in &names {
+            if *address == peer.ip() {
+                known = true;
+            }
+        }
+        if !known {
+            names.push((peer.ip(), label.clone()));
+        }
+    }
+
+    names
 }
 
 // How loud the buzzer is, in percent, 0 would be no buzzer at all
@@ -774,6 +800,8 @@ fn build_theme(file_theme: Option<&FileTheme>) -> Result<Theme, String> {
         &file_theme.toggle_off,
         &file_theme.buzz_background,
         &file_theme.buzz_text,
+        &file_theme.intercom_background,
+        &file_theme.intercom_text,
         &file_theme.graph_range,
     ];
 
@@ -1610,6 +1638,10 @@ struct FileTheme {
     buzz_background: Option<String>,
     #[serde(default, deserialize_with = "color_text")]
     buzz_text: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    intercom_background: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    intercom_text: Option<String>,
     #[serde(default, deserialize_with = "color_text")]
     graph_range: Option<String>,
 }
