@@ -79,12 +79,16 @@ fn time_text(clock_info: ClockInfo, twelve_hour_clock: bool) -> String {
         0 => 12,
         hour => hour,
     };
-    let morning_or_afternoon = if clock_info.hour < 12 { "AM" } else { "PM" };
+    let morning_or_afternoon = half_of_the_day(clock_info.hour);
 
     format!(
         "{hour_on_the_clock_face}:{:02} {morning_or_afternoon}",
         clock_info.minute
     )
+}
+
+fn half_of_the_day(hour: u8) -> &'static str {
+    if hour < 12 { "AM" } else { "PM" }
 }
 
 // ---------------------------------------------------------------------------
