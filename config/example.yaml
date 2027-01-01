@@ -124,12 +124,14 @@ tiles:
   - label: Your label
     source: prometheus
     widget: graph
+    # a graph writes its highest value at the top right and its lowest at the bottom right, and the time under it, like -15m on the left and now on the right
+    # the values are min and max below when they are set, else the highest and lowest value shown, and a tile too small for them has a graph with no axes
     graph:
       history: local # local: the panel records values as they arrive, it starts empty after a restart
       # history: query # query: ask prometheus for the past values
       range: 15m # the time range to show, it is written in the top right corner of the tile, so it needs no place in the label (it is left out when the label is so long that they would touch)
-      min: 0 # min value to show yaxis
-      max: 100 # max value to show yaxis
+      min: 0 # the value at the bottom of the graph, and the lowest value written at its right
+      max: 100 # the value at the top of the graph, and the highest value written at its right
       scale: linear # linear scale only option for now
     query: 'your_metric{label="value"}'
     unit: "c"

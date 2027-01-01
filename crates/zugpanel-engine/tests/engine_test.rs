@@ -2281,9 +2281,98 @@ fn a_label_so_long_it_would_touch_the_time_range_leaves_the_range_out() {
     let theme = Theme::dark();
     let long_label = "A very long label that runs across the whole tile and more";
 
-    let frame = drawn(&[graph_tile(long_label, 900)]);
+    // the two have the same reading, so the same axes, and only the short one has the range in the corner
+    let short = pixels_with_color(&drawn(&[graph_tile("Temp", 900)]), theme.graph_range);
+    let long = pixels_with_color(&drawn(&[graph_tile(long_label, 900)]), theme.graph_range);
+
+    assert!(long > 0, "the axes are in the color of the range");
+    assert!(short > long + 20, "short {short}, long {long}");
+}
+
+// A graph tile with a label that is so long its time range is left out, so the only text in the
+// color of the range is the axes, and with these readings one after the other
+fn graph_tile_with_readings(range_seconds: u64, values: &[f64]) -> Tile {
+    let label = "A very long label that runs across the whole tile and more";
+    let mut tile = graph_tile(label, range_seconds);
+    for value in values {
+        tile.record(Ok(Reading {
+            label: String::from(label),
+            value: *value,
+            unit: None,
+            control: None,
+        }));
+    }
+    tile
+}
+
+#[test]
+fn a_graph_writes_its_axes_in_the_range_color() {
+    let theme = Theme::dark();
+
+    let frame = drawn(&[graph_tile_with_readings(900, &[1.0, 9.0])]);
+
+    // the highest and lowest value and the time under the graph, a few letters each
+    assert!(pixels_with_color(&frame, theme.graph_range) > 100);
+}
+
+#[test]
+fn the_values_of_the_axis_follow_the_readings() {
+    let theme = Theme::dark();
+
+    let small = positions_with_color(
+        &drawn(&[graph_tile_with_readings(900, &[1.0, 9.0])]),
+        theme.graph_range,
+    );
+    let big = positions_with_color(
+        &drawn(&[graph_tile_with_readings(900, &[1.0, 90.0])]),
+        theme.graph_range,
+    );
+
+    assert_ne!(small, big);
+}
+
+#[test]
+fn the_time_of_the_axis_follows_the_range() {
+    let theme = Theme::dark();
+
+    let quarter_hour = positions_with_color(
+        &drawn(&[graph_tile_with_readings(900, &[1.0, 9.0])]),
+        theme.graph_range,
+    );
+    let day = positions_with_color(
+        &drawn(&[graph_tile_with_readings(24 * 3600, &[1.0, 9.0])]),
+        theme.graph_range,
+    );
+
+    assert_ne!(quarter_hour, day);
+}
+
+#[test]
+fn a_graph_with_one_reading_still_has_its_axes() {
+    let theme = Theme::dark();
+
+    let frame = drawn(&[graph_tile_with_readings(900, &[5.0])]);
+
+    assert!(pixels_with_color(&frame, theme.graph_range) > 60);
+}
+
+#[test]
+fn a_graph_that_has_no_reading_yet_has_no_axes() {
+    let theme = Theme::dark();
+    let tile = Tile::new(Widget::LineGraph(GraphOptions::default()));
+
+    let frame = drawn(&[tile]);
 
     assert_eq!(pixels_with_color(&frame, theme.graph_range), 0);
+}
+
+#[test]
+fn the_axes_do_not_cover_the_line() {
+    let theme = Theme::dark();
+    let with_axes = drawn(&[graph_tile_with_readings(900, &[1.0, 9.0])]);
+
+    // the line of a graph with two readings is still drawn, in its own color
+    assert!(pixels_with_color(&with_axes, theme.graph_line) > 20);
 }
 
 // ---------------------------------------------------------------------------
