@@ -25,13 +25,28 @@ const GRAPH_BOTTOM_PADDING: f32 = 40.0;
 const GRAPH_LINE_WIDTH: f32 = 3.0;
 const GRAPH_FILL_ALPHA: f32 = 0.18;
 
-// the labels that show the highest and lowest value
+// the message that takes the place of a graph that has nothing to show
 const NOTE_FONT_SIZE: f32 = 22.0;
 const NOTE_HEIGHT: f32 = NOTE_FONT_SIZE * 1.2;
-const NOTE_GAP_FROM_POINT: f32 = 10.0;
-const NOTE_VERTICAL_OFFSET: f32 = 17.0;
-const NOTE_MARKER_RADIUS: f32 = 5.0;
 const END_MARKER_RADIUS: f32 = 5.0;
+
+// the axes: the highest and lowest value at the right of the graph, and the time under it
+// they are written in the font of the time range in the corner
+const AXIS_FONT_SIZE: f32 = LABEL_FONT_SIZE;
+const AXIS_LABEL_HEIGHT: f32 = AXIS_FONT_SIZE * 1.2;
+// room between the graph and the values to its right
+const VALUE_AXIS_GAP: f32 = 16.0;
+// room between the bottom of the graph and the time under it
+const TIME_AXIS_TOP_GAP: f32 = 6.0;
+// the two times under the graph keep at least this far apart
+const TIME_AXIS_MIN_GAP: f32 = 12.0;
+// a graph that would be narrower than this with its axes is drawn without them
+const MIN_GRAPH_WIDTH_WITH_AXES: f32 = 120.0;
+// what the time under the right end of the graph says
+const TIME_AXIS_NEWEST: &str = "now";
+// the thin lines of the axes, one along the bottom of the graph and one up its right edge
+const GUIDE_LINE_WIDTH: f32 = 1.5;
+const GUIDE_ALPHA: f32 = 0.5;
 
 // the time range shown in the top right corner keeps at least this far from the label
 const RANGE_GAP_FROM_LABEL: f32 = 16.0;
@@ -80,19 +95,9 @@ pub enum Scale {
     Linear,
 }
 
-/// A label next to the highest or lowest point of the line
-struct Note {
-    text: String,
-    // where the point is on screen
-    x: f32,
-    y: f32,
-    // the label goes above the point, or below it
-    above: bool,
-}
-
-/// Draws the tile as a current value over a line with no axes
+/// Draws the tile as a current value over a line
 ///
-/// The highest and lowest values are written next to their points on the line
+/// The highest and lowest value are written at the right of the graph, and the time under it
 pub(super) fn draw(
     pixmap: &mut Pixmap,
     theme: &Theme,
@@ -146,17 +151,32 @@ pub(super) fn draw(
     }
 
     let (lowest, highest) = value_span(&shown, options);
-    let points = graph_points(&shown, lowest, highest, options.scale, graph_area);
 
-    draw_fill(pixmap, theme, &points, graph_area.bottom());
+    // the values take room at the right, so the graph is narrower, a tile too small for that has no axes
+    let value_labels = axis_values(lowest, highest);
+    let area_with_axes = graph_area_with_axes(text_renderer, graph_area, &value_labels);
+    let line_area = area_with_axes.unwrap_or(graph_area);
+
+    let points = graph_points(&shown, lowest, highest, options.scale, line_area);
+
+    // the lines of the axes go behind the graph
+    if area_with_axes.is_some() {
+        draw_guides(pixmap, theme, line_area);
+    }
+
+    draw_fill(pixmap, theme, &points, line_area.bottom());
     draw_line(pixmap, theme, &points);
-    draw_notes(
-        pixmap,
-        theme,
-        text_renderer,
-        graph_area,
-        &notes(&shown, &points),
-    );
+    if area_with_axes.is_some() {
+        draw_value_axis(
+            pixmap,
+            theme,
+            text_renderer,
+            line_area,
+            graph_area.right(),
+            &value_labels,
+        );
+        draw_time_axis(pixmap, theme, text_renderer, line_area, options.range);
+    }
 
     // a dot on the newest value, drawn last so it sits on top of the line
     if let Some(&(x, y)) = points.last() {
@@ -260,36 +280,156 @@ fn range_text(range: Duration) -> String {
     }
 }
 
-fn draw_notes(
+/// A value written at the right of the graph, and how far up the graph it belongs
+/// 0 is the bottom edge and 1 the top
+struct AxisValue {
+    text: String,
+    fraction_up: f32,
+}
+
+/// The values to write at the right of the graph: the highest at the top and the lowest at the bottom
+/// a graph with nothing to spread out has one value, across the middle where the line is drawn
+fn axis_values(lowest: f64, highest: f64) -> Vec<AxisValue> {
+    if highest - lowest <= 0.0 {
+        return vec![AxisValue {
+            text: format!("{highest:.1}"),
+            fraction_up: 0.5,
+        }];
+    }
+
+    vec![
+        AxisValue {
+            text: format!("{highest:.1}"),
+            fraction_up: 1.0,
+        },
+        AxisValue {
+            text: format!("{lowest:.1}"),
+            fraction_up: 0.0,
+        },
+    ]
+}
+
+/// The graph area with room at the right for the values, or `None` when that would leave too little graph
+fn graph_area_with_axes(
+    text_renderer: &mut TextRenderer,
+    graph_area: Rect,
+    axis_values: &[AxisValue],
+) -> Option<Rect> {
+    let mut widest_value = 0.0_f32;
+    for axis_value in axis_values {
+        let width = text_renderer.measure(&axis_value.text, AXIS_FONT_SIZE);
+        widest_value = widest_value.max(width);
+    }
+
+    let right = graph_area.right() - widest_value - VALUE_AXIS_GAP;
+    if right - graph_area.left() < MIN_GRAPH_WIDTH_WITH_AXES {
+        return None;
+    }
+
+    Rect::from_ltrb(
+        graph_area.left(),
+        graph_area.top(),
+        right,
+        graph_area.bottom(),
+    )
+}
+
+/// How far down the screen a height of the graph is, 0 is the bottom edge and 1 the top
+fn height_on_graph(line_area: Rect, fraction_up: f32) -> f32 {
+    line_area.bottom() - fraction_up * line_area.height()
+}
+
+/// Where the top of a value's text is, so its middle is level with the height it belongs to
+fn value_label_top(line_area: Rect, fraction_up: f32) -> f32 {
+    height_on_graph(line_area, fraction_up) - AXIS_LABEL_HEIGHT / 2.0
+}
+
+/// Thin lines for the axes: one along the bottom of the graph, for the time, and one up its right edge, for the values
+/// they are drawn before the line of the graph, so the line stays on top
+fn draw_guides(pixmap: &mut Pixmap, theme: &Theme, line_area: Rect) {
+    let mut path_builder = PathBuilder::new();
+    path_builder.move_to(line_area.left(), line_area.bottom());
+    path_builder.line_to(line_area.right(), line_area.bottom());
+    path_builder.move_to(line_area.right(), line_area.top());
+    path_builder.line_to(line_area.right(), line_area.bottom());
+    let Some(path) = path_builder.finish() else {
+        return;
+    };
+
+    let mut color = theme.text_muted;
+    color.set_alpha(GUIDE_ALPHA);
+    let mut paint = Paint::default();
+    paint.set_color(color);
+
+    let stroke = Stroke {
+        width: GUIDE_LINE_WIDTH,
+        ..Stroke::default()
+    };
+
+    pixmap.stroke_path(&path, &paint, &stroke, crate::scale::transform(), None);
+}
+
+/// The values at the right of the graph, each ends at `right_edge`
+fn draw_value_axis(
     pixmap: &mut Pixmap,
     theme: &Theme,
     text_renderer: &mut TextRenderer,
-    graph_area: Rect,
-    notes: &[Note],
+    line_area: Rect,
+    right_edge: f32,
+    axis_values: &[AxisValue],
 ) {
-    for note in notes {
-        // a ring around the point the label belongs to
-        fill_circle(pixmap, note.x, note.y, NOTE_MARKER_RADIUS, theme.text);
-        fill_circle(pixmap, note.x, note.y, NOTE_MARKER_RADIUS - 1.5, theme.card);
-
-        let text_width = text_renderer.measure(&note.text, NOTE_FONT_SIZE);
-        let text_left = note_left(note.x, text_width, graph_area.right());
-
-        let label_center_y = if note.above {
-            note.y - NOTE_VERTICAL_OFFSET
-        } else {
-            note.y + NOTE_VERTICAL_OFFSET
-        };
+    for axis_value in axis_values {
+        let width = text_renderer.measure(&axis_value.text, AXIS_FONT_SIZE);
 
         text_renderer.draw(
             pixmap,
-            &note.text,
-            text_left,
-            label_center_y - NOTE_HEIGHT / 2.0,
-            NOTE_FONT_SIZE,
-            theme.text,
+            &axis_value.text,
+            right_edge - width,
+            value_label_top(line_area, axis_value.fraction_up),
+            AXIS_FONT_SIZE,
+            theme.graph_range,
         );
     }
+}
+
+/// The time at the left end of the graph, like -15m
+fn oldest_time_text(range: Duration) -> String {
+    format!("-{}", range_text(range))
+}
+
+/// How far back the graph goes under its left end, and now under its right end
+/// they are left out when the graph is too narrow for both
+fn draw_time_axis(
+    pixmap: &mut Pixmap,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    line_area: Rect,
+    range: Duration,
+) {
+    let oldest_text = oldest_time_text(range);
+    let oldest_width = text_renderer.measure(&oldest_text, AXIS_FONT_SIZE);
+    let newest_width = text_renderer.measure(TIME_AXIS_NEWEST, AXIS_FONT_SIZE);
+    if oldest_width + TIME_AXIS_MIN_GAP + newest_width > line_area.width() {
+        return;
+    }
+
+    let top = line_area.bottom() + TIME_AXIS_TOP_GAP;
+    text_renderer.draw(
+        pixmap,
+        &oldest_text,
+        line_area.left(),
+        top,
+        AXIS_FONT_SIZE,
+        theme.graph_range,
+    );
+    text_renderer.draw(
+        pixmap,
+        TIME_AXIS_NEWEST,
+        line_area.right() - newest_width,
+        top,
+        AXIS_FONT_SIZE,
+        theme.graph_range,
+    );
 }
 
 /// A soft shade between the line and the bottom of the graph
@@ -374,70 +514,6 @@ fn fill_circle(pixmap: &mut Pixmap, center_x: f32, center_y: f32, radius: f32, c
         crate::scale::transform(),
         None,
     );
-}
-
-/// Picks the points to label: the highest value above its point and the lowest below its point
-///
-/// Both are oldest first and line up by index: `shown` has the values, `points` has where each is drawn
-/// When several values tie, the newest one is used
-/// A flat history has no highest or lowest, so it gets one label on the newest point
-fn notes(shown: &[(f64, f64)], points: &[(f32, f32)]) -> Vec<Note> {
-    let Some(&(_, newest_value)) = shown.last() else {
-        return Vec::new();
-    };
-    let Some(&(newest_x, newest_y)) = points.last() else {
-        return Vec::new();
-    };
-
-    let mut highest_index = 0;
-    let mut lowest_index = 0;
-    for (index, (_, value)) in shown.iter().enumerate() {
-        // >= and <= so a tie moves to the newer value
-        if *value >= shown[highest_index].1 {
-            highest_index = index;
-        }
-        if *value <= shown[lowest_index].1 {
-            lowest_index = index;
-        }
-    }
-
-    let highest = shown[highest_index].1;
-    let lowest = shown[lowest_index].1;
-
-    if highest == lowest {
-        return vec![Note {
-            text: format!("{newest_value:.1}"),
-            x: newest_x,
-            y: newest_y,
-            above: true,
-        }];
-    }
-
-    vec![
-        Note {
-            text: format!("{highest:.1}"),
-            x: points[highest_index].0,
-            y: points[highest_index].1,
-            above: true,
-        },
-        Note {
-            text: format!("{lowest:.1}"),
-            x: points[lowest_index].0,
-            y: points[lowest_index].1,
-            above: false,
-        },
-    ]
-}
-
-/// Where a label starts: right of its point, or left of it when it would run past the graph
-fn note_left(point_x: f32, text_width: f32, graph_right: f32) -> f32 {
-    let fits_on_the_right = point_x + NOTE_GAP_FROM_POINT + text_width <= graph_right;
-
-    if fits_on_the_right {
-        point_x + NOTE_GAP_FROM_POINT
-    } else {
-        point_x - NOTE_GAP_FROM_POINT - text_width
-    }
 }
 
 /// The values inside the time range, each with how far across the graph it goes
@@ -783,71 +859,182 @@ mod tests {
         assert!(points.is_empty());
     }
 
-    // the shown values and the points they are drawn at, for the note tests
-    fn notes_for(values: &[f64]) -> Vec<Note> {
-        let last_index = values.len().saturating_sub(1).max(1) as f64;
-        let shown: Vec<(f64, f64)> = values
-            .iter()
-            .enumerate()
-            .map(|(index, value)| (index as f64 / last_index, *value))
-            .collect();
+    #[test]
+    fn the_highest_value_is_written_at_the_top_and_the_lowest_at_the_bottom() {
+        let values = axis_values(3.0, 9.0);
 
-        let lowest = values.iter().copied().fold(f64::INFINITY, f64::min);
-        let highest = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let points = graph_points(&shown, lowest, highest, Scale::Linear, graph_area());
-
-        notes(&shown, &points)
+        assert_eq!(values.len(), 2);
+        assert_eq!(values[0].text, "9.0");
+        assert_close(values[0].fraction_up, 1.0);
+        assert_eq!(values[1].text, "3.0");
+        assert_close(values[1].fraction_up, 0.0);
     }
 
     #[test]
-    fn the_highest_value_is_labelled_above_and_the_lowest_below() {
-        let notes = notes_for(&[5.0, 9.0, 3.0, 7.0]);
+    fn the_values_of_the_axis_have_one_decimal() {
+        let values = axis_values(-0.25, 100.0);
 
-        assert_eq!(notes.len(), 2);
-
-        assert_eq!(notes[0].text, "9.0");
-        assert!(notes[0].above);
-        // the second of four values is a third of the way across, at the top
-        assert_close(notes[0].x, 33.33);
-        assert_close(notes[0].y, 0.0);
-
-        assert_eq!(notes[1].text, "3.0");
-        assert!(!notes[1].above);
-        assert_close(notes[1].x, 66.67);
-        assert_close(notes[1].y, 100.0);
+        assert_eq!(values[0].text, "100.0");
+        assert_eq!(values[1].text, "-0.2");
     }
 
     #[test]
-    fn tied_extremes_are_labelled_on_the_newest_value() {
-        let notes = notes_for(&[1.0, 9.0, 1.0, 9.0, 1.0]);
+    fn a_flat_graph_has_one_value_across_the_middle() {
+        let values = axis_values(7.0, 7.0);
 
-        // the newer 9 is at index 3 of 4, and the newer 1 is the last value
-        assert_close(notes[0].x, 75.0);
-        assert_close(notes[1].x, 100.0);
+        assert_eq!(values.len(), 1);
+        assert_eq!(values[0].text, "7.0");
+        assert_close(values[0].fraction_up, 0.5);
     }
 
     #[test]
-    fn a_flat_history_gets_one_label_on_the_newest_value() {
-        let notes = notes_for(&[7.0, 7.0, 7.0]);
+    fn min_and_max_of_the_config_are_the_values_of_the_axis() {
+        let now = Instant::now();
+        let history = history_from(now, &[(0, 40.0), (10, 60.0)]);
+        let options = options(100, Some(0.0), Some(100.0));
+        let shown = shown_values(&history, now + Duration::from_secs(10), options.range);
 
-        assert_eq!(notes.len(), 1);
-        assert_eq!(notes[0].text, "7.0");
-        assert!(notes[0].above);
-        assert_close(notes[0].x, 100.0);
+        let (lowest, highest) = value_span(&shown, &options);
+        let values = axis_values(lowest, highest);
+
+        assert_eq!(values[0].text, "100.0");
+        assert_eq!(values[1].text, "0.0");
+    }
+
+    // the room the graph has before its axes take some, like a tile of 440 wide
+    fn graph_room() -> Rect {
+        match Rect::from_ltrb(16.0, 96.0, 424.0, 260.0) {
+            Some(rect) => rect,
+            None => panic!("test graph room is not a valid rect"),
+        }
     }
 
     #[test]
-    fn no_values_means_no_labels() {
-        assert!(notes_for(&[]).is_empty());
+    fn the_axes_take_room_only_from_the_right_of_the_graph() {
+        let mut text_renderer = TextRenderer::new();
+        let room = graph_room();
+        let values = axis_values(0.0, 100.0);
+
+        let Some(area) = graph_area_with_axes(&mut text_renderer, room, &values) else {
+            panic!("a wide graph lost its axes");
+        };
+
+        assert_close(area.left(), room.left());
+        assert_close(area.top(), room.top());
+        assert_close(area.bottom(), room.bottom());
+        let widest = text_renderer.measure("100.0", AXIS_FONT_SIZE);
+        assert_close(area.right(), room.right() - widest - VALUE_AXIS_GAP);
     }
 
     #[test]
-    fn a_label_goes_right_of_its_point_when_it_fits() {
-        assert_close(note_left(10.0, 30.0, 100.0), 20.0);
+    fn longer_values_take_more_room() {
+        let mut text_renderer = TextRenderer::new();
+        let short = axis_values(0.0, 9.0);
+        let long = axis_values(0.0, 99999.0);
+
+        let short_area = graph_area_with_axes(&mut text_renderer, graph_room(), &short);
+        let long_area = graph_area_with_axes(&mut text_renderer, graph_room(), &long);
+
+        let (Some(short_area), Some(long_area)) = (short_area, long_area) else {
+            panic!("a wide graph lost its axes");
+        };
+        assert!(long_area.right() < short_area.right());
     }
 
     #[test]
-    fn a_label_flips_to_the_left_of_its_point_near_the_right_edge() {
-        assert_close(note_left(90.0, 30.0, 100.0), 50.0);
+    fn a_graph_too_narrow_for_its_axes_has_none() {
+        let mut text_renderer = TextRenderer::new();
+        let narrow = match Rect::from_ltrb(0.0, 0.0, 150.0, 100.0) {
+            Some(rect) => rect,
+            None => panic!("test rect is not valid"),
+        };
+
+        let area = graph_area_with_axes(&mut text_renderer, narrow, &axis_values(0.0, 100.0));
+
+        assert!(area.is_none());
+    }
+
+    #[test]
+    fn a_value_is_level_with_the_height_it_belongs_to() {
+        let area = graph_area();
+        let half_a_label = AXIS_LABEL_HEIGHT / 2.0;
+
+        // the graph area is 100 tall, so the top edge is 0 and the bottom edge 100
+        assert_close(value_label_top(area, 1.0), -half_a_label);
+        assert_close(value_label_top(area, 0.5), 50.0 - half_a_label);
+        assert_close(value_label_top(area, 0.0), 100.0 - half_a_label);
+    }
+
+    // is anything drawn at this pixel of the pixmap
+    fn is_drawn_at(pixmap: &Pixmap, x: u32, y: u32) -> bool {
+        match pixmap.pixel(x, y) {
+            Some(pixel) => pixel.alpha() > 0,
+            None => panic!("pixel {x},{y} is outside the pixmap"),
+        }
+    }
+
+    // a transparent pixmap with the guides of a graph in the room of `graph_room`
+    fn guides() -> Pixmap {
+        let mut pixmap = match Pixmap::new(440, 300) {
+            Some(pixmap) => pixmap,
+            None => panic!("test pixmap is not a valid size"),
+        };
+
+        draw_guides(&mut pixmap, &Theme::dark(), graph_room());
+        pixmap
+    }
+
+    #[test]
+    fn there_is_a_line_along_the_bottom_of_the_graph() {
+        let pixmap = guides();
+
+        // the graph room is 96 to 260 tall, and 16 to 424 wide
+        assert!(is_drawn_at(&pixmap, 200, 260));
+        assert!(is_drawn_at(&pixmap, 20, 260));
+    }
+
+    #[test]
+    fn there_is_no_line_across_the_top_or_the_middle() {
+        let pixmap = guides();
+
+        assert!(!is_drawn_at(&pixmap, 200, 96));
+        assert!(!is_drawn_at(&pixmap, 200, 178));
+    }
+
+    #[test]
+    fn there_is_a_line_up_the_right_edge_of_the_graph() {
+        let pixmap = guides();
+
+        assert!(is_drawn_at(&pixmap, 424, 178));
+        assert!(is_drawn_at(&pixmap, 424, 100));
+        assert!(!is_drawn_at(&pixmap, 200, 178));
+    }
+
+    #[test]
+    fn the_lines_stay_inside_the_graph() {
+        let pixmap = guides();
+
+        // left of the graph, right of it, above it and below it
+        assert!(!is_drawn_at(&pixmap, 8, 260));
+        assert!(!is_drawn_at(&pixmap, 432, 178));
+        assert!(!is_drawn_at(&pixmap, 424, 80));
+        assert!(!is_drawn_at(&pixmap, 200, 276));
+    }
+
+    #[test]
+    fn the_lines_are_faint() {
+        let pixmap = guides();
+
+        let Some(pixel) = pixmap.pixel(200, 260) else {
+            panic!("pixel is outside the pixmap");
+        };
+        assert!(pixel.alpha() < 200, "alpha {}", pixel.alpha());
+    }
+
+    #[test]
+    fn the_left_end_of_the_time_axis_says_how_far_back_it_goes() {
+        assert_eq!(oldest_time_text(DEFAULT_GRAPH_RANGE), "-15m");
+        assert_eq!(oldest_time_text(Duration::from_secs(24 * 3600)), "-24h");
+        assert_eq!(oldest_time_text(Duration::from_secs(30)), "-30s");
     }
 }

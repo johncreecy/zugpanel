@@ -114,7 +114,7 @@ pages:
 | Widget | Needs | Shows |
 |---|---|---|
 | none (a value) | a source and an `entity` or `query` | one value with its unit |
-| `graph` | a source and an `entity` or `query` | the value over time, `history: local` records as values arrive, `history: query` asks Prometheus or the database for the past |
+| `graph` | a source and an `entity` or `query` | the value over time with its highest and lowest value at the right and its time span under it (a tile too small for that has none), `history: local` records as values arrive, `history: query` asks Prometheus or the database for the past |
 | `toggle` | a Home Assistant source and an `entity` | a switch to tap |
 | `dimmer` | a Home Assistant source and a light `entity` | brightness with - and + buttons, `step` is the percent per press |
 | `lock` | a Home Assistant source and a lock `entity` | a switch with Unlocked and Locked under its ends, tap to lock or unlock it, a lock that is moving or stuck is left alone |
