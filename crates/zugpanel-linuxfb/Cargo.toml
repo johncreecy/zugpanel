@@ -6,11 +6,11 @@ license.workspace = true
 
 [dependencies]
 tiny-skia = "0.12"
-zugpanel-config = { version = "0.1.0", path = "../zugpanel-config" }
-zugpanel-data = { version = "0.1.0", path = "../zugpanel-data" }
-zugpanel-engine = { version = "0.1.0", path = "../zugpanel-engine" }
-zugpanel-intercom = { version = "0.1.0", path = "../zugpanel-intercom" }
-zugpanel-metrics = { version = "0.1.0", path = "../zugpanel-metrics" }
+zugpanel-config = { version = "0.2.0", path = "../zugpanel-config" }
+zugpanel-data = { version = "0.2.0", path = "../zugpanel-data" }
+zugpanel-engine = { version = "0.2.0", path = "../zugpanel-engine" }
+zugpanel-intercom = { version = "0.2.0", path = "../zugpanel-intercom" }
+zugpanel-metrics = { version = "0.2.0", path = "../zugpanel-metrics" }
 
 [lints]
 workspace = true
