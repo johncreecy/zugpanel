@@ -39,17 +39,16 @@ An Armbian 26.11.0 Minimal image did not start on the same board and SD card, on
 
 ## Intercom (experimental)
 
-The sound hardware used on the Pis is a KEYESTUDIO ReSpeaker 2-Mic Pi HAT Shield (a WM8960 sound card with two microphones on the board) and a 3 watt 8 ohm mini speaker on the speaker output of the HAT.
+Tested from device to device, with every device having its own sound card, microphone and speaker. Talking worked both ways between the Pis, and so did a buzz (push to buzz, a full screen with the name of the sender and a buzzer sound). The panel that is talked to shows a full screen that says INTERCOM and who it is from while the sound plays, and that worked too.
 
-| Panel | Sound | Microphone | Speaker | Worked |
-|---|---|---|---|---|
-| Pi 4 with the 7" DSI touchscreen, Raspberry Pi OS (Debian 13 trixie), 64-bit | KEYESTUDIO ReSpeaker 2-Mic Pi HAT (WM8960), `dtoverlay=wm8960-soundcard` | the microphones on the HAT | a 3 W 8 ohm mini speaker on the speaker output of the HAT | played what the Mac sent |
-| Pi 4 with the 7" DSI touchscreen, same system | the same HAT | the same | the same | played what the other Pi sent, its touch screen lets go of a finger for a moment, see below |
-| Mac window (`zugpanel-mac`), macOS | `ffmpeg` and `ffplay` | a USB microphone | the default output of the Mac | sent to a Pi |
+| Device | Sound | Microphone | Speaker |
+|---|---|---|---|
+| Pi 4 with the 7" DSI touchscreen, Raspberry Pi OS (Debian 13 trixie), 64-bit | KEYESTUDIO ReSpeaker 2-Mic Pi HAT Shield (WM8960), `dtoverlay=wm8960-soundcard` | the two microphones on the HAT | a 3 W 8 ohm mini speaker on the speaker output of the HAT |
+| Mac window (`zugpanel-mac`), macOS | `ffmpeg` and `ffplay` | a USB microphone | the default output of the Mac |
 
-A buzz tile (push to buzz, a full screen with the name of the sender and a buzzer sound) was tried from one Pi to the other with the same hardware, and worked. The buzzer is made by the panel that receives it, so the one that buzzes needs no sound card.
+The Mac window sent to a Pi, and the Pi played it. The buzzer is made by the panel that receives it, so a panel that only sends buzzes needs no sound card. A panel that is buzzed and has no working speaker still shows the full screen with the name of the sender while the buzz lasts, only the buzzer sound is missing (tried on a Pi with no sound that works).
 
-The panel that is talked to shows a full screen that says INTERCOM and who it is from while the sound plays. That was tried on the same two Pis and worked.
+The same goes for talking: a panel that is talked to and has no working speaker keeps the INTERCOM screen up for the whole talk, and only the sound is missing (tried on the same Pi).
 
 What is not tested: playing sound or a buzz from a Pi on the Mac, a buzz from the Mac, other sound cards, and a Pi 5.
 
