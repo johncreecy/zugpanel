@@ -348,6 +348,63 @@ fn a_speaker_that_stops_working_is_told_once_for_the_whole_talking() {
     assert_eq!(problems, 1);
 }
 
+// a microphone that keeps hearing, a packet of zeros every 20 milliseconds, until it is stopped
+fn steady_microphone() -> Vec<String> {
+    shell("while true; do head -c 640 /dev/zero; sleep 0.02; done", "")
+}
+
+// what the listener says about somebody talking in this time, in the order it says it
+fn receiving_told_in(events: &Receiver<PanelEvent>, time: Duration) -> Vec<Option<String>> {
+    let mut told = Vec::new();
+    let give_up_at = Instant::now() + time;
+    while Instant::now() < give_up_at {
+        if let Ok(PanelEvent::IntercomReceiving(name)) =
+            events.recv_timeout(Duration::from_millis(50))
+        {
+            told.push(name);
+        }
+    }
+    told
+}
+
+// talks for a while to a listener with this speaker, and says what the listener told while the talking went on
+// and whether it told that the talking was over once the talking stopped
+fn talk_to_a_listener_with_speaker(speaker: Vec<String>) -> (Vec<Option<String>>, bool) {
+    let (listener, events) = started(settings(vec![LOCALHOST], silent_command(), speaker));
+    let (talker, _talker_events) = started(settings(vec![], steady_microphone(), silent_command()));
+    let listener_address = listener.local_addr().unwrap_or(ANY_PORT);
+
+    let talk = talker.talk_to(listener_address);
+    assert_eq!(talk.start(), Ok(()));
+    let while_talking = receiving_told_in(&events, Duration::from_millis(1_500));
+    talk.stop();
+    let after_talking = receiving_told_in(&events, Duration::from_millis(1_500));
+
+    let said_done = after_talking.contains(&None);
+    (while_talking, said_done)
+}
+
+#[test]
+fn a_speaker_that_cannot_start_still_shows_who_talks_until_the_talking_ends() {
+    let (while_talking, said_done) =
+        talk_to_a_listener_with_speaker(vec![String::from("zugpanel-no-such-program")]);
+
+    // told once that somebody talks, and not told that it was over while the talking went on
+    assert_eq!(while_talking.len(), 1);
+    assert!(while_talking[0].is_some());
+    assert!(said_done, "the listener never said the talking was over");
+}
+
+#[test]
+fn a_speaker_that_stops_working_still_shows_who_talks_until_the_talking_ends() {
+    // the speaker is `true`, it is gone before the first sound is written to it
+    let (while_talking, said_done) = talk_to_a_listener_with_speaker(silent_command());
+
+    assert_eq!(while_talking.len(), 1);
+    assert!(while_talking[0].is_some());
+    assert!(said_done, "the listener never said the talking was over");
+}
+
 #[test]
 fn a_speaker_that_does_not_stop_when_its_sound_ends_is_ended_anyway() {
     // like ffplay without -autoexit, it never leaves on its own, and the listener must not wait for it
