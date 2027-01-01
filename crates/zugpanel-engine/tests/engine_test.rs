@@ -4,8 +4,8 @@ use std::time::Duration;
 use tiny_skia::Pixmap;
 use zugpanel_data::{Control, DEFAULT_NOTICE_PRIORITY, LogEntry, Notice, Reading, TileRequest};
 use zugpanel_engine::{
-    ClockInfo, HardwareInfo, NetworkInfo, PanelInfo, Presses, Screen, SystemInfo, TextRenderer,
-    Theme, Tile, Widget, render, toggle_tile_at,
+    ClockInfo, GraphOptions, HardwareInfo, History, NetworkInfo, PanelInfo, Presses, Screen,
+    SystemInfo, TextRenderer, Theme, Tile, Widget, render, toggle_tile_at,
 };
 
 // on a screen of 1024 by 768 the tiles start at 32 pixels and share the room, so they are 464 wide and 336 tall
@@ -2182,6 +2182,108 @@ fn every_color_name_is_accepted() {
             "{color_name}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// graph time range
+// ---------------------------------------------------------------------------
+
+// A graph tile with a label, a value and a time range of this many seconds
+fn graph_tile(label: &str, range_seconds: u64) -> Tile {
+    let options = GraphOptions {
+        history: History::Local,
+        range: Duration::from_secs(range_seconds),
+        ..GraphOptions::default()
+    };
+    let mut tile = Tile::new(Widget::LineGraph(options));
+    tile.record(Ok(Reading {
+        label: String::from(label),
+        value: 21.5,
+        unit: None,
+        control: None,
+    }));
+    tile
+}
+
+#[test]
+fn a_graph_shows_its_time_range_in_the_color_of_the_theme() {
+    let theme = Theme::dark();
+
+    let frame = drawn(&[graph_tile("Temp", 900)]);
+
+    // a few letters of yellow text
+    assert!(pixels_with_color(&frame, theme.graph_range) > 30);
+}
+
+#[test]
+fn a_graph_time_range_has_the_color_the_theme_gives_it() {
+    let Ok(theme) = Theme::dark().with_color("graph_range", "#00ff99") else {
+        panic!("a good color was refused");
+    };
+
+    let frame = match render(
+        1024,
+        700,
+        &theme,
+        &mut TextRenderer::new(),
+        &Screen::new(2, None),
+        &[graph_tile("Temp", 900)],
+    ) {
+        Some(pixmap) => pixmap,
+        None => panic!("the frame was not drawn"),
+    };
+
+    assert!(pixels_with_color(&frame, theme.graph_range) > 30);
+    assert_eq!(pixels_with_color(&frame, Theme::dark().graph_range), 0);
+}
+
+#[test]
+fn a_tile_that_is_not_a_graph_has_no_time_range() {
+    let theme = Theme::dark();
+
+    let frame = drawn(&[value_tile()]);
+
+    assert_eq!(pixels_with_color(&frame, theme.graph_range), 0);
+}
+
+// Where the pixels of exactly this color are, as positions in the frame
+fn positions_with_color(pixmap: &Pixmap, color: tiny_skia::Color) -> Vec<usize> {
+    let wanted = color.to_color_u8();
+
+    pixmap
+        .pixels()
+        .iter()
+        .enumerate()
+        .filter(|(_, pixel)| {
+            pixel.red() == wanted.red()
+                && pixel.green() == wanted.green()
+                && pixel.blue() == wanted.blue()
+        })
+        .map(|(position, _)| position)
+        .collect()
+}
+
+#[test]
+fn a_longer_time_range_writes_other_text_in_the_range_color() {
+    let theme = Theme::dark();
+
+    let quarter_hour = positions_with_color(&drawn(&[graph_tile("Temp", 900)]), theme.graph_range);
+    let day = positions_with_color(&drawn(&[graph_tile("Temp", 24 * 3600)]), theme.graph_range);
+
+    // both have text in the range color, and it is not the same text
+    assert!(quarter_hour.len() > 30);
+    assert!(day.len() > 30);
+    assert_ne!(quarter_hour, day);
+}
+
+#[test]
+fn a_label_so_long_it_would_touch_the_time_range_leaves_the_range_out() {
+    let theme = Theme::dark();
+    let long_label = "A very long label that runs across the whole tile and more";
+
+    let frame = drawn(&[graph_tile(long_label, 900)]);
+
+    assert_eq!(pixels_with_color(&frame, theme.graph_range), 0);
 }
 
 // ---------------------------------------------------------------------------

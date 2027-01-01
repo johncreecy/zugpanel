@@ -774,6 +774,7 @@ fn build_theme(file_theme: Option<&FileTheme>) -> Result<Theme, String> {
         &file_theme.toggle_off,
         &file_theme.buzz_background,
         &file_theme.buzz_text,
+        &file_theme.graph_range,
     ];
 
     for (color_name, hex) in Theme::COLOR_NAMES.into_iter().zip(chosen) {
@@ -1609,6 +1610,8 @@ struct FileTheme {
     buzz_background: Option<String>,
     #[serde(default, deserialize_with = "color_text")]
     buzz_text: Option<String>,
+    #[serde(default, deserialize_with = "color_text")]
+    graph_range: Option<String>,
 }
 
 #[derive(Deserialize)]

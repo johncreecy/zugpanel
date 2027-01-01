@@ -55,6 +55,8 @@ pub struct Theme {
     // the screen that is shown while another panel buzzes this one, and the color of its words
     pub buzz_background: Color,
     pub buzz_text: Color,
+    // the time range of a graph, like 15m, in the top right corner of its tile
+    pub graph_range: Color,
 }
 
 pub struct View {
@@ -76,11 +78,12 @@ impl Theme {
             toggle_off: Color::from_rgba8(90, 90, 90, 255),   // dark gray
             buzz_background: Color::from_rgba8(255, 190, 60, 255), // amber
             buzz_text: Color::from_rgba8(30, 20, 0, 255),     // almost black, dark on amber
+            graph_range: Color::from_rgba8(255, 225, 77, 255), // yellow
         }
     }
 
     /// The names a config can give a color, in the order of the fields
-    pub const COLOR_NAMES: [&'static str; 12] = [
+    pub const COLOR_NAMES: [&'static str; 13] = [
         "background",
         "card",
         "card_pressed",
@@ -93,6 +96,7 @@ impl Theme {
         "toggle_off",
         "buzz_background",
         "buzz_text",
+        "graph_range",
     ];
 
     /// This theme with one color changed, `color_name` is one of `COLOR_NAMES` and `hex` is like #ffbe3c
@@ -116,6 +120,7 @@ impl Theme {
             "toggle_off" => self.toggle_off = color,
             "buzz_background" => self.buzz_background = color,
             "buzz_text" => self.buzz_text = color,
+            "graph_range" => self.graph_range = color,
             _ => return Err(format!("theme has no color named {color_name}")),
         }
         Ok(self)
