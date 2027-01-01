@@ -3585,6 +3585,34 @@ fn the_buzz_screen_has_amber_with_dark_words_unless_the_theme_changes_it() {
 }
 
 #[test]
+fn the_time_range_of_a_graph_is_yellow_unless_the_theme_changes_it() {
+    let config = config_from(&config_with_theme("theme:\n  card: \"#102030\""), TOKEN);
+
+    assert_eq!(red_green_blue(config.theme.graph_range), (255, 225, 77));
+}
+
+#[test]
+fn a_theme_block_changes_the_color_of_the_graph_range() {
+    let config = config_from(
+        &config_with_theme("theme:\n  graph_range: \"#00ff99\""),
+        TOKEN,
+    );
+
+    assert_eq!(red_green_blue(config.theme.graph_range), (0, 255, 153));
+    assert_eq!(red_green_blue(config.theme.graph_line), (80, 170, 255));
+}
+
+#[test]
+fn the_color_of_the_graph_range_must_be_a_hash_and_six_hex_digits() {
+    let message = error_from(
+        &config_with_theme("theme:\n  graph_range: \"yellow\""),
+        TOKEN,
+    );
+
+    assert!(message.contains("theme graph_range"), "{message}");
+}
+
+#[test]
 fn a_theme_block_changes_the_colors_of_the_buzz_screen() {
     let yaml_text =
         config_with_theme("theme:\n  buzz_background: \"#cc0000\"\n  buzz_text: \"#ffffff\"");

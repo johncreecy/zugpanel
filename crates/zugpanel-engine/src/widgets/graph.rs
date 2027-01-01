@@ -33,6 +33,9 @@ const NOTE_VERTICAL_OFFSET: f32 = 17.0;
 const NOTE_MARKER_RADIUS: f32 = 5.0;
 const END_MARKER_RADIUS: f32 = 5.0;
 
+// the time range shown in the top right corner keeps at least this far from the label
+const RANGE_GAP_FROM_LABEL: f32 = 16.0;
+
 // how far back a graph goes unless the config says otherwise
 const DEFAULT_GRAPH_RANGE: Duration = Duration::from_secs(15 * 60);
 
@@ -127,7 +130,7 @@ pub(super) fn draw(
             (None, History::Local) => None,
         };
 
-        draw_heading(pixmap, theme, text_renderer, rect, reading);
+        draw_heading(pixmap, theme, text_renderer, rect, reading, options.range);
 
         if let Some(message) = message {
             text_renderer.draw(
@@ -162,18 +165,19 @@ pub(super) fn draw(
     }
 
     // the text is drawn last so it stays readable where the line runs behind it
-    draw_heading(pixmap, theme, text_renderer, rect, reading);
+    draw_heading(pixmap, theme, text_renderer, rect, reading, options.range);
 
     Some(())
 }
 
-/// The label, and the current value with its unit
+/// The label, the time range in the top right corner, and the current value with its unit
 fn draw_heading(
     pixmap: &mut Pixmap,
     theme: &Theme,
     text_renderer: &mut TextRenderer,
     rect: Rect,
     reading: &Reading,
+    range: Duration,
 ) {
     let text_left = rect.left() + TILE_PADDING;
 
@@ -185,6 +189,8 @@ fn draw_heading(
         LABEL_FONT_SIZE,
         theme.text,
     );
+
+    draw_range(pixmap, theme, text_renderer, rect, &reading.label, range);
 
     let value_top = rect.top() + VALUE_TOP_OFFSET;
     let number = format!("{:.1}", reading.value);
@@ -207,6 +213,50 @@ fn draw_heading(
             UNIT_FONT_SIZE,
             theme.text,
         );
+    }
+}
+
+/// The time range of the graph, like 15m, in its own color at the right end of the label row
+/// It is left out when the label is so long that the two would touch
+fn draw_range(
+    pixmap: &mut Pixmap,
+    theme: &Theme,
+    text_renderer: &mut TextRenderer,
+    rect: Rect,
+    label: &str,
+    range: Duration,
+) {
+    let range_text = range_text(range);
+    let range_width = text_renderer.measure(&range_text, LABEL_FONT_SIZE);
+    let label_width = text_renderer.measure(label, LABEL_FONT_SIZE);
+
+    let text_left = rect.left() + TILE_PADDING;
+    let range_left = rect.right() - TILE_PADDING - range_width;
+    if text_left + label_width + RANGE_GAP_FROM_LABEL > range_left {
+        return;
+    }
+
+    text_renderer.draw(
+        pixmap,
+        &range_text,
+        range_left,
+        rect.top() + LABEL_TOP_OFFSET,
+        LABEL_FONT_SIZE,
+        theme.graph_range,
+    );
+}
+
+/// A time range the way the config writes it, in the biggest unit that has no rest
+/// like 30s, 15m, 90m (1h 30m is not a whole number of hours), 1h or 24h
+fn range_text(range: Duration) -> String {
+    let seconds = range.as_secs();
+
+    if seconds != 0 && seconds.is_multiple_of(3600) {
+        format!("{}h", seconds / 3600)
+    } else if seconds != 0 && seconds.is_multiple_of(60) {
+        format!("{}m", seconds / 60)
+    } else {
+        format!("{seconds}s")
     }
 }
 
@@ -481,6 +531,32 @@ fn fraction_up(scale: Scale, value: f64, lowest: f64, highest: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_range_of_whole_hours_is_written_in_hours() {
+        assert_eq!(range_text(Duration::from_secs(3600)), "1h");
+        assert_eq!(range_text(Duration::from_secs(24 * 3600)), "24h");
+        assert_eq!(range_text(Duration::from_secs(7 * 24 * 3600)), "168h");
+    }
+
+    #[test]
+    fn a_range_of_whole_minutes_is_written_in_minutes() {
+        assert_eq!(range_text(Duration::from_secs(15 * 60)), "15m");
+        assert_eq!(range_text(Duration::from_secs(90 * 60)), "90m");
+        assert_eq!(range_text(Duration::from_secs(60)), "1m");
+    }
+
+    #[test]
+    fn a_range_that_is_not_whole_minutes_is_written_in_seconds() {
+        assert_eq!(range_text(Duration::from_secs(30)), "30s");
+        assert_eq!(range_text(Duration::from_secs(90)), "90s");
+        assert_eq!(range_text(Duration::from_secs(1)), "1s");
+    }
+
+    #[test]
+    fn the_default_range_is_written_as_15m() {
+        assert_eq!(range_text(DEFAULT_GRAPH_RANGE), "15m");
+    }
 
     // the graph area is 100 by 100 so x and y read as percentages
     fn graph_area() -> Rect {

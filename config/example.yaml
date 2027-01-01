@@ -69,6 +69,7 @@ version: 0.1
 #   toggle_off: "#5a5a5a"    # toggle and lock track, off
 #   buzz_background: "#ffbe3c"  # the screen shown while another panel buzzes this one
 #   buzz_text: "#1e1400"        # the words on that screen
+#   graph_range: "#ffe14d"      # the time range, like 15m, in the top right corner of a graph
 
 # optional, expose this panel's own metrics for prometheus to scrape at http://<panel>:8082/metrics
 # leave it out to turn it off
