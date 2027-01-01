@@ -1,0 +1,62 @@
+# A whole config for an intercom panel: 4 tiles to talk and 4 tiles to buzz, and nothing else
+# It has no source, so there is no server to reach and no token or password, nothing secret is in it
+# It needs a sound card and alsa-utils (arecord and aplay) on the panel, and the panels must reach each other on UDP port 5004
+# It is the setup of TESTED_ON.md: a Pi with a WM8960 sound card (microphone and speaker), a 4 by 2 grid
+# Change the name, the sound card and the four addresses to your own, see config/example.yaml for every setting
+# Put the same kind of file on each panel, each one with the addresses of the others and not its own
+
+version: intercom-1
+
+layout:
+  columns: 4
+  rows: 2
+
+intercom:
+  # the name the other panels show when this one buzzes them, the name of the machine when it is left out
+  name: Kitchen
+  # the sound card, see arecord -l, and TESTED_ON.md for the levels of the microphone and the speaker
+  device: plughw:wm8960soundcard
+  # how loud the buzzer is on the panel that is buzzed, 1 to 100 percent, 37 by default
+  # buzz_volume: 37
+
+  # a panel plays sound only from the addresses of its tiles, so this is needed only for a panel that has no tile here
+  # allow:
+  #   - 192.168.1.10
+
+pages:
+  # hold a tile in the top row and talk, it goes to the panel at the address, let go to stop
+  # hold a tile in the bottom row and that panel shows who is buzzing it and plays a buzzer sound
+  # peer is an address like 192.168.1.60, not a name, it may have a port (5004 by default)
+  - name: Intercom
+    tiles:
+      - label: Office
+        widget: intercom
+        peer: 192.168.1.50
+
+      - label: Garage
+        widget: intercom
+        peer: 192.168.1.60
+
+      - label: Hall
+        widget: intercom
+        peer: 192.168.1.70
+
+      - label: Bedroom
+        widget: intercom
+        peer: 192.168.1.80
+
+      - label: Office
+        widget: buzz
+        peer: 192.168.1.50
+
+      - label: Garage
+        widget: buzz
+        peer: 192.168.1.60
+
+      - label: Hall
+        widget: buzz
+        peer: 192.168.1.70
+
+      - label: Bedroom
+        widget: buzz
+        peer: 192.168.1.80
