@@ -27,6 +27,12 @@ const SPEAKER_MAY_TAKE_TO_FINISH: Duration = Duration::from_secs(2);
 struct Player {
     speaker: Child,
     sound_to_speaker: ChildStdin,
+}
+
+// another panel is talking to this one
+struct Talking {
+    // None when the speaker could not be started or stopped working, the screen still shows who is talking
+    speaker: Option<Player>,
     last_sound_at: Instant,
 }
 
@@ -42,10 +48,7 @@ struct Buzzing {
 
 // everything the listening keeps between packets
 struct Listening {
-    voice: Option<Player>,
-    // set when the speaker could not be started or stopped working, the time of the latest packet since
-    // a talking that goes on is not tried again for every packet, that would be 50 tries and 50 log lines a second
-    gave_up: Option<Instant>,
+    voice: Option<Talking>,
     buzzing: Option<Buzzing>,
     buzz_sound: Vec<u8>,
 }
@@ -66,7 +69,6 @@ pub(crate) fn listen(
     let mut packet_bytes = [0u8; MOST_SOUND_BYTES + 64];
     let mut listening = Listening {
         voice: None,
-        gave_up: None,
         buzzing: None,
         buzz_sound: buzz_sound(buzz_volume_percent),
     };
@@ -110,9 +112,9 @@ pub(crate) fn listen(
     }
 }
 
-fn voice_has_gone_silent(voice: &Option<Player>) -> bool {
+fn voice_has_gone_silent(voice: &Option<Talking>) -> bool {
     match voice {
-        Some(player) => player.last_sound_at.elapsed() > SILENCE_THAT_ENDS_THE_TALKING,
+        Some(talking) => talking.last_sound_at.elapsed() > SILENCE_THAT_ENDS_THE_TALKING,
         None => false,
     }
 }
@@ -134,7 +136,6 @@ fn handle_packet(
 ) {
     match packet {
         Packet::End => {
-            listening.gave_up = None;
             end_playing(&mut listening.voice, events);
             stop_buzzing(&mut listening.buzzing, events);
         }
@@ -159,40 +160,40 @@ fn handle_sound(
     }
 
     if listening.voice.is_none() {
-        // the same talking as when the speaker failed, which has not been quiet for long
-        if let Some(latest) = listening.gave_up {
-            if latest.elapsed() <= SILENCE_THAT_ENDS_THE_TALKING {
-                listening.gave_up = Some(Instant::now());
-                return;
-            }
-            listening.gave_up = None;
-        }
-
-        match start_player(playback_command) {
-            Ok(started) => {
-                listening.voice = Some(started);
-                let name = name_of_sender(peer_names, from);
-                let _ = events.send(PanelEvent::IntercomReceiving(Some(name)));
-            }
+        let speaker = match start_player(playback_command) {
+            Ok(started) => Some(started),
             Err(message) => {
-                listening.gave_up = Some(Instant::now());
+                // the screen still says who talks, only the sound is missing
                 let _ = events.send(PanelEvent::IntercomProblem(message));
-                return;
+                None
             }
-        }
+        };
+        listening.voice = Some(Talking {
+            speaker,
+            last_sound_at: Instant::now(),
+        });
+        let name = name_of_sender(peer_names, from);
+        let _ = events.send(PanelEvent::IntercomReceiving(Some(name)));
     }
 
-    let Some(playing) = listening.voice.as_mut() else {
+    let Some(talking) = listening.voice.as_mut() else {
         return;
     };
-    playing.last_sound_at = Instant::now();
+    talking.last_sound_at = Instant::now();
+
+    let mut speaker_stopped = false;
+    if let Some(player) = talking.speaker.as_mut() {
+        speaker_stopped = player.sound_to_speaker.write_all(sound).is_err();
+    }
 
     // the speaker program is gone, like when the sound device is busy or missing
-    if playing.sound_to_speaker.write_all(sound).is_err() {
+    // the talking goes on without it, so the screen keeps saying who talks, and this is told once
+    if speaker_stopped {
         let message = "intercom: the speaker stopped, is the sound device right and not busy?";
         let _ = events.send(PanelEvent::IntercomProblem(String::from(message)));
-        listening.gave_up = Some(Instant::now());
-        end_playing(&mut listening.voice, events);
+        if let Some(gone) = talking.speaker.take() {
+            stop_player_now(gone);
+        }
     }
 }
 
@@ -294,37 +295,37 @@ fn start_player(playback_command: &[String]) -> Result<Player, String> {
     Ok(Player {
         speaker,
         sound_to_speaker,
-        last_sound_at: Instant::now(),
     })
 }
 
-// Lets the speaker play what it has and waits for it to finish
-fn end_playing(player: &mut Option<Player>, events: &Sender<PanelEvent>) {
-    let Some(Player {
-        mut speaker,
-        sound_to_speaker,
-        ..
-    }) = player.take()
-    else {
+// Ends the talking, lets the speaker play what it has and waits for it to finish
+fn end_playing(voice: &mut Option<Talking>, events: &Sender<PanelEvent>) {
+    let Some(ended) = voice.take() else {
         return;
     };
 
-    // closing its input is how the speaker program is told that the sound is over
-    drop(sound_to_speaker);
+    if let Some(Player {
+        mut speaker,
+        sound_to_speaker,
+    }) = ended.speaker
+    {
+        // closing its input is how the speaker program is told that the sound is over
+        drop(sound_to_speaker);
 
-    // one that does not finish, like a player that waits to be closed, would freeze the listening for good
-    let give_up_at = Instant::now() + SPEAKER_MAY_TAKE_TO_FINISH;
-    loop {
-        match speaker.try_wait() {
-            Ok(None) if Instant::now() < give_up_at => {
-                std::thread::sleep(Duration::from_millis(10));
+        // one that does not finish, like a player that waits to be closed, would freeze the listening for good
+        let give_up_at = Instant::now() + SPEAKER_MAY_TAKE_TO_FINISH;
+        loop {
+            match speaker.try_wait() {
+                Ok(None) if Instant::now() < give_up_at => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Ok(None) | Err(_) => {
+                    let _ = speaker.kill();
+                    let _ = speaker.wait();
+                    break;
+                }
+                Ok(Some(_)) => break,
             }
-            Ok(None) | Err(_) => {
-                let _ = speaker.kill();
-                let _ = speaker.wait();
-                break;
-            }
-            Ok(Some(_)) => break,
         }
     }
     let _ = events.send(PanelEvent::IntercomReceiving(None));
@@ -346,7 +347,6 @@ fn stop_player_now(player: Player) {
     let Player {
         mut speaker,
         sound_to_speaker,
-        ..
     } = player;
 
     drop(sound_to_speaker);
