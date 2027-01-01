@@ -60,6 +60,7 @@ pub(crate) fn listen(
     playback_command: &[String],
     talking: &AtomicBool,
     buzz_volume_percent: u8,
+    peer_names: &[(IpAddr, String)],
     events: &Sender<PanelEvent>,
 ) {
     let mut packet_bytes = [0u8; MOST_SOUND_BYTES + 64];
@@ -80,7 +81,14 @@ pub(crate) fn listen(
                     && known_sender
                     && !talking.load(Ordering::Relaxed)
                 {
-                    handle_packet(packet, &mut listening, playback_command, events);
+                    handle_packet(
+                        packet,
+                        from.ip(),
+                        &mut listening,
+                        playback_command,
+                        peer_names,
+                        events,
+                    );
                 }
             }
             Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
@@ -118,8 +126,10 @@ fn buzzing_has_gone_silent(buzzing: &Option<Buzzing>) -> bool {
 
 fn handle_packet(
     packet: Packet<'_>,
+    from: IpAddr,
     listening: &mut Listening,
     playback_command: &[String],
+    peer_names: &[(IpAddr, String)],
     events: &Sender<PanelEvent>,
 ) {
     match packet {
@@ -129,14 +139,18 @@ fn handle_packet(
             stop_buzzing(&mut listening.buzzing, events);
         }
         Packet::Buzz(name) => handle_buzz(name, listening, playback_command, events),
-        Packet::Sound(sound) => handle_sound(sound, listening, playback_command, events),
+        Packet::Sound(sound) => {
+            handle_sound(sound, from, listening, playback_command, peer_names, events);
+        }
     }
 }
 
 fn handle_sound(
     sound: &[u8],
+    from: IpAddr,
     listening: &mut Listening,
     playback_command: &[String],
+    peer_names: &[(IpAddr, String)],
     events: &Sender<PanelEvent>,
 ) {
     // a buzz has the speaker, two players on one sound card would only fail
@@ -157,7 +171,8 @@ fn handle_sound(
         match start_player(playback_command) {
             Ok(started) => {
                 listening.voice = Some(started);
-                let _ = events.send(PanelEvent::IntercomReceiving(true));
+                let name = name_of_sender(peer_names, from);
+                let _ = events.send(PanelEvent::IntercomReceiving(Some(name)));
             }
             Err(message) => {
                 listening.gave_up = Some(Instant::now());
@@ -179,6 +194,17 @@ fn handle_sound(
         listening.gave_up = Some(Instant::now());
         end_playing(&mut listening.voice, events);
     }
+}
+
+// What to call the panel that talks: the name it has in the settings, or else its address
+fn name_of_sender(peer_names: &[(IpAddr, String)], from: IpAddr) -> String {
+    for (address, name) in peer_names {
+        if *address == from {
+            return name.clone();
+        }
+    }
+
+    from.to_string()
 }
 
 fn handle_buzz(
@@ -301,7 +327,7 @@ fn end_playing(player: &mut Option<Player>, events: &Sender<PanelEvent>) {
             Ok(Some(_)) => break,
         }
     }
-    let _ = events.send(PanelEvent::IntercomReceiving(false));
+    let _ = events.send(PanelEvent::IntercomReceiving(None));
 }
 
 // Ends the buzzing at once, what the speaker has left is thrown away, a buzz that goes on is no help

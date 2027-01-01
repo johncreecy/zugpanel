@@ -3129,6 +3129,68 @@ fn an_intercom_tile_has_a_peer_and_no_source() {
     assert_eq!(config.actions.len(), 1);
 }
 
+fn intercom_peer_names(config: &zugpanel_config::Config) -> Vec<(String, String)> {
+    let Some(intercom) = &config.intercom else {
+        panic!("the intercom was not set up");
+    };
+    intercom
+        .peer_names
+        .iter()
+        .map(|(address, name)| (address.to_string(), name.clone()))
+        .collect()
+}
+
+#[test]
+fn a_panel_that_talks_is_called_by_the_label_of_its_tile() {
+    let yaml_text = config_with_intercom_tile("    peer: 192.168.1.50", "");
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(
+        intercom_peer_names(&config),
+        vec![(String::from("192.168.1.50"), String::from("Kitchen"))]
+    );
+}
+
+#[test]
+fn two_tiles_to_one_panel_call_it_by_the_first_label() {
+    let yaml_text = "version: \"1\"\ntiles:\n  - label: Garage talk\n    widget: intercom\n    peer: 192.168.1.60\n  - label: Garage buzz\n    widget: buzz\n    peer: 192.168.1.60:5004\n";
+
+    let config = config_from(yaml_text, TOKEN);
+
+    assert_eq!(
+        intercom_peer_names(&config),
+        vec![(String::from("192.168.1.60"), String::from("Garage talk"))]
+    );
+}
+
+#[test]
+fn each_panel_has_its_own_name() {
+    let yaml_text = "version: \"1\"\ntiles:\n  - label: Garage\n    widget: intercom\n    peer: 192.168.1.60\n  - label: Kitchen\n    widget: buzz\n    peer: 192.168.1.50\n";
+
+    let config = config_from(yaml_text, TOKEN);
+
+    assert_eq!(
+        intercom_peer_names(&config),
+        vec![
+            (String::from("192.168.1.60"), String::from("Garage")),
+            (String::from("192.168.1.50"), String::from("Kitchen")),
+        ]
+    );
+}
+
+#[test]
+fn an_address_that_is_only_allowed_has_no_name() {
+    let yaml_text = config_with_intercom_tile(
+        "    peer: 192.168.1.50",
+        "intercom:\n  allow: [192.168.1.70]",
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(intercom_peer_names(&config).len(), 1);
+}
+
 #[test]
 fn a_peer_may_name_its_port() {
     let yaml_text = config_with_intercom_tile("    peer: 192.168.1.50:6000", "");
@@ -3589,6 +3651,43 @@ fn the_time_range_of_a_graph_is_yellow_unless_the_theme_changes_it() {
     let config = config_from(&config_with_theme("theme:\n  card: \"#102030\""), TOKEN);
 
     assert_eq!(red_green_blue(config.theme.graph_range), (255, 225, 77));
+}
+
+#[test]
+fn the_intercom_screen_has_green_with_dark_words_unless_the_theme_changes_it() {
+    let config = config_from(&config_with_theme("theme:\n  card: \"#102030\""), TOKEN);
+
+    assert_eq!(
+        red_green_blue(config.theme.intercom_background),
+        (60, 200, 120)
+    );
+    assert_eq!(red_green_blue(config.theme.intercom_text), (0, 30, 15));
+}
+
+#[test]
+fn a_theme_block_changes_the_colors_of_the_intercom_screen() {
+    let yaml_text = config_with_theme(
+        "theme:\n  intercom_background: \"#0033cc\"\n  intercom_text: \"#ffffff\"",
+    );
+
+    let config = config_from(&yaml_text, TOKEN);
+
+    assert_eq!(
+        red_green_blue(config.theme.intercom_background),
+        (0, 51, 204)
+    );
+    assert_eq!(red_green_blue(config.theme.intercom_text), (255, 255, 255));
+    assert_eq!(red_green_blue(config.theme.buzz_background), (255, 190, 60));
+}
+
+#[test]
+fn a_color_of_the_intercom_screen_must_be_a_hash_and_six_hex_digits() {
+    let message = error_from(
+        &config_with_theme("theme:\n  intercom_text: \"white\""),
+        TOKEN,
+    );
+
+    assert!(message.contains("theme intercom_text"), "{message}");
 }
 
 #[test]

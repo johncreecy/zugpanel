@@ -55,6 +55,9 @@ pub struct Theme {
     // the screen that is shown while another panel buzzes this one, and the color of its words
     pub buzz_background: Color,
     pub buzz_text: Color,
+    // the screen that is shown while another panel talks to this one, and the color of its words
+    pub intercom_background: Color,
+    pub intercom_text: Color,
     // the time range of a graph, like 15m, in the top right corner of its tile
     pub graph_range: Color,
 }
@@ -78,12 +81,14 @@ impl Theme {
             toggle_off: Color::from_rgba8(90, 90, 90, 255),   // dark gray
             buzz_background: Color::from_rgba8(255, 190, 60, 255), // amber
             buzz_text: Color::from_rgba8(30, 20, 0, 255),     // almost black, dark on amber
+            intercom_background: Color::from_rgba8(60, 200, 120, 255), // green
+            intercom_text: Color::from_rgba8(0, 30, 15, 255), // almost black, dark on green
             graph_range: Color::from_rgba8(255, 225, 77, 255), // yellow
         }
     }
 
     /// The names a config can give a color, in the order of the fields
-    pub const COLOR_NAMES: [&'static str; 13] = [
+    pub const COLOR_NAMES: [&'static str; 15] = [
         "background",
         "card",
         "card_pressed",
@@ -96,6 +101,8 @@ impl Theme {
         "toggle_off",
         "buzz_background",
         "buzz_text",
+        "intercom_background",
+        "intercom_text",
         "graph_range",
     ];
 
@@ -120,6 +127,8 @@ impl Theme {
             "toggle_off" => self.toggle_off = color,
             "buzz_background" => self.buzz_background = color,
             "buzz_text" => self.buzz_text = color,
+            "intercom_background" => self.intercom_background = color,
+            "intercom_text" => self.intercom_text = color,
             "graph_range" => self.graph_range = color,
             _ => return Err(format!("theme has no color named {color_name}")),
         }
@@ -250,6 +259,11 @@ pub fn render(
     // another panel is buzzing this one, that is all the screen shows until it stops
     if let Some(name) = screen.buzzed_by() {
         return buzz_screen::render_buzz(width, height, theme, text_renderer, name);
+    }
+
+    // another panel is talking to this one, the screen shows who until it stops
+    if let Some(name) = screen.talking_from() {
+        return buzz_screen::render_intercom(width, height, theme, text_renderer, name);
     }
 
     // a narrow screen is drawn at its own size, everything in the layout is made smaller as it is drawn

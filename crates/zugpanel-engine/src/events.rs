@@ -97,7 +97,9 @@ pub fn handle_event(
             send_request(request, tiles, tile_requests, failures);
             true
         }
-        PanelEvent::IntercomReceiving(receiving) => {
+        PanelEvent::IntercomReceiving(name) => {
+            let receiving = name.is_some();
+
             // a sleeping screen is woken, somebody is talking to this panel
             let woke = receiving && screen.is_asleep();
             if woke {
@@ -110,7 +112,10 @@ pub fn handle_event(
                     changed = true;
                 }
             }
-            changed || woke
+
+            // the screen shows who is talking, over everything, like it does for a buzz
+            let overlay_changed = screen.set_talking_from(name);
+            changed || woke || overlay_changed
         }
         PanelEvent::IntercomBuzzing(name) => {
             // a sleeping screen is woken, somebody wants this panel

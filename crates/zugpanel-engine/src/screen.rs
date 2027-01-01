@@ -67,6 +67,8 @@ pub struct Screen {
     asleep: bool,
     // the name of the panel that is buzzing this one, drawn over everything while it buzzes
     buzzed_by: Option<String>,
+    // the name of the panel that is talking to this one, drawn over everything while it talks
+    talking_from: Option<String>,
 }
 
 impl Screen {
@@ -99,6 +101,7 @@ impl Screen {
             next_page_in: None,
             asleep: false,
             buzzed_by: None,
+            talking_from: None,
         };
         screen.arrange();
 
@@ -246,6 +249,24 @@ impl Screen {
         let changed = self.buzzed_by != name;
         self.buzzed_by = name;
         changed
+    }
+
+    /// Who is talking to this panel over the intercom, `None` when nobody is, while somebody is the screen shows only that
+    /// A buzz comes first, it is shown when both are set
+    pub fn talking_from(&self) -> Option<&str> {
+        self.talking_from.as_deref()
+    }
+
+    /// Tells the screen who talks to it, or that the talking is over, gives true when that changes what is shown
+    pub fn set_talking_from(&mut self, name: Option<String>) -> bool {
+        let changed = self.talking_from != name;
+        self.talking_from = name;
+        changed
+    }
+
+    /// Is another panel buzzing or talking to this one, so the screen shows that and nothing else
+    pub fn is_covered(&self) -> bool {
+        self.buzzed_by.is_some() || self.talking_from.is_some()
     }
 
     /// The names of the pages, `None` when there is no nav bar
