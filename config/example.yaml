@@ -127,7 +127,7 @@ tiles:
     graph:
       history: local # local: the panel records values as they arrive, it starts empty after a restart
       # history: query # query: ask prometheus for the past values
-      range: 15m # the time range to show xaxis
+      range: 15m # the time range to show, it is written in the top right corner of the tile, so it needs no place in the label (it is left out when the label is so long that they would touch)
       min: 0 # min value to show yaxis
       max: 100 # max value to show yaxis
       scale: linear # linear scale only option for now

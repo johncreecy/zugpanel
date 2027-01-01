@@ -2246,12 +2246,34 @@ fn a_tile_that_is_not_a_graph_has_no_time_range() {
     assert_eq!(pixels_with_color(&frame, theme.graph_range), 0);
 }
 
-#[test]
-fn a_longer_time_range_draws_differently() {
-    let quarter_hour = drawn(&[graph_tile("Temp", 900)]);
-    let day = drawn(&[graph_tile("Temp", 24 * 3600)]);
+// Where the pixels of exactly this color are, as positions in the frame
+fn positions_with_color(pixmap: &Pixmap, color: tiny_skia::Color) -> Vec<usize> {
+    let wanted = color.to_color_u8();
 
-    assert_ne!(quarter_hour.data(), day.data());
+    pixmap
+        .pixels()
+        .iter()
+        .enumerate()
+        .filter(|(_, pixel)| {
+            pixel.red() == wanted.red()
+                && pixel.green() == wanted.green()
+                && pixel.blue() == wanted.blue()
+        })
+        .map(|(position, _)| position)
+        .collect()
+}
+
+#[test]
+fn a_longer_time_range_writes_other_text_in_the_range_color() {
+    let theme = Theme::dark();
+
+    let quarter_hour = positions_with_color(&drawn(&[graph_tile("Temp", 900)]), theme.graph_range);
+    let day = positions_with_color(&drawn(&[graph_tile("Temp", 24 * 3600)]), theme.graph_range);
+
+    // both have text in the range color, and it is not the same text
+    assert!(quarter_hour.len() > 30);
+    assert!(day.len() > 30);
+    assert_ne!(quarter_hour, day);
 }
 
 #[test]

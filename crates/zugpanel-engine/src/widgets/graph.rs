@@ -553,6 +553,79 @@ mod tests {
         assert_eq!(range_text(Duration::from_secs(1)), "1s");
     }
 
+    // a tile 440 wide and 200 tall, like the one the width tests of the other widgets use
+    fn tile_rect() -> Rect {
+        match Rect::from_xywh(0.0, 0.0, 440.0, 200.0) {
+            Some(rect) => rect,
+            None => panic!("test tile rect is not a valid rect"),
+        }
+    }
+
+    // does a tile with a label of this many letters show its time range
+    fn range_is_drawn(theme: &Theme, text_renderer: &mut TextRenderer, letters: usize) -> bool {
+        let label = "a".repeat(letters);
+        let mut pixmap = match Pixmap::new(440, 200) {
+            Some(pixmap) => pixmap,
+            None => panic!("test pixmap is not a valid size"),
+        };
+
+        draw_range(
+            &mut pixmap,
+            theme,
+            text_renderer,
+            tile_rect(),
+            &label,
+            DEFAULT_GRAPH_RANGE,
+        );
+
+        let wanted = theme.graph_range.to_color_u8();
+        pixmap.pixels().iter().any(|pixel| {
+            pixel.red() == wanted.red()
+                && pixel.green() == wanted.green()
+                && pixel.blue() == wanted.blue()
+        })
+    }
+
+    // how wide a label of this many letters is
+    fn label_width(text_renderer: &mut TextRenderer, letters: usize) -> f32 {
+        text_renderer.measure(&"a".repeat(letters), LABEL_FONT_SIZE)
+    }
+
+    #[test]
+    fn the_range_goes_when_the_label_is_about_to_touch_it_and_not_before() {
+        let theme = Theme::dark();
+        let mut text_renderer = TextRenderer::new();
+
+        // the most letters a label can have and still leave the range in
+        let mut most_letters_with_the_range = 0;
+        for letters in 1..200 {
+            if range_is_drawn(&theme, &mut text_renderer, letters) {
+                most_letters_with_the_range = letters;
+            } else {
+                break;
+            }
+        }
+
+        // a short label keeps it, and a label of 200 letters could never have kept it
+        assert!(most_letters_with_the_range > 3);
+        assert!(most_letters_with_the_range < 199);
+        assert!(!range_is_drawn(
+            &theme,
+            &mut text_renderer,
+            most_letters_with_the_range + 1
+        ));
+
+        // the label that keeps it leaves the gap, and the one more letter would take the gap
+        let range_width = text_renderer.measure(&range_text(DEFAULT_GRAPH_RANGE), LABEL_FONT_SIZE);
+        let range_left = 440.0 - TILE_PADDING - range_width;
+        let label_right =
+            TILE_PADDING + label_width(&mut text_renderer, most_letters_with_the_range);
+        let label_right_with_one_more =
+            TILE_PADDING + label_width(&mut text_renderer, most_letters_with_the_range + 1);
+        assert!(range_left - label_right >= RANGE_GAP_FROM_LABEL);
+        assert!(range_left - label_right_with_one_more < RANGE_GAP_FROM_LABEL);
+    }
+
     #[test]
     fn the_default_range_is_written_as_15m() {
         assert_eq!(range_text(DEFAULT_GRAPH_RANGE), "15m");
