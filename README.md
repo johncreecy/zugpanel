@@ -240,6 +240,7 @@ AI tooling is used heavily in the development of this project. The maintainer st
 - [SECURITY.md](SECURITY.md): how to report a problem, and what to know about secrets and the network
 - `config/example.yaml`: every setting, explained
 - `config/minimal.example.yaml`: the smallest config that shows something
+- `config/minimal-intercom.example.yaml`: a whole config for an intercom panel, 4 tiles to talk and 4 to buzz
 - `dev/`: for working on zugpanel itself (test servers in Docker, build and test scripts)
 - [Discussions](https://github.com/johncreecy/zugpanel/discussions): questions and ideas
 - [Issues](https://github.com/johncreecy/zugpanel/issues): bugs
