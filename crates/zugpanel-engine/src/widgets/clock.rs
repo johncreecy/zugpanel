@@ -33,7 +33,7 @@ impl ClockInfo {
     }
 }
 
-/// Draws the label of the tile with the time of day below it, like HH:MM
+/// Draws the label of the tile with the time of day below it, like 15:30 or 3:30 PM
 pub(super) fn draw(
     pixmap: &mut Pixmap,
     theme: &Theme,
@@ -56,7 +56,7 @@ pub(super) fn draw(
     );
 
     // a narrow tile shows the time smaller, so it does not run out of the tile
-    let time_text = time_text(tile.clock_info);
+    let time_text = time_text(tile.clock_info, tile.twelve_hour_clock);
     let time_font_size = fit_font_size(text_renderer, &time_text, room_for_text, VALUE_FONT_SIZE);
     text_renderer.draw(
         pixmap,
@@ -68,9 +68,27 @@ pub(super) fn draw(
     );
 }
 
-// The time as 24 hour clock text with two digits each, like "09:05" or "23:59"
-fn time_text(clock_info: ClockInfo) -> String {
-    format!("{:02}:{:02}", clock_info.hour, clock_info.minute)
+// The time as text, on a 24 hour clock with two digits each, like "09:05" or "23:59"
+// or on a 12 hour clock, like "9:05 AM" or "11:59 PM", where midnight is 12:00 AM and noon is 12:00 PM
+fn time_text(clock_info: ClockInfo, twelve_hour_clock: bool) -> String {
+    if !twelve_hour_clock {
+        return format!("{:02}:{:02}", clock_info.hour, clock_info.minute);
+    }
+
+    let hour_on_the_clock_face = match clock_info.hour % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    let morning_or_afternoon = half_of_the_day(clock_info.hour);
+
+    format!(
+        "{hour_on_the_clock_face}:{:02} {morning_or_afternoon}",
+        clock_info.minute
+    )
+}
+
+fn half_of_the_day(hour: u8) -> &'static str {
+    if hour < 12 { "AM" } else { "PM" }
 }
 
 // ---------------------------------------------------------------------------
@@ -83,35 +101,129 @@ mod tests {
 
     #[test]
     fn midnight_is_all_zeros() {
-        assert_eq!(time_text(ClockInfo { hour: 0, minute: 0 }), "00:00");
+        assert_eq!(time_text(ClockInfo { hour: 0, minute: 0 }, false), "00:00");
     }
 
     #[test]
     fn a_single_digit_hour_and_minute_get_a_zero_in_front() {
-        assert_eq!(time_text(ClockInfo { hour: 9, minute: 5 }), "09:05");
+        assert_eq!(time_text(ClockInfo { hour: 9, minute: 5 }, false), "09:05");
     }
 
     #[test]
     fn the_afternoon_is_shown_on_a_24_hour_clock() {
         assert_eq!(
-            time_text(ClockInfo {
-                hour: 15,
-                minute: 30
-            }),
+            time_text(
+                ClockInfo {
+                    hour: 15,
+                    minute: 30
+                },
+                false
+            ),
             "15:30"
         );
         assert_eq!(
-            time_text(ClockInfo {
-                hour: 23,
-                minute: 59
-            }),
+            time_text(
+                ClockInfo {
+                    hour: 23,
+                    minute: 59
+                },
+                false
+            ),
             "23:59"
         );
     }
 
     #[test]
     fn a_clock_nobody_has_set_shows_midnight() {
-        assert_eq!(time_text(ClockInfo::default()), "00:00");
+        assert_eq!(time_text(ClockInfo::default(), false), "00:00");
+    }
+
+    #[test]
+    fn the_hours_before_noon_are_am() {
+        for hour in 0..12 {
+            assert_eq!(half_of_the_day(hour), "AM", "hour {hour}");
+        }
+    }
+
+    #[test]
+    fn noon_and_the_hours_after_it_are_pm() {
+        for hour in 12..24 {
+            assert_eq!(half_of_the_day(hour), "PM", "hour {hour}");
+        }
+    }
+
+    // the time text of an hour and minute on a 12 hour clock
+    fn twelve_hour(hour: u8, minute: u8) -> String {
+        time_text(ClockInfo { hour, minute }, true)
+    }
+
+    #[test]
+    fn midnight_is_12_am_and_noon_is_12_pm_on_a_12_hour_clock() {
+        assert_eq!(twelve_hour(0, 0), "12:00 AM");
+        assert_eq!(twelve_hour(12, 0), "12:00 PM");
+    }
+
+    #[test]
+    fn the_minutes_after_midnight_and_noon_keep_the_12() {
+        assert_eq!(twelve_hour(0, 5), "12:05 AM");
+        assert_eq!(twelve_hour(12, 59), "12:59 PM");
+    }
+
+    #[test]
+    fn the_morning_hours_are_am_with_no_zero_in_front() {
+        assert_eq!(twelve_hour(1, 0), "1:00 AM");
+        assert_eq!(twelve_hour(9, 5), "9:05 AM");
+        assert_eq!(twelve_hour(11, 59), "11:59 AM");
+    }
+
+    #[test]
+    fn the_afternoon_hours_are_pm_from_1_to_11() {
+        assert_eq!(twelve_hour(13, 0), "1:00 PM");
+        assert_eq!(twelve_hour(15, 30), "3:30 PM");
+        assert_eq!(twelve_hour(23, 59), "11:59 PM");
+    }
+
+    #[test]
+    fn every_hour_of_the_day_has_the_right_hour_and_half_of_the_day() {
+        for hour in 0..24u8 {
+            let text = twelve_hour(hour, 7);
+            let (time, half) = text.split_once(' ').unwrap_or(("", ""));
+            let shown_hour: u8 = time
+                .split(':')
+                .next()
+                .and_then(|hour| hour.parse().ok())
+                .unwrap_or(0);
+
+            assert!((1..=12).contains(&shown_hour), "{hour}: {text}");
+            assert_eq!(half, if hour < 12 { "AM" } else { "PM" }, "{hour}: {text}");
+            assert_eq!(shown_hour % 12, hour % 12, "{hour}: {text}");
+            assert!(time.ends_with(":07"), "{hour}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_24_hour_clock_is_the_same_as_before() {
+        assert_eq!(time_text(ClockInfo { hour: 0, minute: 7 }, false), "00:07");
+        assert_eq!(
+            time_text(
+                ClockInfo {
+                    hour: 12,
+                    minute: 0
+                },
+                false
+            ),
+            "12:00"
+        );
+        assert_eq!(
+            time_text(
+                ClockInfo {
+                    hour: 18,
+                    minute: 45
+                },
+                false
+            ),
+            "18:45"
+        );
     }
 
     #[test]
@@ -188,12 +300,39 @@ mod tests {
         // digits can differ in width, so every hour and minute is measured
         let widest = (0..24)
             .flat_map(|hour| (0..60).map(move |minute| ClockInfo { hour, minute }))
-            .map(|clock_info| text_renderer.measure(&time_text(clock_info), VALUE_FONT_SIZE))
+            .map(|clock_info| text_renderer.measure(&time_text(clock_info, false), VALUE_FONT_SIZE))
             .fold(0.0_f32, f32::max);
 
         assert!(
             widest <= room,
             "the widest time is {widest} wide, room is {room}"
+        );
+    }
+
+    #[test]
+    fn the_widest_12_hour_time_fits_the_text_room_of_a_tile_at_a_readable_size() {
+        let mut text_renderer = TextRenderer::new();
+        let room = 440.0 - 2.0 * TILE_PADDING;
+
+        // "12:59 PM" is longer than "23:59", so the text may be drawn smaller, but not much smaller
+        let widest_text = (0..24)
+            .flat_map(|hour| (0..60).map(move |minute| ClockInfo { hour, minute }))
+            .map(|clock_info| time_text(clock_info, true))
+            .max_by(|first, second| {
+                text_renderer
+                    .measure(first, VALUE_FONT_SIZE)
+                    .total_cmp(&text_renderer.measure(second, VALUE_FONT_SIZE))
+            })
+            .unwrap_or_default();
+        let size = fit_font_size(&mut text_renderer, &widest_text, room, VALUE_FONT_SIZE);
+
+        assert!(
+            text_renderer.measure(&widest_text, size) <= room + 0.5,
+            "{widest_text} at {size} does not fit {room}"
+        );
+        assert!(
+            size >= VALUE_FONT_SIZE * 0.6,
+            "{widest_text} is drawn at {size} of {VALUE_FONT_SIZE}"
         );
     }
 }

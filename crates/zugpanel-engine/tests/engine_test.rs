@@ -1145,6 +1145,69 @@ fn a_new_hour_changes_what_a_clock_tile_draws() {
     assert_ne!(before.data(), after.data());
 }
 
+// The same clock tile as `clock_tile`, on a 12 hour clock
+fn twelve_hour_clock_tile(label: &str, hour: u8, minute: u8) -> Tile {
+    let mut tile = clock_tile(label, hour, minute);
+    tile.set_twelve_hour_clock(true);
+    tile
+}
+
+#[test]
+fn a_12_hour_clock_tile_draws_its_label_and_the_time() {
+    let theme = Theme::dark();
+    let tiles = vec![twelve_hour_clock_tile("Time", 15, 30)];
+
+    let frame = drawn(&tiles);
+
+    assert!(pixels_with_color(&frame, theme.text) > 500);
+}
+
+#[test]
+fn a_12_hour_clock_draws_differently_from_a_24_hour_one() {
+    let twenty_four = drawn(&[clock_tile("Time", 15, 30)]);
+    let twelve = drawn(&[twelve_hour_clock_tile("Time", 15, 30)]);
+
+    assert_ne!(twenty_four.data(), twelve.data());
+}
+
+#[test]
+fn a_clock_tile_is_a_24_hour_clock_until_it_is_told_otherwise() {
+    let mut told = clock_tile("Time", 15, 30);
+    told.set_twelve_hour_clock(false);
+
+    assert_eq!(
+        drawn(&[clock_tile("Time", 15, 30)]).data(),
+        drawn(&[told]).data()
+    );
+}
+
+#[test]
+fn a_12_hour_clock_shows_am_and_pm_apart() {
+    let morning = drawn(&[twelve_hour_clock_tile("Time", 3, 30)]);
+    let afternoon = drawn(&[twelve_hour_clock_tile("Time", 15, 30)]);
+
+    assert_ne!(morning.data(), afternoon.data());
+}
+
+#[test]
+fn a_12_hour_clock_shows_the_same_time_in_the_morning_and_afternoon_the_same_except_for_am_and_pm()
+{
+    // 3:30 and 15:30 are the same hour on the clock face, so only the AM and PM differ
+    let morning = drawn(&[twelve_hour_clock_tile("Time", 3, 30)]);
+    let afternoon = drawn(&[twelve_hour_clock_tile("Time", 15, 30)]);
+    let different_time = drawn(&[twelve_hour_clock_tile("Time", 4, 30)]);
+
+    let differing_bytes = |first: &Pixmap, second: &Pixmap| {
+        first
+            .data()
+            .iter()
+            .zip(second.data())
+            .filter(|(first, second)| first != second)
+            .count()
+    };
+    assert!(differing_bytes(&morning, &afternoon) < differing_bytes(&morning, &different_time));
+}
+
 #[test]
 fn the_same_time_draws_the_same_clock_tile() {
     let first = drawn(&[clock_tile("Time", 9, 41)]);

@@ -200,11 +200,13 @@ tiles:
   #     Whatever you want to say.
   #     A line break in the text is a line break on the screen.
   # the time of day as HH:MM on a 24 hour clock, in the time zone of the machine it runs on
+  # hours: 12 shows it on a 12 hour clock with AM and PM, like 3:30 PM, and midnight is 12:00 AM, hours: 24 is the default
   # on a Pi, timedatectl shows the time zone, and sudo timedatectl set-timezone sets it
   # it has no source, and never makes the screen draw more often: it shows the time of the frame that is drawn
   # a frame is drawn when a tile gets a new answer or the screen is touched, so on a quiet panel the time can be behind by a poll interval
   # - label: Time
   #   widget: clock
+  #   hours: 12
   # the size and pixels of the screen, how bright its backlight is, how many tiles it shows and the device it draws on
   # the backlight is only known for a screen that has one, like the touchscreen of a Pi on the DSI connector
   # - label: Screen

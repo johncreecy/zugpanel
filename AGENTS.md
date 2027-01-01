@@ -121,7 +121,7 @@ pages:
 | `climate` | a Home Assistant source and a `climate.` entity | the temperature and target with - and + buttons |
 | `text` | `text:` | a note of your own, as wide as the screen |
 | `system`, `network`, `hardware`, `zugpanel_info`, `screen` | nothing | what the machine, its network, its board, zugpanel and the screen report |
-| `clock` | nothing | the time of day as HH:MM, in the time zone of the Pi, as of the last time the screen was drawn |
+| `clock` | nothing, or `hours: 12` | the time of day as HH:MM, or like 3:30 PM with `hours: 12` (`hours: 24` is the default), in the time zone of the Pi, as of the last time the screen was drawn |
 | `sleep` | nothing | a button that blacks out the screen until the next tap, and turns the backlight off on some DSI screens (an HDMI monitor is only shown black and saves almost no power) |
 | `log` | nothing | the latest problems, as wide as the screen |
 | `events` | an `ntfy` source | the latest notices of its topics, the newest first, each with its time, title and message, colored by ntfy priority: as wide as the screen and as tall as the rest of the page, so it gets a page of its own |

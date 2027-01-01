@@ -1579,6 +1579,85 @@ fn a_clock_tile_needs_no_source() {
 }
 
 #[test]
+fn a_clock_tile_is_a_24_hour_clock_when_the_config_says_nothing() {
+    let config = config_from(&config_with(HOME_SOURCE, CLOCK_TILE), TOKEN);
+
+    assert_eq!(config.tile_twelve_hour_clocks, vec![false]);
+}
+
+#[test]
+fn a_clock_tile_with_hours_12_is_a_12_hour_clock() {
+    let tile = "  - label: time\n    widget: clock\n    hours: 12";
+
+    let config = config_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert_eq!(config.tile_twelve_hour_clocks, vec![true]);
+}
+
+#[test]
+fn a_clock_tile_with_hours_24_is_a_24_hour_clock() {
+    let tile = "  - label: time\n    widget: clock\n    hours: 24";
+
+    let config = config_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert_eq!(config.tile_twelve_hour_clocks, vec![false]);
+}
+
+#[test]
+fn each_clock_tile_has_its_own_hours() {
+    let tiles = "  - label: one\n    widget: clock\n    hours: 12\n  - label: two\n    widget: clock\n  - label: three\n    widget: clock\n    hours: 24";
+
+    let config = config_from(&config_with(HOME_SOURCE, tiles), TOKEN);
+
+    assert_eq!(config.tile_twelve_hour_clocks, vec![true, false, false]);
+}
+
+#[test]
+fn hours_other_than_12_and_24_are_an_error() {
+    for bad in ["0", "1", "11", "13", "25", "48"] {
+        let tile = format!("  - label: time\n    widget: clock\n    hours: {bad}");
+
+        let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+        assert!(
+            message.contains("hours is") && message.contains("use 12 or 24"),
+            "{bad}: {message}"
+        );
+    }
+}
+
+#[test]
+fn hours_that_is_not_a_whole_number_is_an_error() {
+    for bad in ["twelve", "12.5", "-12", "\"12h\""] {
+        let tile = format!("  - label: time\n    widget: clock\n    hours: {bad}");
+
+        let message = error_from(&config_with(HOME_SOURCE, &tile), TOKEN);
+
+        assert!(message.contains("hours"), "{bad}: {message}");
+    }
+}
+
+#[test]
+fn hours_on_a_tile_that_is_not_a_clock_is_an_error() {
+    let tile = "  - label: sys\n    widget: system\n    hours: 12";
+
+    let message = error_from(&config_with(HOME_SOURCE, tile), TOKEN);
+
+    assert!(message.contains("hours is for a clock tile"), "{message}");
+    assert!(message.contains("needs widget: clock"), "{message}");
+}
+
+#[test]
+fn other_tiles_are_never_a_12_hour_clock() {
+    let tiles =
+        "  - label: time\n    widget: clock\n    hours: 12\n  - label: sys\n    widget: system";
+
+    let config = config_from(&config_with(HOME_SOURCE, tiles), TOKEN);
+
+    assert_eq!(config.tile_twelve_hour_clocks, vec![true, false]);
+}
+
+#[test]
 fn a_config_of_only_clock_tiles_needs_no_sources_at_all() {
     let yaml_text = format!("tiles:\n{CLOCK_TILE}\n");
 

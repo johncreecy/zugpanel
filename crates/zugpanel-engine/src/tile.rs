@@ -61,6 +61,8 @@ pub struct Tile {
     pub(crate) screen_info: ScreenInfo,
     // what the clock widget shows, the main loop sets it before a frame
     pub(crate) clock_info: ClockInfo,
+    // a clock tile that shows 3:30 PM and not 15:30
+    pub(crate) twelve_hour_clock: bool,
     // what the log widget shows, the newest problem first, the main loop sets it before a frame
     pub(crate) log_entries: Vec<LogEntry>,
     // what the events widget shows, the newest notice first, None means nothing has arrived yet
@@ -95,6 +97,7 @@ impl Tile {
             hardware_info: HardwareInfo::default(),
             screen_info: ScreenInfo::default(),
             clock_info: ClockInfo::default(),
+            twelve_hour_clock: false,
             log_entries: Vec::new(),
             notices: None,
             label: String::new(),
@@ -132,6 +135,11 @@ impl Tile {
     /// Gives the screen widget what the panel knows about the screen
     pub fn set_screen_info(&mut self, screen_info: ScreenInfo) {
         self.screen_info = screen_info;
+    }
+
+    /// Makes a clock tile show the time on a 12 hour clock with AM and PM, or on a 24 hour one
+    pub fn set_twelve_hour_clock(&mut self, twelve_hour_clock: bool) {
+        self.twelve_hour_clock = twelve_hour_clock;
     }
 
     /// Gives the clock widget the time of day to show
