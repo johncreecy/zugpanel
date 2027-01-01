@@ -3,7 +3,7 @@ target/
 .env.*
 *.local.yaml
 config/fleet.local.txt
-.config/
+.config
 config/*.pem
 config/*.crt
 config/local.yaml

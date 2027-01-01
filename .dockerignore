@@ -8,4 +8,5 @@ out
 *.local.yaml
 config/local.yaml
 dev
+.config
 .vscode
