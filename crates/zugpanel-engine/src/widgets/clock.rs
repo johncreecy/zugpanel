@@ -138,6 +138,20 @@ mod tests {
         assert_eq!(time_text(ClockInfo::default(), false), "00:00");
     }
 
+    #[test]
+    fn the_hours_before_noon_are_am() {
+        for hour in 0..12 {
+            assert_eq!(half_of_the_day(hour), "AM", "hour {hour}");
+        }
+    }
+
+    #[test]
+    fn noon_and_the_hours_after_it_are_pm() {
+        for hour in 12..24 {
+            assert_eq!(half_of_the_day(hour), "PM", "hour {hour}");
+        }
+    }
+
     // the time text of an hour and minute on a 12 hour clock
     fn twelve_hour(hour: u8, minute: u8) -> String {
         time_text(ClockInfo { hour, minute }, true)
