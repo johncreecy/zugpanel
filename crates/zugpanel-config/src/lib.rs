@@ -111,6 +111,8 @@ pub struct Config {
     pub tile_peers: Vec<Option<SocketAddr>>,
     /// `true` for a buzz tile, which sends a buzz and no sound, one entry per tile like `tile_peers`
     pub tile_buzzes: Vec<bool>,
+    /// `true` for a clock tile that shows 12 hours with AM and PM, one entry per tile
+    pub tile_twelve_hour_clocks: Vec<bool>,
     /// `None` when the file has no intercom tile and no intercom block
     pub intercom: Option<IntercomSettings>,
     /// How long a talking goes on after the finger came up, in case the finger comes back
@@ -289,6 +291,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
     let mut target_actions = Vec::new();
     let mut tile_peers = Vec::new();
     let mut tile_buzzes = Vec::new();
+    let mut tile_twelve_hour_clocks = Vec::new();
 
     for (tile_index, (page_index, tile)) in tiles.iter().enumerate() {
         let tile_number = tile_index + 1;
@@ -343,6 +346,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
 
         tile_peers.push(build_peer(&describe_tile(tile_number, tile), tile)?);
         tile_buzzes.push(matches!(tile.widget, FileWidget::Buzz));
+        tile_twelve_hour_clocks.push(tile.hours == Some(12));
 
         let target_action = build_target_action(
             tile_number,
@@ -376,6 +380,7 @@ pub fn parse_config(yaml_text: &str, secrets: &Secrets) -> Result<Config, String
         target_actions,
         tile_peers,
         tile_buzzes,
+        tile_twelve_hour_clocks,
         intercom,
         talk_hold_over,
     })
@@ -846,6 +851,19 @@ fn build_widget(
         let message = format!(
             "{tile_name}: peer is for an intercom or buzz tile, it needs widget: intercom or widget: buzz"
         );
+        return Err(message);
+    }
+
+    if tile.hours.is_some() && !matches!(tile.widget, FileWidget::Clock) {
+        let message = format!("{tile_name}: hours is for a clock tile, it needs widget: clock");
+        return Err(message);
+    }
+
+    if let Some(hours) = tile.hours
+        && hours != 12
+        && hours != 24
+    {
+        let message = format!("{tile_name}: hours is {hours}, use 12 or 24");
         return Err(message);
     }
 
@@ -1710,4 +1728,6 @@ struct FileTile {
     text: Option<String>,
     // an intercom or buzz tile only, the panel it talks to, like 192.168.1.50 or 192.168.1.50:5004
     peer: Option<String>,
+    // a clock tile only, 12 for 3:30 PM or 24 for 15:30, which is what it shows when this is left out
+    hours: Option<u32>,
 }

@@ -54,6 +54,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             Tile::new(widget).with_page(page).with_text(label, text)
         })
         .collect();
+    // a clock tile shows 12 hours with AM and PM when the config says hours: 12
+    for (tile, twelve_hour_clock) in tiles.iter_mut().zip(&config.tile_twelve_hour_clocks) {
+        tile.set_twelve_hour_clock(*twelve_hour_clock);
+    }
     // which page is shown, and the nav bar when the config has pages
     let mut screen = Screen::with_grid(config.columns, config.rows, config.pages);
 
